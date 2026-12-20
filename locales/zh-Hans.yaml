@@ -1,32 +1,73 @@
 appName: 快传
-searchingPeers: 正在搜寻同一 Wi-Fi 或热点设备…
-connectedReady: 已连接
+searchingPeers: 正在寻找附近设备…
+allPeersChip: 全部 ({count})
 sendFiles: 选文件
-sendClipboard: 发剪贴板
-dropHereTitle: 拖入文件即发
-dropHereSub: 直达 {peer}
-waitingPeerSub: 对端打开快传、LocalSend 或扫码网页
-quickTextPlaceholder: 粘贴或输入文字，回车即发…
+sendPhotos: 选照片
+pasteSend: 粘贴发送
+mobilePhotosBtn: 照片
+mobileFilesBtn: 文件
+mobilePasteBtn: 粘贴
+dropHereTitle: 拖入文件，或按 ⌘V 粘贴发送
+mobileHeroTitle: 发送照片、文件或剪贴板
+sendingToSub: 发往 {peer}
+waitingPeerSub: 同一 Wi-Fi 或热点下自动连接
+receivePausedSub: 已暂停接收来自其他设备的内容
+quickTextPlaceholder: 输入文字，回车直接发送到对端剪贴板…
+quickTextPlaceholderMobile: 发送文字或链接…
 sendBtn: 发送
-qrBtn: 扫码直连
-hideQrBtn: 收起扫码
-qrScanHint: 手机相机扫码免装直传
-recentTitle: 最近
-recentEmpty: 文件直存下载目录，文字直入剪贴板
-receivedText: 已写入剪贴板
-sentText: 已发送文字
-receivedFile: 收到自 {peer}
-sentFile: 已发给 {peer}
+recentTitle: 最近传输
+recentEmptyDesktop: 复制文字或截图自动同步，拖入文件直接传送
+recentEmptyMobile: 选择照片、文件，或点「粘贴发送」直传附近设备
+receivedText: 来自 {peer} 的文字
+receivedImage: 来自 {peer} 的图片
+sentText: 已发送给 {peer}
+receivedFile: 收到来自 {peer} 的文件
+sentFile: 已发送给 {peer}
+clipboardImageTitle: 剪贴板图片 ({size})
 copyBtn: 复制
-copiedToast: 已复制
+copyImageBtn: 复制图片
+copyFileBtn: 复制文件
+copiedToast: 已复制到剪贴板
+copiedImageToast: 图片已复制
+copiedFileToast: 文件已复制
+savePhotoBtn: 存相册
+savedPhotoToast: 已保存到相册
+shareBtn: 分享
 revealBtn: 定位
 openBtn: 打开
-autoAcceptLabel: 免确认接收
-launchAtLoginLabel: 开机常驻
-openFolderBtn: 下载目录
+cancelBtn: 取消
+transferCanceledToast: 已取消传输
+dirOut: 发给 {peer}
+dirIn: 来自 {peer}
+timeJustNow: 刚刚
+timeMinutesAgo: "{n} 分钟前"
+timeHoursAgo: "{n} 小时前"
+settingsTitle: 设置
+settingsSectionTransfer: 传输与剪贴板
+settingsSectionSystem: 系统与后台
+settingsSectionNetwork: 本机与网络
+clipSyncLabel: 自动同步剪贴板
+autoAcceptLabel: 允许接收文件与剪贴板
+saveClipImgLabel: 收到图片同时存到下载目录
+launchAtLoginLabel: 开机自动启动
+androidResidentLabel: 保持后台运行
+openFolderBtn: 打开下载目录
+thisDeviceLabel: 本机名称
+lanAddressLabel: 局域网地址
+connectedPeersLabel: 已连接设备
 openWindowMenu: 打开快传
 openFolderMenu: 打开下载目录
 quitMenu: 退出快传
 clipboardEmpty: 剪贴板为空
-noTargetPeer: 尚未连接设备
-sendingProgress: 传输中 {percent}%
+noTargetPeer: 等待附近设备连接
+sendingProgress: 正在发送 {name} · {percent}%
+sendingMultiProgress: 正在发送 ({index}/{total}) {name} · {percent}%
+androidStandbyBody: 后台运行中 · 同一 Wi-Fi 或热点下随时收发
+permLocalNetDenied: 本地网络权限未开启，无法发现附近设备
+permNotifDenied: 开启通知权限以保持后台接收与进度提醒
+permOpenSettingsBtn: 去开启
+errPeerPaused: 对方已暂停接收
+errNoPeer: 未连接到任何设备
+errCanceled: 传输已取消
+errTimeout: 发送超时，请检查网络连接
+errFailed: 发送失败，请重试

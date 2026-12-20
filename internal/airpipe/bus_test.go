@@ -1,0 +1,144 @@
+package airpipe
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestAirPipeFullDuplexPreemptionAndCrossDialTieBreak(t *testing.T) {
+	dirA := t.TempDir()
+	dirB := t.TempDir()
+
+	idA, err := LoadIdentity(filepath.Join(dirA, "id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	idB, err := LoadIdentity(filepath.Join(dirB, "id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	clipTextOnB := make(chan string, 4)
+	clipImgOnA := make(chan []byte, 2)
+	fileOnB := make(chan ReceivedFile, 2)
+	fileOnA := make(chan ReceivedFile, 2)
+
+	busA, err := StartBus(BusConfig{
+		Identity:       idA,
+		Alias:          func() string { return "MacBook-Pro" },
+		Model:          "Mac17,8",
+		Platform:       "macOS",
+		Addr:           "127.0.0.1:0",
+		ReceiveDir:     func() string { return filepath.Join(dirA, "downloads") },
+		DisableRadar:   true,
+		OnClipImage:    func(_ PeerInfo, png []byte) { clipImgOnA <- png },
+		OnFileReceived: func(_ PeerInfo, rf ReceivedFile) { fileOnA <- rf },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busA.Stop()
+
+	busB, err := StartBus(BusConfig{
+		Identity:       idB,
+		Alias:          func() string { return "iPhone-Air" },
+		Model:          "iPhone18,4",
+		Platform:       "iOS",
+		Addr:           "127.0.0.1:0",
+		ReceiveDir:     func() string { return filepath.Join(dirB, "downloads") },
+		DisableRadar:   true,
+		OnClipText:     func(_ PeerInfo, txt string) { clipTextOnB <- txt },
+		OnFileReceived: func(_ PeerInfo, rf ReceivedFile) { fileOnB <- rf },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busB.Stop()
+
+	// Trigger simultaneous cross-dial from BOTH sides at once -> verify deterministic convergence to 1 tunnel!
+	busA.ConnectEndpoint("127.0.0.1", busB.Port())
+	busB.ConnectEndpoint("127.0.0.1", busA.Port())
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if busA.PeerCount() == 1 && busB.PeerCount() == 1 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if busA.PeerCount() != 1 || busB.PeerCount() != 1 {
+		t.Fatalf("expected 1 converged tunnel on each side, got A=%d B=%d", busA.PeerCount(), busB.PeerCount())
+	}
+
+	ctx := context.Background()
+
+	// Stream a multi-MB binary payload A -> B AND B -> A simultaneously over the SAME TLS 1.3 socket
+	// while firing a high-priority clipboard text push in the middle!
+	blobA := bytes.Repeat([]byte("A-to-B-64KB-multiplexed-stream-"), 16384) // ~512 KB
+	blobB := bytes.Repeat([]byte("B-to-A-reverse-duplex-stream-"), 16384)
+
+	errCh := make(chan error, 3)
+	go func() {
+		errCh <- busA.SendFiles(ctx, NodeID{}, []OutgoingFile{{
+			Name: "video-clip.mov",
+			Size: int64(len(blobA)),
+			MIME: "video/quicktime",
+			Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(blobA)), nil },
+		}}, nil)
+	}()
+	go func() {
+		errCh <- busB.SendFiles(ctx, NodeID{}, []OutgoingFile{{
+			Name:      "photo.heic",
+			Size:      int64(len(blobB)),
+			MIME:      "image/heic",
+			Clipboard: true,
+			Open:      func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(blobB)), nil },
+		}}, nil)
+	}()
+	go func() {
+		errCh <- busA.PushClipText(ctx, NodeID{}, "实时抢占剪贴板 994812", false)
+	}()
+
+	for i := 0; i < 3; i++ {
+		if err := <-errCh; err != nil {
+			t.Fatalf("concurrent transfer error: %v", err)
+		}
+	}
+
+	if got := <-clipTextOnB; got != "实时抢占剪贴板 994812" {
+		t.Fatalf("unexpected clip text: %q", got)
+	}
+	rfB := <-fileOnB
+	savedB, err := os.ReadFile(rfB.Path)
+	if err != nil || !bytes.Equal(savedB, blobA) {
+		t.Fatalf("A->B file corrupted: err=%v len=%d", err, len(savedB))
+	}
+	rfA := <-fileOnA
+	savedA, err := os.ReadFile(rfA.Path)
+	if err != nil || !bytes.Equal(savedA, blobB) || !rfA.Clipboard {
+		t.Fatalf("B->A file corrupted: err=%v len=%d clip=%v", err, len(savedA), rfA.Clipboard)
+	}
+
+	// Verify clipboard PNG image streaming B -> A + wire-level anti-echo suppression
+	fakePNG := bytes.Repeat([]byte{0x89, 'P', 'N', 'G', 1, 2, 3, 4}, 25000) // 200 KB (>3 chunks)
+	if err := busB.PushClipImage(ctx, NodeID{}, fakePNG, false); err != nil {
+		t.Fatalf("PushClipImage failed: %v", err)
+	}
+	gotPNG := <-clipImgOnA
+	if !bytes.Equal(gotPNG, fakePNG) {
+		t.Fatalf("clipboard PNG mismatch: got %d bytes", len(gotPNG))
+	}
+	// If A's auto-watcher tries to echo that received PNG back to B, Bus must return ErrEchoSuppressed!
+	if err := busA.PushClipImage(ctx, NodeID{}, fakePNG, true); err != ErrEchoSuppressed {
+		t.Fatalf("expected ErrEchoSuppressed on auto-echo of received PNG, got %v", err)
+	}
+	// If B's auto-watcher tries to echo the received text back to A, Bus must return ErrEchoSuppressed!
+	if err := busB.PushClipText(ctx, NodeID{}, "实时抢占剪贴板 994812\r\n", true); err != ErrEchoSuppressed {
+		t.Fatalf("expected ErrEchoSuppressed on auto-echo of received text, got %v", err)
+	}
+}

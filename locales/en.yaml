@@ -1,32 +1,73 @@
 appName: AirSend
-searchingPeers: Searching Wi-Fi or Hotspot…
-connectedReady: Ready
+searchingPeers: Looking for nearby devices…
+allPeersChip: All ({count})
 sendFiles: Choose Files
-sendClipboard: Send Clipboard
-dropHereTitle: Drop files to send
-dropHereSub: Direct to {peer}
-waitingPeerSub: Open AirSend, LocalSend, or scan QR
-quickTextPlaceholder: Paste text, press Return to send…
+sendPhotos: Photos
+pasteSend: Paste & Send
+mobilePhotosBtn: Photos
+mobileFilesBtn: Files
+mobilePasteBtn: Paste
+dropHereTitle: Drop files or press ⌘V to send
+mobileHeroTitle: Send photos, files, or clipboard
+sendingToSub: Sending to {peer}
+waitingPeerSub: Connects automatically on the same Wi-Fi or Hotspot
+receivePausedSub: Incoming transfers are paused
+quickTextPlaceholder: Type text and press Return to send…
+quickTextPlaceholderMobile: Send text or link…
 sendBtn: Send
-qrBtn: Web QR
-hideQrBtn: Hide QR
-qrScanHint: Scan with phone camera, no app needed
 recentTitle: Recent
-recentEmpty: Files go to Downloads, text goes to clipboard
-receivedText: Text copied to clipboard
-sentText: Text sent
-receivedFile: Received from {peer}
+recentEmptyDesktop: Copy text or screenshots to sync, or drop files to send
+recentEmptyMobile: Pick photos or files, or tap Paste & Send to share nearby
+receivedText: Text from {peer}
+receivedImage: Image from {peer}
+sentText: Sent to {peer}
+receivedFile: File from {peer}
 sentFile: Sent to {peer}
+clipboardImageTitle: Clipboard image ({size})
 copyBtn: Copy
+copyImageBtn: Copy Image
+copyFileBtn: Copy File
 copiedToast: Copied to clipboard
+copiedImageToast: Image copied
+copiedFileToast: File copied
+savePhotoBtn: Save Photo
+savedPhotoToast: Saved to Photos
+shareBtn: Share
 revealBtn: Show
 openBtn: Open
-autoAcceptLabel: Auto-receive
-launchAtLoginLabel: Keep running
-openFolderBtn: Downloads
+cancelBtn: Cancel
+transferCanceledToast: Transfer canceled
+dirOut: To {peer}
+dirIn: From {peer}
+timeJustNow: Just now
+timeMinutesAgo: "{n}m ago"
+timeHoursAgo: "{n}h ago"
+settingsTitle: Settings
+settingsSectionTransfer: Transfers & Clipboard
+settingsSectionSystem: System & Background
+settingsSectionNetwork: Device & Network
+clipSyncLabel: Sync clipboard automatically
+autoAcceptLabel: Allow incoming transfers
+saveClipImgLabel: Save clipboard images to Downloads
+launchAtLoginLabel: Launch at login
+androidResidentLabel: Keep running in background
+openFolderBtn: Open Downloads
+thisDeviceLabel: This device
+lanAddressLabel: Local address
+connectedPeersLabel: Connected devices
 openWindowMenu: Open AirSend
 openFolderMenu: Open Downloads
 quitMenu: Quit AirSend
 clipboardEmpty: Clipboard is empty
-noTargetPeer: Waiting for peer
-sendingProgress: Sending {percent}%
+noTargetPeer: Waiting for a nearby device
+sendingProgress: Sending {name} · {percent}%
+sendingMultiProgress: Sending ({index}/{total}) {name} · {percent}%
+androidStandbyBody: Running in background · Ready on Wi-Fi or Hotspot
+permLocalNetDenied: Local Network access is off
+permNotifDenied: Allow notifications to keep background transfers active
+permOpenSettingsBtn: Enable
+errPeerPaused: Receiver has paused incoming transfers
+errNoPeer: No nearby devices connected
+errCanceled: Transfer canceled
+errTimeout: Send timed out, check your Wi-Fi connection
+errFailed: Send failed, please try again

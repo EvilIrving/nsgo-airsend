@@ -59,10 +59,20 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
-	"DropHereSub":     {"peer"},
-	"ReceivedFile":    {"peer"},
-	"SentFile":        {"peer"},
-	"SendingProgress": {"percent"},
+	"AllPeersChip":         {"count"},
+	"SendingToSub":         {"peer"},
+	"ReceivedText":         {"peer"},
+	"ReceivedImage":        {"peer"},
+	"SentText":             {"peer"},
+	"ReceivedFile":         {"peer"},
+	"SentFile":             {"peer"},
+	"ClipboardImageTitle":  {"size"},
+	"DirOut":               {"peer"},
+	"DirIn":                {"peer"},
+	"TimeMinutesAgo":       {"n"},
+	"TimeHoursAgo":         {"n"},
+	"SendingProgress":      {"name", "percent"},
+	"SendingMultiProgress": {"index", "total", "name", "percent"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -70,11 +80,21 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts           map[string]string
-	DropHereSub     func(peer string) string
-	ReceivedFile    func(peer string) string
-	SentFile        func(peer string) string
-	SendingProgress func(percent string) string
+	Texts                map[string]string
+	AllPeersChip         func(count string) string
+	SendingToSub         func(peer string) string
+	ReceivedText         func(peer string) string
+	ReceivedImage        func(peer string) string
+	SentText             func(peer string) string
+	ReceivedFile         func(peer string) string
+	SentFile             func(peer string) string
+	ClipboardImageTitle  func(size string) string
+	DirOut               func(peer string) string
+	DirIn                func(peer string) string
+	TimeMinutesAgo       func(n string) string
+	TimeHoursAgo         func(n string) string
+	SendingProgress      func(name string, percent string) string
+	SendingMultiProgress func(index string, total string, name string, percent string) string
 }
 
 var supplyMu sync.Mutex
@@ -85,32 +105,63 @@ var supplied atomic.Pointer[map[string]Translation]
 const (
 	textAppName = iota
 	textSearchingPeers
-	textConnectedReady
 	textSendFiles
-	textSendClipboard
+	textSendPhotos
+	textPasteSend
+	textMobilePhotosBtn
+	textMobileFilesBtn
+	textMobilePasteBtn
 	textDropHereTitle
+	textMobileHeroTitle
 	textWaitingPeerSub
+	textReceivePausedSub
 	textQuickTextPlaceholder
+	textQuickTextPlaceholderMobile
 	textSendBtn
-	textQrBtn
-	textHideQrBtn
-	textQrScanHint
 	textRecentTitle
-	textRecentEmpty
-	textReceivedText
-	textSentText
+	textRecentEmptyDesktop
+	textRecentEmptyMobile
 	textCopyBtn
+	textCopyImageBtn
+	textCopyFileBtn
 	textCopiedToast
+	textCopiedImageToast
+	textCopiedFileToast
+	textSavePhotoBtn
+	textSavedPhotoToast
+	textShareBtn
 	textRevealBtn
 	textOpenBtn
+	textCancelBtn
+	textTransferCanceledToast
+	textTimeJustNow
+	textSettingsTitle
+	textSettingsSectionTransfer
+	textSettingsSectionSystem
+	textSettingsSectionNetwork
+	textClipSyncLabel
 	textAutoAcceptLabel
+	textSaveClipImgLabel
 	textLaunchAtLoginLabel
+	textAndroidResidentLabel
 	textOpenFolderBtn
+	textThisDeviceLabel
+	textLanAddressLabel
+	textConnectedPeersLabel
 	textOpenWindowMenu
 	textOpenFolderMenu
 	textQuitMenu
 	textClipboardEmpty
 	textNoTargetPeer
+	textAndroidStandbyBody
+	textPermLocalNetDenied
+	textPermNotifDenied
+	textPermOpenSettingsBtn
+	textErrPeerPaused
+	textErrNoPeer
+	textErrCanceled
+	textErrTimeout
+	textErrFailed
 	numTexts
 )
 
@@ -119,46 +170,81 @@ const (
 var keyOfText = [numTexts]string{
 	"appName",
 	"searchingPeers",
-	"connectedReady",
 	"sendFiles",
-	"sendClipboard",
+	"sendPhotos",
+	"pasteSend",
+	"mobilePhotosBtn",
+	"mobileFilesBtn",
+	"mobilePasteBtn",
 	"dropHereTitle",
+	"mobileHeroTitle",
 	"waitingPeerSub",
+	"receivePausedSub",
 	"quickTextPlaceholder",
+	"quickTextPlaceholderMobile",
 	"sendBtn",
-	"qrBtn",
-	"hideQrBtn",
-	"qrScanHint",
 	"recentTitle",
-	"recentEmpty",
-	"receivedText",
-	"sentText",
+	"recentEmptyDesktop",
+	"recentEmptyMobile",
 	"copyBtn",
+	"copyImageBtn",
+	"copyFileBtn",
 	"copiedToast",
+	"copiedImageToast",
+	"copiedFileToast",
+	"savePhotoBtn",
+	"savedPhotoToast",
+	"shareBtn",
 	"revealBtn",
 	"openBtn",
+	"cancelBtn",
+	"transferCanceledToast",
+	"timeJustNow",
+	"settingsTitle",
+	"settingsSectionTransfer",
+	"settingsSectionSystem",
+	"settingsSectionNetwork",
+	"clipSyncLabel",
 	"autoAcceptLabel",
+	"saveClipImgLabel",
 	"launchAtLoginLabel",
+	"androidResidentLabel",
 	"openFolderBtn",
+	"thisDeviceLabel",
+	"lanAddressLabel",
+	"connectedPeersLabel",
 	"openWindowMenu",
 	"openFolderMenu",
 	"quitMenu",
 	"clipboardEmpty",
 	"noTargetPeer",
+	"androidStandbyBody",
+	"permLocalNetDenied",
+	"permNotifDenied",
+	"permOpenSettingsBtn",
+	"errPeerPaused",
+	"errNoPeer",
+	"errCanceled",
+	"errTimeout",
+	"errFailed",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("AirSendSearching Wi-Fi or Hotspot…ReadyChoose FilesSend ClipboardDrop files to sendOpen AirSend, LocalSend, or scan QRPaste text, press Return to send…SendWeb QRHide QRScan with phone camera, no app neededRecentFiles go to Downloads, text goes to clipboardText copied to clipboardText sentCopyCopied to clipboardShowOpenAuto-receiveKeep runningDownloadsOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for peer",
+var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose FilesPhotosPaste & SendPhotosFilesPasteDrop files or press ⌘V to sendSend photos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendRecentCopy text or screenshots to sync, or drop files to sendPick photos or files, or tap Paste & Send to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelTransfer canceledJust nowSettingsTransfers & ClipboardSystem & BackgroundDevice & NetworkSync clipboard automaticallyAllow incoming transfersSave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsThis deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeEnableReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionSend failed, please try again",
 	[]uint16{
-		7, 29, 5, 12, 14, 18, 35, 35, 4, 6, 7, 37, 6, 45, 24, 9,
-		4, 19, 4, 4, 12, 12, 9, 12, 14, 12, 18, 16,
+		7, 29, 12, 6, 12, 6, 5, 5, 32, 32, 51, 29, 37, 20, 4, 6,
+		55, 57, 4, 10, 9, 19, 12, 11, 10, 15, 5, 4, 4, 6, 17, 8,
+		8, 21, 19, 16, 28, 24, 34, 15, 26, 14, 11, 13, 17, 12, 14, 12,
+		18, 27, 50, 27, 55, 6, 38, 27, 17, 43, 29,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("快传正在搜寻同一 Wi-Fi 或热点设备…已连接选文件发剪贴板拖入文件即发对端打开快传、LocalSend 或扫码网页粘贴或输入文字，回车即发…发送扫码直连收起扫码手机相机扫码免装直传最近文件直存下载目录，文字直入剪贴板已写入剪贴板已发送文字复制已复制定位打开免确认接收开机常驻下载目录打开快传打开下载目录退出快传剪贴板为空尚未连接设备",
+var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…选文件选照片粘贴发送照片文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、文件，或点「粘贴发送」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消已取消传输刚刚设置传输与剪贴板系统与后台本机与网络自动同步剪贴板允许接收文件与剪贴板收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒去开启对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接发送失败，请重试",
 	[]uint16{
-		6, 43, 9, 9, 12, 18, 46, 39, 6, 12, 12, 30, 6, 48, 18, 15,
-		6, 9, 6, 6, 15, 12, 12, 12, 18, 12, 15, 18,
+		6, 27, 9, 9, 12, 6, 6, 6, 39, 33, 37, 42, 54, 24, 6, 12,
+		60, 66, 6, 12, 12, 21, 15, 15, 9, 18, 6, 6, 6, 6, 15, 6,
+		6, 18, 15, 15, 21, 30, 36, 18, 18, 18, 12, 15, 15, 12, 18, 12,
+		15, 24, 56, 54, 54, 9, 21, 24, 15, 36, 24,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -231,10 +317,20 @@ func textFor(cx *core.Scope, i int) string {
 // Register the catalog's message schema for runtime partial merges.
 func init() {
 	Catalog.Define(keyOfText[:],
-		i18n.MessageSpec{Key: "dropHereSub", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "allPeersChip", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sendingToSub", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "receivedText", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "receivedImage", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sentText", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "receivedFile", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sentFile", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "sendingProgress", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "clipboardImageTitle", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "dirOut", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "dirIn", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "timeMinutesAgo", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "timeHoursAgo", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sendingProgress", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "percent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sendingMultiProgress", Params: []i18n.Param{{Name: "index", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}, {Name: "name", Kind: i18n.ParamString}, {Name: "percent", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -268,8 +364,20 @@ func Supply(lang string, t Translation) {
 		maps.Copy(next, *old)
 	}
 	s := next[lang]
-	if t.DropHereSub != nil {
-		s.DropHereSub = t.DropHereSub
+	if t.AllPeersChip != nil {
+		s.AllPeersChip = t.AllPeersChip
+	}
+	if t.SendingToSub != nil {
+		s.SendingToSub = t.SendingToSub
+	}
+	if t.ReceivedText != nil {
+		s.ReceivedText = t.ReceivedText
+	}
+	if t.ReceivedImage != nil {
+		s.ReceivedImage = t.ReceivedImage
+	}
+	if t.SentText != nil {
+		s.SentText = t.SentText
 	}
 	if t.ReceivedFile != nil {
 		s.ReceivedFile = t.ReceivedFile
@@ -277,8 +385,26 @@ func Supply(lang string, t Translation) {
 	if t.SentFile != nil {
 		s.SentFile = t.SentFile
 	}
+	if t.ClipboardImageTitle != nil {
+		s.ClipboardImageTitle = t.ClipboardImageTitle
+	}
+	if t.DirOut != nil {
+		s.DirOut = t.DirOut
+	}
+	if t.DirIn != nil {
+		s.DirIn = t.DirIn
+	}
+	if t.TimeMinutesAgo != nil {
+		s.TimeMinutesAgo = t.TimeMinutesAgo
+	}
+	if t.TimeHoursAgo != nil {
+		s.TimeHoursAgo = t.TimeHoursAgo
+	}
 	if t.SendingProgress != nil {
 		s.SendingProgress = t.SendingProgress
+	}
+	if t.SendingMultiProgress != nil {
+		s.SendingMultiProgress = t.SendingMultiProgress
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -301,19 +427,55 @@ func AppName(cx *core.Scope) string { return textFor(cx, textAppName) }
 // AppName is the package's AppName in the language of msgs.
 func (msgs Messages) AppName() string { return msgs.text(textAppName) }
 
-// SearchingPeers says "Searching Wi-Fi or Hotspot…"
+// SearchingPeers says "Looking for nearby devices…"
 // in the language the app shows under cx.
 func SearchingPeers(cx *core.Scope) string { return textFor(cx, textSearchingPeers) }
 
 // SearchingPeers is the package's SearchingPeers in the language of msgs.
 func (msgs Messages) SearchingPeers() string { return msgs.text(textSearchingPeers) }
 
-// ConnectedReady says "Ready"
+// AllPeersChip says "All ({count})"
 // in the language the app shows under cx.
-func ConnectedReady(cx *core.Scope) string { return textFor(cx, textConnectedReady) }
+func AllPeersChip(cx *core.Scope, count string) string { return For(cx).AllPeersChip(count) }
 
-// ConnectedReady is the package's ConnectedReady in the language of msgs.
-func (msgs Messages) ConnectedReady() string { return msgs.text(textConnectedReady) }
+// AllPeersChip is the package's AllPeersChip in the language of msgs.
+func (msgs Messages) AllPeersChip(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AllPeersChip(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "allPeersChip", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AllPeersChip; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "allPeersChip", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AllPeersChip; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "All (" + msgs.arg(count) + ")"
+		case "zh-Hans":
+			return "全部 (" + count + ")"
+		}
+	}
+}
 
 // SendFiles says "Choose Files"
 // in the language the app shows under cx.
@@ -322,76 +484,129 @@ func SendFiles(cx *core.Scope) string { return textFor(cx, textSendFiles) }
 // SendFiles is the package's SendFiles in the language of msgs.
 func (msgs Messages) SendFiles() string { return msgs.text(textSendFiles) }
 
-// SendClipboard says "Send Clipboard"
+// SendPhotos says "Photos"
 // in the language the app shows under cx.
-func SendClipboard(cx *core.Scope) string { return textFor(cx, textSendClipboard) }
+func SendPhotos(cx *core.Scope) string { return textFor(cx, textSendPhotos) }
 
-// SendClipboard is the package's SendClipboard in the language of msgs.
-func (msgs Messages) SendClipboard() string { return msgs.text(textSendClipboard) }
+// SendPhotos is the package's SendPhotos in the language of msgs.
+func (msgs Messages) SendPhotos() string { return msgs.text(textSendPhotos) }
 
-// DropHereTitle says "Drop files to send"
+// PasteSend says "Paste & Send"
+// in the language the app shows under cx.
+func PasteSend(cx *core.Scope) string { return textFor(cx, textPasteSend) }
+
+// PasteSend is the package's PasteSend in the language of msgs.
+func (msgs Messages) PasteSend() string { return msgs.text(textPasteSend) }
+
+// MobilePhotosBtn says "Photos"
+// in the language the app shows under cx.
+func MobilePhotosBtn(cx *core.Scope) string { return textFor(cx, textMobilePhotosBtn) }
+
+// MobilePhotosBtn is the package's MobilePhotosBtn in the language of msgs.
+func (msgs Messages) MobilePhotosBtn() string { return msgs.text(textMobilePhotosBtn) }
+
+// MobileFilesBtn says "Files"
+// in the language the app shows under cx.
+func MobileFilesBtn(cx *core.Scope) string { return textFor(cx, textMobileFilesBtn) }
+
+// MobileFilesBtn is the package's MobileFilesBtn in the language of msgs.
+func (msgs Messages) MobileFilesBtn() string { return msgs.text(textMobileFilesBtn) }
+
+// MobilePasteBtn says "Paste"
+// in the language the app shows under cx.
+func MobilePasteBtn(cx *core.Scope) string { return textFor(cx, textMobilePasteBtn) }
+
+// MobilePasteBtn is the package's MobilePasteBtn in the language of msgs.
+func (msgs Messages) MobilePasteBtn() string { return msgs.text(textMobilePasteBtn) }
+
+// DropHereTitle says "Drop files or press ⌘V to send"
 // in the language the app shows under cx.
 func DropHereTitle(cx *core.Scope) string { return textFor(cx, textDropHereTitle) }
 
 // DropHereTitle is the package's DropHereTitle in the language of msgs.
 func (msgs Messages) DropHereTitle() string { return msgs.text(textDropHereTitle) }
 
-// DropHereSub says "Direct to {peer}"
+// MobileHeroTitle says "Send photos, files, or clipboard"
 // in the language the app shows under cx.
-func DropHereSub(cx *core.Scope, peer string) string { return For(cx).DropHereSub(peer) }
+func MobileHeroTitle(cx *core.Scope) string { return textFor(cx, textMobileHeroTitle) }
 
-// DropHereSub is the package's DropHereSub in the language of msgs.
-func (msgs Messages) DropHereSub(peer string) string {
+// MobileHeroTitle is the package's MobileHeroTitle in the language of msgs.
+func (msgs Messages) MobileHeroTitle() string { return msgs.text(textMobileHeroTitle) }
+
+// SendingToSub says "Sending to {peer}"
+// in the language the app shows under cx.
+func SendingToSub(cx *core.Scope, peer string) string { return For(cx).SendingToSub(peer) }
+
+// SendingToSub is the package's SendingToSub in the language of msgs.
+func (msgs Messages) SendingToSub(peer string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DropHereSub(peer))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SendingToSub(peer))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dropHereSub", peer); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sendingToSub", peer); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].DropHereSub; f != nil {
+				if f := (*s)[lang].SendingToSub; f != nil {
 					return f(peer)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dropHereSub", peer); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sendingToSub", peer); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].DropHereSub; f != nil {
+				if f := (*s)[Source].SendingToSub; f != nil {
 					return f(peer)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Direct to " + msgs.arg(peer)
+			return "Sending to " + msgs.arg(peer)
 		case "zh-Hans":
-			return "直达 " + peer
+			return "发往 " + peer
 		}
 	}
 }
 
-// WaitingPeerSub says "Open AirSend, LocalSend, or scan QR"
+// WaitingPeerSub says "Connects automatically on the same Wi-Fi or Hotspot"
 // in the language the app shows under cx.
 func WaitingPeerSub(cx *core.Scope) string { return textFor(cx, textWaitingPeerSub) }
 
 // WaitingPeerSub is the package's WaitingPeerSub in the language of msgs.
 func (msgs Messages) WaitingPeerSub() string { return msgs.text(textWaitingPeerSub) }
 
-// QuickTextPlaceholder says "Paste text, press Return to send…"
+// ReceivePausedSub says "Incoming transfers are paused"
+// in the language the app shows under cx.
+func ReceivePausedSub(cx *core.Scope) string { return textFor(cx, textReceivePausedSub) }
+
+// ReceivePausedSub is the package's ReceivePausedSub in the language of msgs.
+func (msgs Messages) ReceivePausedSub() string { return msgs.text(textReceivePausedSub) }
+
+// QuickTextPlaceholder says "Type text and press Return to send…"
 // in the language the app shows under cx.
 func QuickTextPlaceholder(cx *core.Scope) string { return textFor(cx, textQuickTextPlaceholder) }
 
 // QuickTextPlaceholder is the package's QuickTextPlaceholder in the language of msgs.
 func (msgs Messages) QuickTextPlaceholder() string { return msgs.text(textQuickTextPlaceholder) }
+
+// QuickTextPlaceholderMobile says "Send text or link…"
+// in the language the app shows under cx.
+func QuickTextPlaceholderMobile(cx *core.Scope) string {
+	return textFor(cx, textQuickTextPlaceholderMobile)
+}
+
+// QuickTextPlaceholderMobile is the package's QuickTextPlaceholderMobile in the language of msgs.
+func (msgs Messages) QuickTextPlaceholderMobile() string {
+	return msgs.text(textQuickTextPlaceholderMobile)
+}
 
 // SendBtn says "Send"
 // in the language the app shows under cx.
@@ -400,27 +615,6 @@ func SendBtn(cx *core.Scope) string { return textFor(cx, textSendBtn) }
 // SendBtn is the package's SendBtn in the language of msgs.
 func (msgs Messages) SendBtn() string { return msgs.text(textSendBtn) }
 
-// QrBtn says "Web QR"
-// in the language the app shows under cx.
-func QrBtn(cx *core.Scope) string { return textFor(cx, textQrBtn) }
-
-// QrBtn is the package's QrBtn in the language of msgs.
-func (msgs Messages) QrBtn() string { return msgs.text(textQrBtn) }
-
-// HideQrBtn says "Hide QR"
-// in the language the app shows under cx.
-func HideQrBtn(cx *core.Scope) string { return textFor(cx, textHideQrBtn) }
-
-// HideQrBtn is the package's HideQrBtn in the language of msgs.
-func (msgs Messages) HideQrBtn() string { return msgs.text(textHideQrBtn) }
-
-// QrScanHint says "Scan with phone camera, no app needed"
-// in the language the app shows under cx.
-func QrScanHint(cx *core.Scope) string { return textFor(cx, textQrScanHint) }
-
-// QrScanHint is the package's QrScanHint in the language of msgs.
-func (msgs Messages) QrScanHint() string { return msgs.text(textQrScanHint) }
-
 // RecentTitle says "Recent"
 // in the language the app shows under cx.
 func RecentTitle(cx *core.Scope) string { return textFor(cx, textRecentTitle) }
@@ -428,28 +622,150 @@ func RecentTitle(cx *core.Scope) string { return textFor(cx, textRecentTitle) }
 // RecentTitle is the package's RecentTitle in the language of msgs.
 func (msgs Messages) RecentTitle() string { return msgs.text(textRecentTitle) }
 
-// RecentEmpty says "Files go to Downloads, text goes to clipboard"
+// RecentEmptyDesktop says "Copy text or screenshots to sync, or drop files to send"
 // in the language the app shows under cx.
-func RecentEmpty(cx *core.Scope) string { return textFor(cx, textRecentEmpty) }
+func RecentEmptyDesktop(cx *core.Scope) string { return textFor(cx, textRecentEmptyDesktop) }
 
-// RecentEmpty is the package's RecentEmpty in the language of msgs.
-func (msgs Messages) RecentEmpty() string { return msgs.text(textRecentEmpty) }
+// RecentEmptyDesktop is the package's RecentEmptyDesktop in the language of msgs.
+func (msgs Messages) RecentEmptyDesktop() string { return msgs.text(textRecentEmptyDesktop) }
 
-// ReceivedText says "Text copied to clipboard"
+// RecentEmptyMobile says "Pick photos or files, or tap Paste & Send to share nearby"
 // in the language the app shows under cx.
-func ReceivedText(cx *core.Scope) string { return textFor(cx, textReceivedText) }
+func RecentEmptyMobile(cx *core.Scope) string { return textFor(cx, textRecentEmptyMobile) }
+
+// RecentEmptyMobile is the package's RecentEmptyMobile in the language of msgs.
+func (msgs Messages) RecentEmptyMobile() string { return msgs.text(textRecentEmptyMobile) }
+
+// ReceivedText says "Text from {peer}"
+// in the language the app shows under cx.
+func ReceivedText(cx *core.Scope, peer string) string { return For(cx).ReceivedText(peer) }
 
 // ReceivedText is the package's ReceivedText in the language of msgs.
-func (msgs Messages) ReceivedText() string { return msgs.text(textReceivedText) }
+func (msgs Messages) ReceivedText(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ReceivedText(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "receivedText", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ReceivedText; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "receivedText", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ReceivedText; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Text from " + msgs.arg(peer)
+		case "zh-Hans":
+			return "来自 " + peer + " 的文字"
+		}
+	}
+}
 
-// SentText says "Text sent"
+// ReceivedImage says "Image from {peer}"
 // in the language the app shows under cx.
-func SentText(cx *core.Scope) string { return textFor(cx, textSentText) }
+func ReceivedImage(cx *core.Scope, peer string) string { return For(cx).ReceivedImage(peer) }
+
+// ReceivedImage is the package's ReceivedImage in the language of msgs.
+func (msgs Messages) ReceivedImage(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ReceivedImage(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "receivedImage", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ReceivedImage; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "receivedImage", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ReceivedImage; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Image from " + msgs.arg(peer)
+		case "zh-Hans":
+			return "来自 " + peer + " 的图片"
+		}
+	}
+}
+
+// SentText says "Sent to {peer}"
+// in the language the app shows under cx.
+func SentText(cx *core.Scope, peer string) string { return For(cx).SentText(peer) }
 
 // SentText is the package's SentText in the language of msgs.
-func (msgs Messages) SentText() string { return msgs.text(textSentText) }
+func (msgs Messages) SentText(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SentText(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sentText", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SentText; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sentText", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SentText; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Sent to " + msgs.arg(peer)
+		case "zh-Hans":
+			return "已发送给 " + peer
+		}
+	}
+}
 
-// ReceivedFile says "Received from {peer}"
+// ReceivedFile says "File from {peer}"
 // in the language the app shows under cx.
 func ReceivedFile(cx *core.Scope, peer string) string { return For(cx).ReceivedFile(peer) }
 
@@ -485,9 +801,9 @@ func (msgs Messages) ReceivedFile(peer string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "Received from " + msgs.arg(peer)
+			return "File from " + msgs.arg(peer)
 		case "zh-Hans":
-			return "收到自 " + peer
+			return "收到来自 " + peer + " 的文件"
 		}
 	}
 }
@@ -530,7 +846,52 @@ func (msgs Messages) SentFile(peer string) string {
 		case "", "en":
 			return "Sent to " + msgs.arg(peer)
 		case "zh-Hans":
-			return "已发给 " + peer
+			return "已发送给 " + peer
+		}
+	}
+}
+
+// ClipboardImageTitle says "Clipboard image ({size})"
+// in the language the app shows under cx.
+func ClipboardImageTitle(cx *core.Scope, size string) string {
+	return For(cx).ClipboardImageTitle(size)
+}
+
+// ClipboardImageTitle is the package's ClipboardImageTitle in the language of msgs.
+func (msgs Messages) ClipboardImageTitle(size string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ClipboardImageTitle(size))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "clipboardImageTitle", size); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ClipboardImageTitle; f != nil {
+					return f(size)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "clipboardImageTitle", size); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ClipboardImageTitle; f != nil {
+					return f(size)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Clipboard image (" + msgs.arg(size) + ")"
+		case "zh-Hans":
+			return "剪贴板图片 (" + size + ")"
 		}
 	}
 }
@@ -542,12 +903,61 @@ func CopyBtn(cx *core.Scope) string { return textFor(cx, textCopyBtn) }
 // CopyBtn is the package's CopyBtn in the language of msgs.
 func (msgs Messages) CopyBtn() string { return msgs.text(textCopyBtn) }
 
+// CopyImageBtn says "Copy Image"
+// in the language the app shows under cx.
+func CopyImageBtn(cx *core.Scope) string { return textFor(cx, textCopyImageBtn) }
+
+// CopyImageBtn is the package's CopyImageBtn in the language of msgs.
+func (msgs Messages) CopyImageBtn() string { return msgs.text(textCopyImageBtn) }
+
+// CopyFileBtn says "Copy File"
+// in the language the app shows under cx.
+func CopyFileBtn(cx *core.Scope) string { return textFor(cx, textCopyFileBtn) }
+
+// CopyFileBtn is the package's CopyFileBtn in the language of msgs.
+func (msgs Messages) CopyFileBtn() string { return msgs.text(textCopyFileBtn) }
+
 // CopiedToast says "Copied to clipboard"
 // in the language the app shows under cx.
 func CopiedToast(cx *core.Scope) string { return textFor(cx, textCopiedToast) }
 
 // CopiedToast is the package's CopiedToast in the language of msgs.
 func (msgs Messages) CopiedToast() string { return msgs.text(textCopiedToast) }
+
+// CopiedImageToast says "Image copied"
+// in the language the app shows under cx.
+func CopiedImageToast(cx *core.Scope) string { return textFor(cx, textCopiedImageToast) }
+
+// CopiedImageToast is the package's CopiedImageToast in the language of msgs.
+func (msgs Messages) CopiedImageToast() string { return msgs.text(textCopiedImageToast) }
+
+// CopiedFileToast says "File copied"
+// in the language the app shows under cx.
+func CopiedFileToast(cx *core.Scope) string { return textFor(cx, textCopiedFileToast) }
+
+// CopiedFileToast is the package's CopiedFileToast in the language of msgs.
+func (msgs Messages) CopiedFileToast() string { return msgs.text(textCopiedFileToast) }
+
+// SavePhotoBtn says "Save Photo"
+// in the language the app shows under cx.
+func SavePhotoBtn(cx *core.Scope) string { return textFor(cx, textSavePhotoBtn) }
+
+// SavePhotoBtn is the package's SavePhotoBtn in the language of msgs.
+func (msgs Messages) SavePhotoBtn() string { return msgs.text(textSavePhotoBtn) }
+
+// SavedPhotoToast says "Saved to Photos"
+// in the language the app shows under cx.
+func SavedPhotoToast(cx *core.Scope) string { return textFor(cx, textSavedPhotoToast) }
+
+// SavedPhotoToast is the package's SavedPhotoToast in the language of msgs.
+func (msgs Messages) SavedPhotoToast() string { return msgs.text(textSavedPhotoToast) }
+
+// ShareBtn says "Share"
+// in the language the app shows under cx.
+func ShareBtn(cx *core.Scope) string { return textFor(cx, textShareBtn) }
+
+// ShareBtn is the package's ShareBtn in the language of msgs.
+func (msgs Messages) ShareBtn() string { return msgs.text(textShareBtn) }
 
 // RevealBtn says "Show"
 // in the language the app shows under cx.
@@ -563,26 +973,289 @@ func OpenBtn(cx *core.Scope) string { return textFor(cx, textOpenBtn) }
 // OpenBtn is the package's OpenBtn in the language of msgs.
 func (msgs Messages) OpenBtn() string { return msgs.text(textOpenBtn) }
 
-// AutoAcceptLabel says "Auto-receive"
+// CancelBtn says "Cancel"
+// in the language the app shows under cx.
+func CancelBtn(cx *core.Scope) string { return textFor(cx, textCancelBtn) }
+
+// CancelBtn is the package's CancelBtn in the language of msgs.
+func (msgs Messages) CancelBtn() string { return msgs.text(textCancelBtn) }
+
+// TransferCanceledToast says "Transfer canceled"
+// in the language the app shows under cx.
+func TransferCanceledToast(cx *core.Scope) string { return textFor(cx, textTransferCanceledToast) }
+
+// TransferCanceledToast is the package's TransferCanceledToast in the language of msgs.
+func (msgs Messages) TransferCanceledToast() string { return msgs.text(textTransferCanceledToast) }
+
+// DirOut says "To {peer}"
+// in the language the app shows under cx.
+func DirOut(cx *core.Scope, peer string) string { return For(cx).DirOut(peer) }
+
+// DirOut is the package's DirOut in the language of msgs.
+func (msgs Messages) DirOut(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DirOut(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dirOut", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DirOut; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dirOut", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DirOut; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "To " + msgs.arg(peer)
+		case "zh-Hans":
+			return "发给 " + peer
+		}
+	}
+}
+
+// DirIn says "From {peer}"
+// in the language the app shows under cx.
+func DirIn(cx *core.Scope, peer string) string { return For(cx).DirIn(peer) }
+
+// DirIn is the package's DirIn in the language of msgs.
+func (msgs Messages) DirIn(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DirIn(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dirIn", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DirIn; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dirIn", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DirIn; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "From " + msgs.arg(peer)
+		case "zh-Hans":
+			return "来自 " + peer
+		}
+	}
+}
+
+// TimeJustNow says "Just now"
+// in the language the app shows under cx.
+func TimeJustNow(cx *core.Scope) string { return textFor(cx, textTimeJustNow) }
+
+// TimeJustNow is the package's TimeJustNow in the language of msgs.
+func (msgs Messages) TimeJustNow() string { return msgs.text(textTimeJustNow) }
+
+// TimeMinutesAgo says "{n}m ago"
+// in the language the app shows under cx.
+func TimeMinutesAgo(cx *core.Scope, n string) string { return For(cx).TimeMinutesAgo(n) }
+
+// TimeMinutesAgo is the package's TimeMinutesAgo in the language of msgs.
+func (msgs Messages) TimeMinutesAgo(n string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TimeMinutesAgo(n))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "timeMinutesAgo", n); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TimeMinutesAgo; f != nil {
+					return f(n)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "timeMinutesAgo", n); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TimeMinutesAgo; f != nil {
+					return f(n)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(n) + "m ago"
+		case "zh-Hans":
+			return n + " 分钟前"
+		}
+	}
+}
+
+// TimeHoursAgo says "{n}h ago"
+// in the language the app shows under cx.
+func TimeHoursAgo(cx *core.Scope, n string) string { return For(cx).TimeHoursAgo(n) }
+
+// TimeHoursAgo is the package's TimeHoursAgo in the language of msgs.
+func (msgs Messages) TimeHoursAgo(n string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TimeHoursAgo(n))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "timeHoursAgo", n); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TimeHoursAgo; f != nil {
+					return f(n)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "timeHoursAgo", n); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TimeHoursAgo; f != nil {
+					return f(n)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(n) + "h ago"
+		case "zh-Hans":
+			return n + " 小时前"
+		}
+	}
+}
+
+// SettingsTitle says "Settings"
+// in the language the app shows under cx.
+func SettingsTitle(cx *core.Scope) string { return textFor(cx, textSettingsTitle) }
+
+// SettingsTitle is the package's SettingsTitle in the language of msgs.
+func (msgs Messages) SettingsTitle() string { return msgs.text(textSettingsTitle) }
+
+// SettingsSectionTransfer says "Transfers & Clipboard"
+// in the language the app shows under cx.
+func SettingsSectionTransfer(cx *core.Scope) string { return textFor(cx, textSettingsSectionTransfer) }
+
+// SettingsSectionTransfer is the package's SettingsSectionTransfer in the language of msgs.
+func (msgs Messages) SettingsSectionTransfer() string { return msgs.text(textSettingsSectionTransfer) }
+
+// SettingsSectionSystem says "System & Background"
+// in the language the app shows under cx.
+func SettingsSectionSystem(cx *core.Scope) string { return textFor(cx, textSettingsSectionSystem) }
+
+// SettingsSectionSystem is the package's SettingsSectionSystem in the language of msgs.
+func (msgs Messages) SettingsSectionSystem() string { return msgs.text(textSettingsSectionSystem) }
+
+// SettingsSectionNetwork says "Device & Network"
+// in the language the app shows under cx.
+func SettingsSectionNetwork(cx *core.Scope) string { return textFor(cx, textSettingsSectionNetwork) }
+
+// SettingsSectionNetwork is the package's SettingsSectionNetwork in the language of msgs.
+func (msgs Messages) SettingsSectionNetwork() string { return msgs.text(textSettingsSectionNetwork) }
+
+// ClipSyncLabel says "Sync clipboard automatically"
+// in the language the app shows under cx.
+func ClipSyncLabel(cx *core.Scope) string { return textFor(cx, textClipSyncLabel) }
+
+// ClipSyncLabel is the package's ClipSyncLabel in the language of msgs.
+func (msgs Messages) ClipSyncLabel() string { return msgs.text(textClipSyncLabel) }
+
+// AutoAcceptLabel says "Allow incoming transfers"
 // in the language the app shows under cx.
 func AutoAcceptLabel(cx *core.Scope) string { return textFor(cx, textAutoAcceptLabel) }
 
 // AutoAcceptLabel is the package's AutoAcceptLabel in the language of msgs.
 func (msgs Messages) AutoAcceptLabel() string { return msgs.text(textAutoAcceptLabel) }
 
-// LaunchAtLoginLabel says "Keep running"
+// SaveClipImgLabel says "Save clipboard images to Downloads"
+// in the language the app shows under cx.
+func SaveClipImgLabel(cx *core.Scope) string { return textFor(cx, textSaveClipImgLabel) }
+
+// SaveClipImgLabel is the package's SaveClipImgLabel in the language of msgs.
+func (msgs Messages) SaveClipImgLabel() string { return msgs.text(textSaveClipImgLabel) }
+
+// LaunchAtLoginLabel says "Launch at login"
 // in the language the app shows under cx.
 func LaunchAtLoginLabel(cx *core.Scope) string { return textFor(cx, textLaunchAtLoginLabel) }
 
 // LaunchAtLoginLabel is the package's LaunchAtLoginLabel in the language of msgs.
 func (msgs Messages) LaunchAtLoginLabel() string { return msgs.text(textLaunchAtLoginLabel) }
 
-// OpenFolderBtn says "Downloads"
+// AndroidResidentLabel says "Keep running in background"
+// in the language the app shows under cx.
+func AndroidResidentLabel(cx *core.Scope) string { return textFor(cx, textAndroidResidentLabel) }
+
+// AndroidResidentLabel is the package's AndroidResidentLabel in the language of msgs.
+func (msgs Messages) AndroidResidentLabel() string { return msgs.text(textAndroidResidentLabel) }
+
+// OpenFolderBtn says "Open Downloads"
 // in the language the app shows under cx.
 func OpenFolderBtn(cx *core.Scope) string { return textFor(cx, textOpenFolderBtn) }
 
 // OpenFolderBtn is the package's OpenFolderBtn in the language of msgs.
 func (msgs Messages) OpenFolderBtn() string { return msgs.text(textOpenFolderBtn) }
+
+// ThisDeviceLabel says "This device"
+// in the language the app shows under cx.
+func ThisDeviceLabel(cx *core.Scope) string { return textFor(cx, textThisDeviceLabel) }
+
+// ThisDeviceLabel is the package's ThisDeviceLabel in the language of msgs.
+func (msgs Messages) ThisDeviceLabel() string { return msgs.text(textThisDeviceLabel) }
+
+// LanAddressLabel says "Local address"
+// in the language the app shows under cx.
+func LanAddressLabel(cx *core.Scope) string { return textFor(cx, textLanAddressLabel) }
+
+// LanAddressLabel is the package's LanAddressLabel in the language of msgs.
+func (msgs Messages) LanAddressLabel() string { return msgs.text(textLanAddressLabel) }
+
+// ConnectedPeersLabel says "Connected devices"
+// in the language the app shows under cx.
+func ConnectedPeersLabel(cx *core.Scope) string { return textFor(cx, textConnectedPeersLabel) }
+
+// ConnectedPeersLabel is the package's ConnectedPeersLabel in the language of msgs.
+func (msgs Messages) ConnectedPeersLabel() string { return msgs.text(textConnectedPeersLabel) }
 
 // OpenWindowMenu says "Open AirSend"
 // in the language the app shows under cx.
@@ -612,52 +1285,162 @@ func ClipboardEmpty(cx *core.Scope) string { return textFor(cx, textClipboardEmp
 // ClipboardEmpty is the package's ClipboardEmpty in the language of msgs.
 func (msgs Messages) ClipboardEmpty() string { return msgs.text(textClipboardEmpty) }
 
-// NoTargetPeer says "Waiting for peer"
+// NoTargetPeer says "Waiting for a nearby device"
 // in the language the app shows under cx.
 func NoTargetPeer(cx *core.Scope) string { return textFor(cx, textNoTargetPeer) }
 
 // NoTargetPeer is the package's NoTargetPeer in the language of msgs.
 func (msgs Messages) NoTargetPeer() string { return msgs.text(textNoTargetPeer) }
 
-// SendingProgress says "Sending {percent}%"
+// SendingProgress says "Sending {name} · {percent}%"
 // in the language the app shows under cx.
-func SendingProgress(cx *core.Scope, percent string) string { return For(cx).SendingProgress(percent) }
+func SendingProgress(cx *core.Scope, name string, percent string) string {
+	return For(cx).SendingProgress(name, percent)
+}
 
 // SendingProgress is the package's SendingProgress in the language of msgs.
-func (msgs Messages) SendingProgress(percent string) string {
+func (msgs Messages) SendingProgress(name string, percent string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SendingProgress(percent))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SendingProgress(name, percent))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sendingProgress", percent); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sendingProgress", name, percent); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[lang].SendingProgress; f != nil {
-					return f(percent)
+					return f(name, percent)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sendingProgress", percent); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sendingProgress", name, percent); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[Source].SendingProgress; f != nil {
-					return f(percent)
+					return f(name, percent)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "Sending " + msgs.arg(percent) + "%"
+			return "Sending " + msgs.arg(name) + " · " + msgs.arg(percent) + "%"
 		case "zh-Hans":
-			return "传输中 " + percent + "%"
+			return "正在发送 " + name + " · " + percent + "%"
 		}
 	}
 }
+
+// SendingMultiProgress says "Sending ({index}/{total}) {name} · {percent}%"
+// in the language the app shows under cx.
+func SendingMultiProgress(cx *core.Scope, index string, total string, name string, percent string) string {
+	return For(cx).SendingMultiProgress(index, total, name, percent)
+}
+
+// SendingMultiProgress is the package's SendingMultiProgress in the language of msgs.
+func (msgs Messages) SendingMultiProgress(index string, total string, name string, percent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SendingMultiProgress(index, total, name, percent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sendingMultiProgress", index, total, name, percent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SendingMultiProgress; f != nil {
+					return f(index, total, name, percent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sendingMultiProgress", index, total, name, percent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SendingMultiProgress; f != nil {
+					return f(index, total, name, percent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Sending (" + msgs.arg(index) + "/" + msgs.arg(total) + ") " + msgs.arg(name) + " · " + msgs.arg(percent) + "%"
+		case "zh-Hans":
+			return "正在发送 (" + index + "/" + total + ") " + name + " · " + percent + "%"
+		}
+	}
+}
+
+// AndroidStandbyBody says "Running in background · Ready on Wi-Fi or Hotspot"
+// in the language the app shows under cx.
+func AndroidStandbyBody(cx *core.Scope) string { return textFor(cx, textAndroidStandbyBody) }
+
+// AndroidStandbyBody is the package's AndroidStandbyBody in the language of msgs.
+func (msgs Messages) AndroidStandbyBody() string { return msgs.text(textAndroidStandbyBody) }
+
+// PermLocalNetDenied says "Local Network access is off"
+// in the language the app shows under cx.
+func PermLocalNetDenied(cx *core.Scope) string { return textFor(cx, textPermLocalNetDenied) }
+
+// PermLocalNetDenied is the package's PermLocalNetDenied in the language of msgs.
+func (msgs Messages) PermLocalNetDenied() string { return msgs.text(textPermLocalNetDenied) }
+
+// PermNotifDenied says "Allow notifications to keep background transfers active"
+// in the language the app shows under cx.
+func PermNotifDenied(cx *core.Scope) string { return textFor(cx, textPermNotifDenied) }
+
+// PermNotifDenied is the package's PermNotifDenied in the language of msgs.
+func (msgs Messages) PermNotifDenied() string { return msgs.text(textPermNotifDenied) }
+
+// PermOpenSettingsBtn says "Enable"
+// in the language the app shows under cx.
+func PermOpenSettingsBtn(cx *core.Scope) string { return textFor(cx, textPermOpenSettingsBtn) }
+
+// PermOpenSettingsBtn is the package's PermOpenSettingsBtn in the language of msgs.
+func (msgs Messages) PermOpenSettingsBtn() string { return msgs.text(textPermOpenSettingsBtn) }
+
+// ErrPeerPaused says "Receiver has paused incoming transfers"
+// in the language the app shows under cx.
+func ErrPeerPaused(cx *core.Scope) string { return textFor(cx, textErrPeerPaused) }
+
+// ErrPeerPaused is the package's ErrPeerPaused in the language of msgs.
+func (msgs Messages) ErrPeerPaused() string { return msgs.text(textErrPeerPaused) }
+
+// ErrNoPeer says "No nearby devices connected"
+// in the language the app shows under cx.
+func ErrNoPeer(cx *core.Scope) string { return textFor(cx, textErrNoPeer) }
+
+// ErrNoPeer is the package's ErrNoPeer in the language of msgs.
+func (msgs Messages) ErrNoPeer() string { return msgs.text(textErrNoPeer) }
+
+// ErrCanceled says "Transfer canceled"
+// in the language the app shows under cx.
+func ErrCanceled(cx *core.Scope) string { return textFor(cx, textErrCanceled) }
+
+// ErrCanceled is the package's ErrCanceled in the language of msgs.
+func (msgs Messages) ErrCanceled() string { return msgs.text(textErrCanceled) }
+
+// ErrTimeout says "Send timed out, check your Wi-Fi connection"
+// in the language the app shows under cx.
+func ErrTimeout(cx *core.Scope) string { return textFor(cx, textErrTimeout) }
+
+// ErrTimeout is the package's ErrTimeout in the language of msgs.
+func (msgs Messages) ErrTimeout() string { return msgs.text(textErrTimeout) }
+
+// ErrFailed says "Send failed, please try again"
+// in the language the app shows under cx.
+func ErrFailed(cx *core.Scope) string { return textFor(cx, textErrFailed) }
+
+// ErrFailed is the package's ErrFailed in the language of msgs.
+func (msgs Messages) ErrFailed() string { return msgs.text(textErrFailed) }

@@ -1,0 +1,249 @@
+package main
+
+import (
+	"fmt"
+	"runtime"
+	"sync"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/mobile"
+
+	"work.onecat.airsend/locales"
+)
+
+func init() {
+	if runtime.GOOS == "android" {
+		// Register NSGo's DataSync bridge listener before Java sends its initial capability state.
+		_ = mobile.DataSyncSupported()
+	}
+}
+
+func isAndroidRuntime(cx *core.Scope) bool {
+	return runtime.GOOS == "android" || cx.Env().OS() == core.OSAndroid
+}
+
+type keepAliveManager struct {
+	mu           sync.Mutex
+	androidSync  *mobile.DataSync
+	startingSync bool
+	awakeRelease func()
+	iosLease     interface {
+		Acquire(onExpiring func())
+		Release()
+	}
+}
+
+func newKeepAliveManager() *keepAliveManager {
+	return &keepAliveManager{
+		iosLease: newPlatformBackgroundLease(),
+	}
+}
+
+func (a *airApp) setupBackgroundAndPermissions() {
+	cx := a.cx
+
+	if cx.Env().CanBackgroundRefresh() {
+		_ = core.ScheduleBackgroundRefresh(15 * time.Minute)
+	}
+
+	if isAndroidRuntime(cx) {
+		_ = mobile.DataSyncSupported()
+	}
+
+	// Reactively track OS lifecycle transitions (Active <-> Inactive <-> Background)
+	var (
+		prevLife   core.Lifecycle
+		lifeSeeded bool
+	)
+	cx.Effect(func() {
+		life := cx.Env().Lifecycle()
+		if lifeSeeded && life == prevLife {
+			return
+		}
+		wasBackground := lifeSeeded && (prevLife == core.LifecycleBackground || prevLife == core.LifecycleInactive)
+		prevLife = life
+		lifeSeeded = true
+
+		switch life {
+		case core.LifecycleActive:
+			a.keepAlive.iosLease.Release()
+			if wasBackground {
+				a.refreshPermissionStates()
+				if b := a.currentBus(); b != nil {
+					b.RoamNow()
+				}
+			}
+			a.syncAndroidResidentService()
+		case core.LifecycleInactive, core.LifecycleBackground:
+			if cx.Env().OS() == core.OSIOS {
+				a.keepAlive.iosLease.Acquire(func() {
+					if b := a.currentBus(); b != nil {
+						b.SuspendSessions()
+					}
+				})
+			}
+		}
+	})
+
+	// Hold screen/CPU wake lock during active large file streams on mobile, release when idle
+	cx.Effect(func() {
+		tr := a.transferring.Get()
+		a.syncTransferWakeLock(tr != nil)
+		a.syncAndroidResidentService()
+	})
+
+	// Keep Android ongoing foreground service notification synchronized with live tunnel state
+	cx.Effect(func() {
+		_ = a.peers.Get()
+		keep := a.prefs.Get().KeepRunning
+		if keep && isAndroidRuntime(cx) {
+			a.ensureNotificationPermission()
+		}
+		a.syncAndroidResidentService()
+	})
+
+	cx.OnExit(func(done func()) {
+		a.stopAndroidResidentService()
+		a.syncTransferWakeLock(false)
+		a.keepAlive.iosLease.Release()
+		done()
+	})
+}
+
+func (a *airApp) refreshPermissionStates() {
+	a.cx.PermissionStatus(core.PermissionLocalNetwork, func(s core.PermissionStatus) {
+		a.localNetDenied.Set(s == core.PermissionDenied)
+	})
+	a.cx.NotificationPermission(func(p core.NotificationPermission) {
+		a.notifDenied.Set(p == core.NotificationsDenied)
+	})
+}
+
+func (a *airApp) syncTransferWakeLock(active bool) {
+	if !mobile.IsAvailable(a.cx) {
+		return
+	}
+	a.keepAlive.mu.Lock()
+	defer a.keepAlive.mu.Unlock()
+	if active {
+		if a.keepAlive.awakeRelease == nil {
+			a.keepAlive.awakeRelease = a.cx.KeepAwake("AirPipe file stream", core.KeepAwakeOptions{Display: true})
+		}
+		return
+	}
+	if a.keepAlive.awakeRelease != nil {
+		a.keepAlive.awakeRelease()
+		a.keepAlive.awakeRelease = nil
+	}
+}
+
+func (a *airApp) syncAndroidResidentService() {
+	if a.offline || !isAndroidRuntime(a.cx) {
+		return
+	}
+	want := a.prefs.GetUntracked().KeepRunning
+	if !want {
+		a.stopAndroidResidentService()
+		return
+	}
+
+	note := a.buildAndroidForegroundNote()
+
+	a.keepAlive.mu.Lock()
+	cur := a.keepAlive.androidSync
+	if cur != nil && cur.Active() {
+		a.keepAlive.mu.Unlock()
+		go cur.Update(note)
+		return
+	}
+	a.keepAlive.androidSync = nil
+	if a.keepAlive.startingSync {
+		a.keepAlive.mu.Unlock()
+		return
+	}
+	if core.Untracked(a.cx, a.cx.Env().Lifecycle) != core.LifecycleActive {
+		a.keepAlive.mu.Unlock()
+		return
+	}
+	a.keepAlive.startingSync = true
+	a.keepAlive.mu.Unlock()
+
+	go func() {
+		defer func() {
+			a.keepAlive.mu.Lock()
+			a.keepAlive.startingSync = false
+			a.keepAlive.mu.Unlock()
+		}()
+		for attempt := 0; attempt < 4; attempt++ {
+			if attempt > 0 {
+				time.Sleep(time.Duration(attempt*150) * time.Millisecond)
+			}
+			if !a.prefs.GetUntracked().KeepRunning {
+				return
+			}
+			handle, err := mobile.StartDataSync(mobile.DataSyncOptions{
+				Notification: note,
+				WakeLock:     true, // Acquires PowerManager.PARTIAL_WAKE_LOCK for screen-off transfers
+				OnTimeout: func() {
+					a.keepAlive.mu.Lock()
+					a.keepAlive.androidSync = nil
+					a.keepAlive.mu.Unlock()
+				},
+			})
+			if err == nil && handle != nil && handle.Active() {
+				a.keepAlive.mu.Lock()
+				if !a.prefs.GetUntracked().KeepRunning {
+					a.keepAlive.mu.Unlock()
+					handle.Stop()
+					return
+				}
+				a.keepAlive.androidSync = handle
+				a.keepAlive.mu.Unlock()
+				return
+			}
+		}
+	}()
+}
+
+func (a *airApp) stopAndroidResidentService() {
+	a.keepAlive.mu.Lock()
+	cur := a.keepAlive.androidSync
+	a.keepAlive.androidSync = nil
+	a.keepAlive.mu.Unlock()
+	if cur != nil {
+		cur.Stop()
+	}
+}
+
+func (a *airApp) buildAndroidForegroundNote() mobile.DataSyncNotification {
+	if tr := a.transferring.GetUntracked(); tr != nil {
+		return mobile.DataSyncNotification{
+			Title:   locales.AppName(a.cx),
+			Body:    locales.SendingProgress(a.cx, tr.Name, fmt.Sprintf("%d", tr.Percent)),
+			Current: int64(tr.Percent),
+			Total:   100,
+		}
+	}
+	peers := a.peers.GetUntracked()
+	if len(peers) == 1 {
+		body := locales.SendingToSub(a.cx, peers[0].Alias)
+		if rtt := formatRTT(peers[0].RTT); rtt != "" {
+			body += " · " + rtt
+		}
+		return mobile.DataSyncNotification{
+			Title: locales.AppName(a.cx),
+			Body:  body,
+		}
+	}
+	if len(peers) > 1 {
+		return mobile.DataSyncNotification{
+			Title: locales.AppName(a.cx),
+			Body:  locales.SendingToSub(a.cx, locales.AllPeersChip(a.cx, fmt.Sprintf("%d", len(peers)))),
+		}
+	}
+	return mobile.DataSyncNotification{
+		Title: locales.AppName(a.cx),
+		Body:  locales.AndroidStandbyBody(a.cx),
+	}
+}

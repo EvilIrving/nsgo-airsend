@@ -1,6 +1,6 @@
 //go:build !windows && !js
 
-package drop
+package airpipe
 
 import (
 	"syscall"
@@ -8,7 +8,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func reuseControl(_, _ string, c syscall.RawConn) error {
+func udpSocketControl(_, _ string, c syscall.RawConn) error {
 	var out error
 	if err := c.Control(func(fd uintptr) {
 		if err := unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_REUSEADDR, 1); err != nil {
@@ -16,6 +16,7 @@ func reuseControl(_, _ string, c syscall.RawConn) error {
 			return
 		}
 		_ = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_REUSEPORT, 1)
+		_ = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_BROADCAST, 1)
 	}); err != nil {
 		return err
 	}
