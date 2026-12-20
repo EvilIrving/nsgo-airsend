@@ -1,0 +1,32 @@
+appName: AirSend
+searchingPeers: Searching Wi-Fi or Hotspot…
+connectedReady: Ready
+sendFiles: Choose Files
+sendClipboard: Send Clipboard
+dropHereTitle: Drop files to send
+dropHereSub: Direct to {peer}
+waitingPeerSub: Open AirSend, LocalSend, or scan QR
+quickTextPlaceholder: Paste text, press Return to send…
+sendBtn: Send
+qrBtn: Web QR
+hideQrBtn: Hide QR
+qrScanHint: Scan with phone camera, no app needed
+recentTitle: Recent
+recentEmpty: Files go to Downloads, text goes to clipboard
+receivedText: Text copied to clipboard
+sentText: Text sent
+receivedFile: Received from {peer}
+sentFile: Sent to {peer}
+copyBtn: Copy
+copiedToast: Copied to clipboard
+revealBtn: Show
+openBtn: Open
+autoAcceptLabel: Auto-receive
+launchAtLoginLabel: Keep running
+openFolderBtn: Downloads
+openWindowMenu: Open AirSend
+openFolderMenu: Open Downloads
+quitMenu: Quit AirSend
+clipboardEmpty: Clipboard is empty
+noTargetPeer: Waiting for peer
+sendingProgress: Sending {percent}%

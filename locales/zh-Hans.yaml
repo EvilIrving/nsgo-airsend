@@ -1,0 +1,32 @@
+appName: 快传
+searchingPeers: 正在搜寻同一 Wi-Fi 或热点设备…
+connectedReady: 已连接
+sendFiles: 选文件
+sendClipboard: 发剪贴板
+dropHereTitle: 拖入文件即发
+dropHereSub: 直达 {peer}
+waitingPeerSub: 对端打开快传、LocalSend 或扫码网页
+quickTextPlaceholder: 粘贴或输入文字，回车即发…
+sendBtn: 发送
+qrBtn: 扫码直连
+hideQrBtn: 收起扫码
+qrScanHint: 手机相机扫码免装直传
+recentTitle: 最近
+recentEmpty: 文件直存下载目录，文字直入剪贴板
+receivedText: 已写入剪贴板
+sentText: 已发送文字
+receivedFile: 收到自 {peer}
+sentFile: 已发给 {peer}
+copyBtn: 复制
+copiedToast: 已复制
+revealBtn: 定位
+openBtn: 打开
+autoAcceptLabel: 免确认接收
+launchAtLoginLabel: 开机常驻
+openFolderBtn: 下载目录
+openWindowMenu: 打开快传
+openFolderMenu: 打开下载目录
+quitMenu: 退出快传
+clipboardEmpty: 剪贴板为空
+noTargetPeer: 尚未连接设备
+sendingProgress: 传输中 {percent}%

@@ -1,0 +1,40 @@
+name: AirSend
+id: work.onecat.airsend
+version: 0.1.0
+
+dev:
+  target: native
+
+build:
+  output: dist
+  targets:
+    - macos_arm64
+    - macos_x64
+    - windows_x64
+    - linux_x64
+    - ios
+    - android_arm64
+    - web
+
+apple:
+  info:
+    NSLocalNetworkUsageDescription: 自动发现同一 Wi-Fi 或手机热点下的设备并直传文件与剪贴板。
+    NSBonjourServices:
+      - _localsend._tcp
+  share_types:
+    - public.item
+    - public.url
+    - public.plain-text
+    - public.image
+    - public.data
+
+android:
+  permissions:
+    - ACCESS_NETWORK_STATE
+    - ACCESS_WIFI_STATE
+    - CHANGE_WIFI_MULTICAST_STATE
+  share_types:
+    - '*/*'
+    - text/plain
+    - 'image/*'
+    - 'video/*'

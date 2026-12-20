@@ -1,0 +1,33 @@
+# OS and editor noise
+.DS_Store
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# Build outputs and NSGo caches
+.nsgo/
+build/
+dist/
+coverage.out
+
+# Secrets and local environment overrides
+.env
+.env.*
+!.env.example
+*.p12
+*.p8
+*.jks
+*.keystore
+*.pem
+*.key
+
+# Local agent harness state
+.agents/
+.claude/
+.codex/
+.cursor/
+.pi/
+.grok/
+.opencode/
+.windsurf/
