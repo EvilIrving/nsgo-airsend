@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Minimal local CLI client for AirSend's Unix-socket control interface (ctl.sock)."""
+
+import argparse
+import json
+import os
+import socket
+import sys
+from pathlib import Path
+
+DEFAULT_SOCK = Path.home() / "Library" / "Application Support" / "work.onecat.airsend" / "ctl.sock"
+
+
+def rpc(req: dict, sock_path: Path, timeout: float) -> dict:
+    if not sock_path.exists():
+        raise SystemExit(f"AirSend control socket not found at {sock_path}. Is AirSend.app running?")
+    payload = (json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(timeout)
+        s.connect(str(sock_path))
+        s.sendall(payload)
+        chunks = []
+        while True:
+            buf = s.recv(65536)
+            if not buf:
+                break
+            chunks.append(buf)
+            if b"\n" in buf:
+                break
+    raw = b"".join(chunks).decode("utf-8", "replace").strip()
+    if not raw:
+        raise SystemExit("AirSend IPC returned empty response")
+    return json.loads(raw)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Control a running AirSend desktop instance over ctl.sock")
+    ap.add_argument("--sock", default=os.environ.get("AIRSEND_SOCK", str(DEFAULT_SOCK)))
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("peers", help="List connected AirPipe peers")
+
+    p_txt = sub.add_parser("text", help="Push UTF-8 text to a peer's clipboard with ACK")
+    p_txt.add_argument("text", nargs="?", help="Text to push (or pass --file / stdin)")
+    p_txt.add_argument("--file", help="Read UTF-8 text from file")
+    p_txt.add_argument("--peer", default="", help="Peer alias, ID prefix, or platform (e.g. android, ios)")
+    p_txt.add_argument("--notify", action="store_true", help="Show feed/toast/notification on peer")
+
+    p_ph = sub.add_parser("photos", help="Push ordered images into mobile Photos / MediaStore")
+    p_ph.add_argument("paths", nargs="+", help="Ordered image paths (01 02 ...)")
+    p_ph.add_argument("--peer", default="", help="Peer alias, ID prefix, or platform")
+    p_ph.add_argument("--no-reverse", action="store_true", help="Insert in given order instead of reversed")
+    p_ph.add_argument("--notify", action="store_true", help="Show feed/toast/notification on peer")
+
+    p_fl = sub.add_parser("files", help="Push arbitrary files (e.g. .mp4) to peer receive folder")
+    p_fl.add_argument("paths", nargs="+", help="File paths")
+    p_fl.add_argument("--peer", default="", help="Peer alias, ID prefix, or platform")
+    p_fl.add_argument("--notify", action="store_true", help="Show feed/toast/notification on peer")
+
+    p_pub = sub.add_parser("publish", help="Send a structured post draft (text + media) to a peer")
+    p_pub.add_argument("--target", required=True, help="xhs | douyin | threads | x | ig | jike | reddit | wechat_timeline")
+    p_pub.add_argument("--title", default="", help="Post title")
+    p_pub.add_argument("--body", default="", help="Post body")
+    p_pub.add_argument("--tag", action="append", default=[], help="Hashtag (repeatable, leading # optional)")
+    p_pub.add_argument("--url", default="", help="Link to include")
+    p_pub.add_argument("--peer", default="", help="Peer alias, ID prefix, or platform")
+    p_pub.add_argument("--media", action="append", default=[], help="Media file (repeatable, in order)")
+    p_pub.add_argument("--mode", default="", choices=["", "auto", "scheme", "share", "clipboard"], help="Delivery mode")
+    p_pub.add_argument("--user-id", type=int, default=0, help="Android user id (999 for cloned apps)")
+    p_pub.add_argument("--copy-field", default="", choices=["", "both", "title", "body"], help="Clipboard field")
+    p_pub.add_argument("--adb", action="store_true", help="Run the returned adb hint when the peer asks for it")
+
+    args = ap.parse_args()
+    sock_path = Path(args.sock)
+
+    if args.cmd == "peers":
+        res = rpc({"op": "peers"}, sock_path, timeout=5.0)
+    elif args.cmd == "text":
+        if args.file:
+            text = Path(args.file).read_text(encoding="utf-8")
+        elif args.text is not None:
+            text = args.text
+        else:
+            text = sys.stdin.read()
+        res = rpc(
+            {"op": "send_text", "peer": args.peer, "text": text, "quiet": not args.notify},
+            sock_path,
+            timeout=15.0,
+        )
+    elif args.cmd == "photos":
+        abs_paths = [str(Path(p).expanduser().resolve()) for p in args.paths]
+        res = rpc(
+            {
+                "op": "send_photos",
+                "peer": args.peer,
+                "paths": abs_paths,
+                "reverse": not args.no_reverse,
+                "quiet": not args.notify,
+            },
+            sock_path,
+            timeout=max(45.0, len(abs_paths) * 20.0),
+        )
+    elif args.cmd == "files":
+        abs_paths = [str(Path(p).expanduser().resolve()) for p in args.paths]
+        res = rpc(
+            {"op": "send_files", "peer": args.peer, "paths": abs_paths, "quiet": not args.notify},
+            sock_path,
+            timeout=max(60.0, len(abs_paths) * 30.0),
+        )
+
+    elif args.cmd == "publish":
+        abs_media = [str(Path(p).expanduser().resolve()) for p in args.media]
+        res = rpc(
+            {
+                "op": "publish",
+                "peer": args.peer,
+                "paths": abs_media,
+                "draft": {
+                    "target": args.target,
+                    "mode": args.mode,
+                    "userId": args.user_id,
+                    "copyField": args.copy_field,
+                    "title": args.title,
+                    "body": args.body,
+                    "tags": args.tag,
+                    "url": args.url,
+                },
+            },
+            sock_path,
+            timeout=max(60.0, len(abs_media) * 30.0),
+        )
+        pub = res.get("publish") or {}
+        if args.adb and pub.get("adbHint"):
+            import subprocess
+            print(pub["adbHint"])
+            rc = subprocess.call(pub["adbHint"], shell=True)
+            if rc != 0:
+                return rc
+
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0 if res.get("ok") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

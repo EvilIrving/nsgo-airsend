@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 
+	"work.onecat.airsend/internal/airpipe"
 	"work.onecat.airsend/locales"
 )
 
@@ -165,7 +166,13 @@ func (a *airApp) renderTopBar(cx *core.Scope, m uiMetrics) core.Node {
 		},
 		Children: []core.Node{
 			core.View{
-				Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				Style: core.Style{
+					Direction:  core.Row,
+					AlignItems: core.AlignCenter,
+					FlexGrow:   1,
+					FlexShrink: core.Shrink(1),
+					MinWidth:   core.Pt(0),
+				},
 				Children: []core.Node{a.renderMeshBar(cx, m)},
 			},
 			ui.IconButton{
@@ -213,9 +220,16 @@ func (a *airApp) renderPausedBanner(cx *core.Scope, m uiMetrics) core.Node {
 
 func (a *airApp) renderMeshBar(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
+	mode := core.NewMemo(cx, func() int {
+		n := len(a.peers.Get())
+		if n >= 2 {
+			return 2
+		}
+		return n
+	})
 	return core.Dynamic(func(cx *core.Scope) core.Node {
-		list := a.peers.Get()
-		if len(list) == 0 {
+		switch mode.Get() {
+		case 0:
 			return core.View{
 				TestID: "mesh-searching",
 				Style: core.Style{
@@ -224,83 +238,353 @@ func (a *airApp) renderMeshBar(cx *core.Scope, m uiMetrics) core.Node {
 					Gap:          8,
 					Padding:      core.Symmetric(m.pillPadV, m.pillPadH),
 					CornerRadius: 999,
+					BorderWidth:  1,
+					FlexShrink:   core.Shrink(1),
+					MinWidth:     core.Pt(0),
 				},
-				StyleFunc: ui.Filled(colors.Surface),
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Background:  colors.Surface(),
+						BorderColor: colors.Border(),
+					}
+				},
 				Children: []core.Node{
-					core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 99, Background: core.RGB(0xff9f0a)}},
+					core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 99, Background: core.RGB(0xff9f0a), FlexShrink: core.NoShrink}},
 					core.Text{
 						ContentFunc: func() string { return locales.SearchingPeers(cx) },
 						MaxLines:    1,
-						Style:       core.Style{FontSize: m.bodySize, FlexShrink: core.Shrink(1)},
+						Style:       core.Style{FontSize: m.bodySize, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc:   ui.Colored(colors.Muted),
 					},
 				},
 			}
+		case 1:
+			return a.renderSinglePeerPill(cx, m)
+		default:
+			return a.renderMultiPeerPicker(cx, m)
 		}
+	})
+}
 
-		sel := a.selectedHex.Get()
-		var chips []core.Node
-		if len(list) > 1 {
-			allActive := sel == ""
-			chips = append(chips, a.peerPill(cx, m, "peer-all", locales.AllPeersChip(cx, fmt.Sprintf("%d", len(list))), allActive, func() {
-				a.haptic(core.HapticSelection)
-				a.selectedHex.Set("")
-			}))
+func (a *airApp) renderSinglePeerPill(cx *core.Scope, m uiMetrics) core.Node {
+	colors := ui.ColorsOf(cx)
+	iconSz := core.Points(14)
+	if m.touch {
+		iconSz = 15
+	}
+	singleKey := core.NewMemo(cx, func() string {
+		list := a.peers.Get()
+		if len(list) == 0 {
+			return ""
 		}
-		for _, p := range list {
-			peer := p
-			hexID := peer.ID.Hex()
-			isActive := len(list) == 1 || sel == hexID
-			chips = append(chips, a.peerPill(cx, m, "peer-"+hexID, peer.Alias, isActive, func() {
-				a.haptic(core.HapticSelection)
-				a.selectedHex.Set(hexID)
-			}))
+		p := list[0]
+		return p.ID.Hex() + "\x00" + p.Platform + "\x00" + p.Model
+	})
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		if singleKey.Get() == "" {
+			return nil
 		}
-		return core.Scroll{
-			Horizontal: true,
+		list := core.Untracked(cx, a.peers.Get)
+		if len(list) == 0 {
+			return nil
+		}
+		peer := list[0]
+		hexID := peer.ID.Hex()
+		return core.View{
+			TestID: "peer-" + hexID,
+			Style: core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          7,
+				Padding:      core.Symmetric(m.pillPadV, m.pillPadH),
+				CornerRadius: 999,
+				BorderWidth:  1,
+				FlexShrink:   core.Shrink(1),
+				MinWidth:     core.Pt(0),
+			},
+			StyleFunc: func() core.Style {
+				return core.Style{
+					Background:  ui.TintsOf(cx).Accent().Over(colors.Surface()),
+					BorderColor: colors.Accent(),
+				}
+			},
 			Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: chips},
+				core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 99, Background: core.RGB(0x28cd41), FlexShrink: core.NoShrink}},
+				core.View{
+					Style:    core.Style{FlexShrink: core.NoShrink},
+					Children: []core.Node{ui.IconOf(peerIcon(peer), iconSz, colors.Accent)},
+				},
+				core.Text{
+					ContentFunc: func() string {
+						if cur := a.peers.Get(); len(cur) > 0 {
+							return cur[0].Alias
+						}
+						return peer.Alias
+					},
+					MaxLines:  1,
+					Style:     core.Style{FontSize: m.bodySize, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+					StyleFunc: ui.Colored(colors.Text),
+				},
+				core.Show{
+					When: func() bool { return a.peerRTTLabel(hexID) != "" },
+					Then: func(cx *core.Scope) core.Node {
+						return core.Text{
+							ContentFunc: func() string { return a.peerRTTLabel(hexID) },
+							MaxLines:    1,
+							Style:       core.Style{FontSize: m.subSize - 1, FlexShrink: core.NoShrink},
+							StyleFunc:   ui.Colored(colors.Muted),
+						}
+					},
+				},
 			},
 		}
 	})
 }
 
-func (a *airApp) peerPill(cx *core.Scope, m uiMetrics, testID, label string, active bool, onSelect func()) core.Node {
-	colors := ui.ColorsOf(cx)
-	return base.Button{
-		TestID:  testID,
-		Label:   label,
-		OnPress: func(core.PressEvent) { onSelect() },
-		Style: core.Style{
-			Direction:    core.Row,
-			AlignItems:   core.AlignCenter,
-			Gap:          7,
-			Padding:      core.Symmetric(m.pillPadV, m.pillPadH),
-			CornerRadius: 999,
-			BorderWidth:  1,
-		},
-		StyleFunc: func() core.Style {
-			if active {
-				return core.Style{
-					Background:  ui.TintsOf(cx).Accent().Over(colors.Surface()),
-					BorderColor: colors.Accent(),
+func (a *airApp) renderMultiPeerPicker(cx *core.Scope, m uiMetrics) core.Node {
+	buildMenu := func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		iconSz := core.Points(14)
+		if m.touch {
+			iconSz = 15
+		}
+
+		activeLabel := func() string {
+			list := a.peers.Get()
+			sel := a.selectedHex.Get()
+			if sel != "" {
+				for _, p := range list {
+					if p.ID.Hex() == sel {
+						return p.Alias
+					}
 				}
 			}
-			return core.Style{
-				Background:  colors.Surface(),
-				BorderColor: colors.Border(),
+			return locales.AllPeersChip(cx, fmt.Sprintf("%d", len(list)))
+		}
+
+		hasSpecificTarget := func() bool {
+			sel := a.selectedHex.Get()
+			if sel == "" {
+				return false
 			}
-		},
-		Children: []core.Node{
-			core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 99, Background: core.RGB(0x28cd41)}},
-			core.Text{
-				Content:   label,
-				MaxLines:  1,
-				Style:     core.Style{FontSize: m.bodySize, FontWeight: core.FontWeightSemibold},
-				StyleFunc: ui.Colored(colors.Text),
+			for _, p := range a.peers.Get() {
+				if p.ID.Hex() == sel {
+					return true
+				}
+			}
+			return false
+		}
+
+		activeIconKind := core.NewMemo(cx, func() string {
+			sel := a.selectedHex.Get()
+			if sel != "" {
+				for _, p := range a.peers.Get() {
+					if p.ID.Hex() == sel {
+						return peerIconKind(p)
+					}
+				}
+			}
+			return "all"
+		})
+
+		face := core.View{
+			Style: core.Style{
+				Direction:    core.Row,
+				AlignItems:   core.AlignCenter,
+				Gap:          7,
+				Padding:      core.Symmetric(m.pillPadV, m.pillPadH),
+				CornerRadius: 999,
+				BorderWidth:  1,
+				FlexShrink:   core.Shrink(1),
+				MinWidth:     core.Pt(0),
 			},
-		},
+			StyleFunc: func() core.Style {
+				rest := ui.TintsOf(cx).Accent().Over(colors.Surface())
+				hover := colors.Accent().Faded(0.18).Over(colors.Surface())
+				press := colors.Accent().Faded(0.25).Over(colors.Surface())
+				return core.Style{
+					Background:  rest,
+					BorderColor: colors.Accent(),
+					GroupStyle: &core.GroupStyle{
+						Hover:    &core.Style{Background: hover},
+						Active:   &core.Style{Background: press},
+						Expanded: &core.Style{Background: hover},
+					},
+				}
+			},
+			Children: []core.Node{
+				core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 99, Background: core.RGB(0x28cd41), FlexShrink: core.NoShrink}},
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					icon := iconForKind(activeIconKind.Get())
+					return core.View{
+						Style:    core.Style{FlexShrink: core.NoShrink},
+						Children: []core.Node{ui.IconOf(icon, iconSz, colors.Accent)},
+					}
+				}),
+				core.Text{
+					ContentFunc: activeLabel,
+					MaxLines:    1,
+					Style:       core.Style{FontSize: m.bodySize, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+					StyleFunc:   ui.Colored(colors.Text),
+				},
+				core.Show{
+					When: hasSpecificTarget,
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style:     core.Style{Padding: core.Symmetric(1, 6), CornerRadius: 999, FlexShrink: core.NoShrink},
+							StyleFunc: ui.Filled(colors.Surface),
+							Children: []core.Node{
+								core.Text{
+									ContentFunc: func() string { return fmt.Sprintf("%d", len(a.peers.Get())) },
+									MaxLines:    1,
+									Style:       core.Style{FontSize: m.subSize - 1, FontWeight: core.FontWeightSemibold},
+									StyleFunc:   ui.Colored(colors.Muted),
+								},
+							},
+						}
+					},
+				},
+				core.View{
+					Style:    core.Style{FlexShrink: core.NoShrink},
+					Children: []core.Node{ui.IconOf(lucide.ChevronDown, 14, colors.Muted)},
+				},
+			},
+		}
+
+		peerTopology := core.NewMemo(cx, func() string {
+			var b strings.Builder
+			for _, p := range a.peers.Get() {
+				b.WriteString(p.ID.Hex())
+				b.WriteByte(0)
+				b.WriteString(p.Alias)
+				b.WriteByte(0)
+				b.WriteString(p.Platform)
+				b.WriteByte(0)
+				b.WriteString(p.Model)
+				b.WriteByte('\n')
+			}
+			return b.String()
+		})
+
+		return ui.Menu{
+			TestID:    "mesh-picker",
+			LabelFunc: activeLabel,
+			Placement: core.PlaceBottom,
+			Align:     core.AlignStart,
+			MaxHeight: 300,
+			Trigger: ui.Button{
+				Style: core.Style{
+					CornerRadius: 999,
+					FlexShrink:   core.Shrink(1),
+					MinWidth:     core.Pt(0),
+				},
+			},
+			Face: face,
+			Children: []core.Node{
+				ui.MenuItem{
+					TestID:   "peer-all",
+					Icon:     lucide.Layers,
+					TextFunc: func() string { return locales.AllPeersChip(cx, fmt.Sprintf("%d", len(a.peers.Get()))) },
+					Checked:  func() bool { return a.selectedHex.Get() == "" },
+					OnSelect: func() {
+						a.haptic(core.HapticSelection)
+						a.selectedHex.Set("")
+					},
+				},
+				ui.MenuSeparator{},
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					_ = peerTopology.Get()
+					list := core.Untracked(cx, a.peers.Get)
+					items := make(core.Group, 0, len(list))
+					for _, p := range list {
+						peer := p
+						hexID := peer.ID.Hex()
+						items = append(items, ui.MenuItem{
+							TestID:  "peer-" + hexID,
+							Icon:    peerIcon(peer),
+							Text:    peer.Alias,
+							Checked: func() bool { return a.selectedHex.Get() == hexID },
+							Trailing: core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Margin: core.Edges{Left: 12}, FlexShrink: core.NoShrink},
+								Children: []core.Node{
+									core.Text{
+										ContentFunc: func() string { return a.peerRTTLabel(hexID) },
+										MaxLines:    1,
+										Style:       core.Style{FontSize: m.subSize - 1},
+										StyleFunc:   ui.Colored(colors.Muted),
+									},
+									core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 99, Background: core.RGB(0x28cd41)}},
+								},
+							},
+							OnSelect: func() {
+								a.haptic(core.HapticSelection)
+								a.selectedHex.Set(hexID)
+							},
+						})
+					}
+					return items
+				}),
+			},
+		}
 	}
+
+	if !m.touch {
+		return core.Func(func(cx *core.Scope) core.Node {
+			adapt := ui.AdaptOf(cx)
+			adapt.Compact = ui.CompactOff
+			ui.SetAdapt(cx, adapt)
+			return buildMenu(cx)
+		})
+	}
+	return buildMenu(cx)
+}
+
+func (a *airApp) peerRTTLabel(hexID string) string {
+	for _, p := range a.peers.Get() {
+		if p.ID.Hex() == hexID {
+			return formatRTT(p.RTT)
+		}
+	}
+	return ""
+}
+
+func peerIconKind(p airpipe.PeerInfo) string {
+	lower := strings.ToLower(p.Model + " " + p.Alias)
+	if strings.Contains(lower, "ipad") || strings.Contains(lower, "tablet") {
+		return "tablet"
+	}
+	switch strings.ToLower(p.Platform) {
+	case "ios", "android":
+		return "phone"
+	case "macos":
+		if strings.Contains(lower, "mini") || strings.Contains(lower, "studio") || strings.Contains(lower, "imac") || strings.Contains(lower, "mac pro") {
+			return "monitor"
+		}
+		return "laptop"
+	case "windows", "linux":
+		return "monitor"
+	default:
+		return "laptop"
+	}
+}
+
+func iconForKind(kind string) func() *core.SVG {
+	switch kind {
+	case "phone":
+		return lucide.Smartphone
+	case "tablet":
+		return lucide.Tablet
+	case "monitor":
+		return lucide.Monitor
+	case "laptop":
+		return lucide.Laptop
+	default:
+		return lucide.Layers
+	}
+}
+
+func peerIcon(p airpipe.PeerInfo) func() *core.SVG {
+	return iconForKind(peerIconKind(p))
 }
 
 func (a *airApp) renderHero(cx *core.Scope, m uiMetrics, dragOver *core.Signal[bool]) core.Node {
@@ -657,15 +941,54 @@ func (a *airApp) renderRecentFeed(cx *core.Scope, m uiMetrics) core.Node {
 	if m.touch {
 		emptyFn = func() string { return locales.RecentEmptyMobile(cx) }
 	}
+	open := func() bool { return a.prefs.Get().ShowRecent }
+
+	header := core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+		Children: []core.Node{
+			ui.Button{
+				TestID:  "btn-toggle-recent",
+				Variant: ui.ButtonSecondary,
+				Size:    ui.SizeSmall,
+				Icon: func() *core.SVG {
+					if open() {
+						return lucide.ChevronUp()
+					}
+					return lucide.ChevronDown()
+				},
+				TextFunc: func() string {
+					if open() {
+						return locales.RecentTitle(cx) + " · " + locales.RecentHideBtn(cx)
+					}
+					return locales.RecentTitle(cx) + " · " + locales.RecentShowBtn(cx)
+				},
+				OnPress: a.toggleRecentOpen,
+			},
+			core.View{Style: core.Style{FlexGrow: 1}},
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if !open() || len(a.feed.Get()) == 0 {
+					return core.View{}
+				}
+				return ui.Button{
+					TestID:   "btn-clear-recent",
+					Variant:  ui.ButtonSecondary,
+					Size:     ui.SizeSmall,
+					Icon:     lucide.Trash,
+					TextFunc: func() string { return locales.RecentClearBtn(cx) },
+					OnPress:  a.clearFeed,
+				}
+			}),
+		},
+	}
+
 	return core.View{
 		Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Gap: 6},
 		Children: []core.Node{
-			core.Text{
-				ContentFunc: func() string { return locales.RecentTitle(cx) },
-				Style:       core.Style{FontSize: m.subSize, FontWeight: core.FontWeightSemibold},
-				StyleFunc:   ui.Colored(colors.Muted),
-			},
+			header,
 			core.Dynamic(func(cx *core.Scope) core.Node {
+				if !open() {
+					return core.View{}
+				}
 				items := a.feed.Get()
 				if len(items) == 0 {
 					return core.View{
@@ -693,7 +1016,8 @@ func (a *airApp) renderRecentFeed(cx *core.Scope, m uiMetrics) core.Node {
 					rows = append(rows, a.renderFeedRow(cx, m, item))
 				}
 				return core.Scroll{
-					Style: core.Style{FlexGrow: 1},
+					HideIndicator: m.touch,
+					Style:         core.Style{FlexGrow: 1},
 					Children: []core.Node{
 						core.View{Style: core.Style{Gap: 6}, Children: rows},
 					},
@@ -893,7 +1217,7 @@ func (a *airApp) renderFeedRow(cx *core.Scope, m uiMetrics, item feedItem) core.
 		borderWidth = 0
 	}
 
-	return core.View{
+	row := core.View{
 		TestID:  "feed-" + item.ID,
 		Desktop: dragProps,
 		Style: core.Style{
@@ -911,6 +1235,29 @@ func (a *airApp) renderFeedRow(cx *core.Scope, m uiMetrics, item feedItem) core.
 			return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
 		},
 		Children: rowChildren,
+	}
+	deleteAction := ui.SwipeAction{
+		Name:      "delete",
+		Icon:      lucide.Trash,
+		LabelFunc: func() string { return locales.DeleteBtn(cx) },
+		Variant:   ui.SwipeActionDanger,
+		OnPress:   func() { a.removeFeedItem(item.ID) },
+		TestID:    "act-delete-" + item.ID,
+	}
+	if desktop.IsAvailable(cx) {
+		row.Children = append(row.Children, ui.IconButton{
+			TestID:    "act-delete-btn-" + item.ID,
+			Icon:      lucide.Trash,
+			Size:      m.iconBtnSz,
+			LabelFunc: func() string { return locales.DeleteBtn(cx) },
+			OnPress:   func() { a.removeFeedItem(item.ID) },
+		})
+	}
+	return ui.SwipeActions{
+		Group:             a.swipeGroup,
+		Trailing:          []ui.SwipeAction{deleteAction},
+		FullSwipeTrailing: true,
+		Child:             row,
 	}
 }
 
@@ -946,6 +1293,7 @@ func (a *airApp) renderSettingsSheet(cx *core.Scope, m uiMetrics) core.Node {
 				},
 			},
 			a.renderSettingsTransferSection(cx, m),
+			a.renderSettingsAgentSection(cx, m),
 			a.renderSettingsSystemSection(cx, m),
 			a.renderSettingsNetworkSection(cx, m),
 		},
@@ -1005,6 +1353,50 @@ func (a *airApp) renderSettingsTransferSection(cx *core.Scope, m uiMetrics) core
 				Style:     core.Style{Padding: core.All(12), CornerRadius: 12, Gap: 10},
 				StyleFunc: ui.Filled(colors.Inset),
 				Children:  rows,
+			},
+		},
+	}
+}
+
+func (a *airApp) renderSettingsAgentSection(cx *core.Scope, m uiMetrics) core.Node {
+	if !desktop.IsAvailable(cx) {
+		return core.View{}
+	}
+	colors := ui.ColorsOf(cx)
+	return core.View{
+		Style: core.Style{Gap: 8},
+		Children: []core.Node{
+			core.Text{
+				ContentFunc: func() string { return locales.SettingsSectionAgent(cx) },
+				Style:       core.Style{FontSize: m.subSize, FontWeight: core.FontWeightSemibold},
+				StyleFunc:   ui.Colored(colors.Muted),
+			},
+			core.View{
+				Style:     core.Style{Padding: core.All(12), CornerRadius: 12, Gap: 10},
+				StyleFunc: ui.Filled(colors.Inset),
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Direction: core.Row, Gap: 8, Wrap: core.Wrap},
+						Children: []core.Node{
+							ui.Button{
+								TestID:   "btn-install-agent-kit",
+								Variant:  ui.ButtonSecondary,
+								Size:     ui.SizeSmall,
+								Icon:     lucide.Download,
+								TextFunc: func() string { return locales.AgentInstallBtn(cx) },
+								OnPress:  a.installAgentKit,
+							},
+							ui.Button{
+								TestID:   "btn-reveal-agent-kit",
+								Variant:  ui.ButtonSecondary,
+								Size:     ui.SizeSmall,
+								Icon:     lucide.FolderOpen,
+								TextFunc: func() string { return locales.AgentRevealBtn(cx) },
+								OnPress:  a.revealAgentKit,
+							},
+						},
+					},
+				},
 			},
 		},
 	}

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_desc">把快传收到的标题和正文填入发布页，停在发布按钮前，不自动发布。</string>
+</resources>

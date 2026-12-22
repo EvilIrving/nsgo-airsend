@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>隐私说明 | 快传</title>
+  <meta name="theme-color" content="#faf8f6" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="nav" id="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="./">
+        <img src="assets/icon-256.png" alt="AirSend" width="28" height="28" />
+        <span data-i18n="brand">快传</span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-link" href="./#downloads" data-i18n="navDownloads">下载</a>
+        <a class="nav-link" href="./privacy.html" data-i18n="navPrivacy">隐私</a>
+        <button class="lang-btn" id="langToggle" type="button">EN</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap prose-page">
+    <h1 data-i18n="pTitle">隐私说明</h1>
+    <p data-i18n="pLead">快传只在同一个局域网或个人热点内的设备之间直接传送数据，不经过云端服务器，不设账号，也不收集文件与剪贴板内容。</p>
+
+    <h2 data-i18n="pSec1Title">本地直传与加密</h2>
+    <p data-i18n="pSec1Body">每台设备在首次打开时生成本地密钥与设备身份，设备之间建连时直接校验身份并全程加密传输。文件经完整性校验后保存到你的下载目录。</p>
+
+    <h2 data-i18n="pSec2Title">系统权限</h2>
+    <p data-i18n="pSec2Body">本地网络权限用于发现同一 Wi-Fi 或热点下的其他设备。通知权限用于 Android 后台接收与传输进度显示。你可以随时在系统设置中关闭这些权限或暂停接收。</p>
+
+    <h2 data-i18n="pSec3Title">官网与安装包</h2>
+    <p data-i18n="pSec3Body">本网站仅提供静态页面和各平台安装包下载，不使用第三方统计代码，不写入跟踪 Cookie。</p>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span data-i18n="copyright">快传 · onecat.work</span>
+      <div class="footer-links">
+        <a href="./" data-i18n="navHome">首页</a>
+        <a href="https://onecat.work">onecat.work</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var dict = {
+        zh: {
+          title: "隐私说明 | 快传",
+          brand: "快传",
+          navDownloads: "下载",
+          navPrivacy: "隐私",
+          navHome: "首页",
+          toggle: "EN",
+          pTitle: "隐私说明",
+          pLead: "快传只在同一个局域网或个人热点内的设备之间直接传送数据，不经过云端服务器，不设账号，也不收集文件与剪贴板内容。",
+          pSec1Title: "本地直传与加密",
+          pSec1Body: "每台设备在首次打开时生成本地密钥与设备身份，设备之间建连时直接校验身份并全程加密传输。文件经完整性校验后保存到你的下载目录。",
+          pSec2Title: "系统权限",
+          pSec2Body: "本地网络权限用于发现同一 Wi-Fi 或热点下的其他设备。通知权限用于 Android 后台接收与传输进度显示。你可以随时在系统设置中关闭这些权限或暂停接收。",
+          pSec3Title: "官网与安装包",
+          pSec3Body: "本网站仅提供静态页面和各平台安装包下载，不使用第三方统计代码，不写入跟踪 Cookie。",
+          copyright: "快传 · onecat.work"
+        },
+        en: {
+          title: "Privacy | AirSend",
+          brand: "AirSend",
+          navDownloads: "Downloads",
+          navPrivacy: "Privacy",
+          navHome: "Home",
+          toggle: "中文",
+          pTitle: "Privacy",
+          pLead: "AirSend transfers data directly between devices on the same local network or personal hotspot. No cloud servers, no accounts, and no collection of your files or clipboard.",
+          pSec1Title: "Direct encrypted transfer",
+          pSec1Body: "Each device creates a local identity key on first launch. Connections verify device identity and encrypt traffic end to end. Received files are checked for integrity before saving to Downloads.",
+          pSec2Title: "Permissions",
+          pSec2Body: "Local network access finds nearby devices on the same Wi-Fi or hotspot. Notifications keep background transfers running on Android and show progress. You can disable either permission or pause receiving at any time.",
+          pSec3Title: "Website and downloads",
+          pSec3Body: "This site serves static pages and installer files only, with no third-party analytics and no tracking cookies.",
+          copyright: "AirSend · onecat.work"
+        }
+      };
+
+      var lang = localStorage.getItem("airsend_lang");
+      if (!lang) {
+        lang = (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+      }
+
+      function apply(next) {
+        lang = next;
+        localStorage.setItem("airsend_lang", lang);
+        var d = dict[lang];
+        document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+        document.title = d.title;
+        document.getElementById("langToggle").textContent = d.toggle;
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          var k = el.getAttribute("data-i18n");
+          if (d[k]) el.textContent = d[k];
+        });
+      }
+
+      document.getElementById("langToggle").addEventListener("click", function () {
+        apply(lang === "zh" ? "en" : "zh");
+      });
+
+      window.addEventListener("scroll", function () {
+        document.getElementById("nav").classList.toggle("scrolled", window.scrollY > 8);
+      }, { passive: true });
+
+      apply(lang);
+    })();
+  </script>
+</body>
+</html>

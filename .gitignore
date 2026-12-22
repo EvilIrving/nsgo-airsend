@@ -31,3 +31,10 @@ coverage.out
 .grok/
 .opencode/
 .windsurf/
+
+# Website download artifacts (deployed separately)
+site/download/
+
+# Python caches
+__pycache__/
+*.pyc

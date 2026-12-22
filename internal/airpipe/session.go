@@ -36,6 +36,15 @@ type ReceivedFile struct {
 	Size      int64
 	MIME      string
 	Clipboard bool
+	Gallery   bool
+	Quiet     bool
+	Ack       func(savedRef string, err error) // non-nil only for StreamGalleryPhoto; caller invokes once saved
+}
+
+type ClipTextRequest struct {
+	Text  string
+	Quiet bool
+	Ack   func(err error) // non-nil only when FlagWantAck is set
 }
 
 type TransferProgress struct {
@@ -49,17 +58,20 @@ type TransferProgress struct {
 
 type sessionCallbacks struct {
 	receiveDir func() string
+	publishDir func() string
 	autoAccept func() bool
 	onRTT      func()
-	onClipText func(PeerInfo, string)
+	onClipText func(PeerInfo, ClipTextRequest)
 	onClipImg  func(PeerInfo, []byte)
 	onProgress func(TransferProgress)
 	onFileDone func(PeerInfo, ReceivedFile)
+	onPublish  func(PeerInfo, PublishRequest)
 	onClosed   func(*PeerSession)
 }
 
 type inboundStream struct {
 	meta     StreamMeta
+	quiet    bool
 	part     *partWriter
 	relSlash string
 	memBuf   *bytes.Buffer
@@ -85,26 +97,30 @@ type PeerSession struct {
 	done   chan struct{}
 	once   sync.Once
 
-	mu        sync.Mutex
-	inStreams map[uint32]*inboundStream
-	ackWait   map[uint32]chan StreamAck
+	mu         sync.Mutex
+	inStreams  map[uint32]*inboundStream
+	ackWait    map[uint32]chan StreamAck
+	pubAckWait map[uint32]chan PublishAck
+	pubMedia   map[string]string
 }
 
 func newPeerSession(id NodeID, hello HelloPayload, ip string, conn net.Conn, outbound bool, cb sessionCallbacks) *PeerSession {
 	now := time.Now()
 	s := &PeerSession{
-		id:        id,
-		hello:     hello,
-		ip:        ip,
-		conn:      conn,
-		outbound:  outbound,
-		connected: now,
-		cb:        cb,
-		ctrlCh:    make(chan Frame, 64),
-		dataCh:    make(chan Frame, 32),
-		done:      make(chan struct{}),
-		inStreams: map[uint32]*inboundStream{},
-		ackWait:   map[uint32]chan StreamAck{},
+		id:         id,
+		hello:      hello,
+		ip:         ip,
+		conn:       conn,
+		outbound:   outbound,
+		connected:  now,
+		cb:         cb,
+		ctrlCh:     make(chan Frame, 64),
+		dataCh:     make(chan Frame, 32),
+		done:       make(chan struct{}),
+		inStreams:  map[uint32]*inboundStream{},
+		ackWait:    map[uint32]chan StreamAck{},
+		pubAckWait: map[uint32]chan PublishAck{},
+		pubMedia:   map[string]string{},
 	}
 	s.lastRecvNano.Store(now.UnixNano())
 	return s
@@ -269,13 +285,45 @@ func (s *PeerSession) readLoop() {
 				}
 			}
 		case FrameClipText:
+			wantAck := f.Flags&FlagWantAck != 0 && f.StreamID != 0
 			if s.cb.autoAccept != nil && !s.cb.autoAccept() {
+				if wantAck {
+					s.replyAck(f.StreamID, StreamAck{OK: false, Error: "auto-receive paused"})
+				}
 				continue
 			}
 			txt := string(f.Payload)
-			if txt != "" && s.cb.onClipText != nil {
-				s.cb.onClipText(s.Info(), txt)
+			if txt == "" {
+				if wantAck {
+					s.replyAck(f.StreamID, StreamAck{OK: false, Error: "empty clipboard text"})
+				}
+				continue
 			}
+			if s.cb.onClipText == nil {
+				if wantAck {
+					s.replyAck(f.StreamID, StreamAck{OK: false, Error: "clipboard handler unavailable"})
+				}
+				continue
+			}
+			var ackFn func(error)
+			if wantAck {
+				sid := f.StreamID
+				var once sync.Once
+				ackFn = func(err error) {
+					once.Do(func() {
+						if err != nil {
+							s.replyAck(sid, StreamAck{OK: false, Error: err.Error()})
+							return
+						}
+						s.replyAck(sid, StreamAck{OK: true})
+					})
+				}
+			}
+			s.cb.onClipText(s.Info(), ClipTextRequest{
+				Text:  txt,
+				Quiet: f.Flags&FlagQuiet != 0,
+				Ack:   ackFn,
+			})
 		case FrameStreamOpen:
 			s.handleStreamOpen(f)
 		case FrameStreamData:
@@ -284,6 +332,20 @@ func (s *PeerSession) readLoop() {
 			s.handleStreamClose(f)
 		case FrameStreamAbort:
 			s.handleStreamAbort(f.StreamID)
+		case FramePublishDraft:
+			s.handlePublishDraft(f)
+		case FramePublishAck:
+			var ack PublishAck
+			if json.Unmarshal(f.Payload, &ack) == nil {
+				s.mu.Lock()
+				ch := s.pubAckWait[f.StreamID]
+				delete(s.pubAckWait, f.StreamID)
+				s.mu.Unlock()
+				if ch != nil {
+					ch <- ack
+					close(ch)
+				}
+			}
 		case FrameStreamAck:
 			var ack StreamAck
 			if json.Unmarshal(f.Payload, &ack) == nil {
@@ -338,7 +400,15 @@ func (s *PeerSession) handleStreamOpen(f Frame) {
 	}
 
 	dir := ""
-	if s.cb.receiveDir != nil {
+	if meta.Kind == StreamPublishMedia {
+		if meta.Ref == "" || len(meta.Ref) > 64 {
+			s.replyAck(f.StreamID, StreamAck{OK: false, Error: "invalid publish media ref"})
+			return
+		}
+		if s.cb.publishDir != nil {
+			dir = s.cb.publishDir()
+		}
+	} else if s.cb.receiveDir != nil {
 		dir = s.cb.receiveDir()
 	}
 	finalPath, relSlash, err := PlanDestination(dir, meta.Name)
@@ -353,6 +423,7 @@ func (s *PeerSession) handleStreamOpen(f Frame) {
 	}
 	st := &inboundStream{
 		meta:     meta,
+		quiet:    f.Flags&FlagQuiet != 0,
 		part:     pw,
 		relSlash: relSlash,
 	}
@@ -426,6 +497,13 @@ func (s *PeerSession) handleStreamClose(f Frame) {
 		s.replyAck(f.StreamID, StreamAck{OK: false, Error: err.Error()})
 		return
 	}
+	if st.meta.Kind == StreamPublishMedia {
+		s.mu.Lock()
+		s.pubMedia[st.meta.Ref] = finalPath
+		s.mu.Unlock()
+		s.replyAck(f.StreamID, StreamAck{OK: true, SavedName: st.relSlash})
+		return
+	}
 	if s.cb.onProgress != nil {
 		s.cb.onProgress(TransferProgress{
 			PeerAlias: s.hello.Alias,
@@ -435,6 +513,42 @@ func (s *PeerSession) handleStreamClose(f Frame) {
 			Total:     written,
 			Done:      true,
 		})
+	}
+	if st.meta.Kind == StreamGalleryPhoto {
+		if s.cb.onFileDone == nil {
+			s.replyAck(f.StreamID, StreamAck{OK: false, Error: "gallery handler unavailable"})
+			return
+		}
+		sid := f.StreamID
+		rel := st.relSlash
+		var once sync.Once
+		ackFn := func(savedRef string, err error) {
+			once.Do(func() {
+				if err != nil {
+					s.replyAck(sid, StreamAck{OK: false, Error: err.Error()})
+					return
+				}
+				if savedRef == "" {
+					savedRef = rel
+				}
+				s.replyAck(sid, StreamAck{OK: true, SavedName: savedRef})
+			})
+		}
+		mimeType := st.meta.MIME
+		if mimeType == "" {
+			mimeType = GuessMIME(finalPath)
+		}
+		s.cb.onFileDone(s.Info(), ReceivedFile{
+			Name:     st.meta.Name,
+			Path:     finalPath,
+			Relative: rel,
+			Size:     written,
+			MIME:     mimeType,
+			Gallery:  true,
+			Quiet:    st.quiet,
+			Ack:      ackFn,
+		})
+		return
 	}
 	s.replyAck(f.StreamID, StreamAck{OK: true, SavedName: st.relSlash})
 	if s.cb.onFileDone != nil {
@@ -449,6 +563,7 @@ func (s *PeerSession) handleStreamClose(f Frame) {
 			Size:      written,
 			MIME:      mimeType,
 			Clipboard: st.meta.Kind == StreamClipFile,
+			Quiet:     st.quiet,
 		})
 	}
 }
@@ -460,6 +575,92 @@ func (s *PeerSession) handleStreamAbort(streamID uint32) {
 	s.mu.Unlock()
 	if st != nil && st.part != nil {
 		st.part.Abort()
+	}
+}
+
+func (s *PeerSession) handlePublishDraft(f Frame) {
+	sid := f.StreamID
+	reply := func(a PublishAck) {
+		if sid != 0 {
+			s.replyPublishAck(sid, a)
+		}
+	}
+	var d PublishDraft
+	if err := json.Unmarshal(f.Payload, &d); err != nil {
+		reply(PublishAck{Status: "failed", Error: "invalid publish draft"})
+		return
+	}
+	if err := d.Validate(); err != nil {
+		reply(PublishAck{DraftID: d.DraftID, Status: "failed", Error: err.Error()})
+		return
+	}
+	files := make([]string, 0, len(d.Media))
+	s.mu.Lock()
+	for _, ref := range d.Media {
+		p, ok := s.pubMedia[ref]
+		if !ok {
+			s.mu.Unlock()
+			reply(PublishAck{DraftID: d.DraftID, Status: "failed", Error: "media not received: " + ref})
+			return
+		}
+		files = append(files, p)
+	}
+	for _, ref := range d.Media {
+		delete(s.pubMedia, ref)
+	}
+	s.mu.Unlock()
+
+	if s.cb.onPublish == nil {
+		reply(PublishAck{DraftID: d.DraftID, Status: "failed", Error: "publish handler unavailable"})
+		return
+	}
+	var once sync.Once
+	s.cb.onPublish(s.Info(), PublishRequest{
+		Draft: d,
+		Files: files,
+		Ack: func(a PublishAck) {
+			once.Do(func() {
+				a.DraftID = d.DraftID
+				reply(a)
+			})
+		},
+	})
+}
+
+func (s *PeerSession) replyPublishAck(streamID uint32, ack PublishAck) {
+	f := Frame{Type: FramePublishAck, StreamID: streamID, Payload: mustJSON(ack)}
+	go func() { _ = s.enqueueCtrl(context.Background(), f) }()
+}
+
+// SendPublish sends a draft whose media streams were already acknowledged.
+func (s *PeerSession) SendPublish(ctx context.Context, d PublishDraft) (PublishAck, error) {
+	sid := s.nextStreamID.Add(1)
+	if sid == 0 {
+		sid = s.nextStreamID.Add(1)
+	}
+	ackCh := make(chan PublishAck, 1)
+	s.mu.Lock()
+	s.pubAckWait[sid] = ackCh
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.pubAckWait, sid)
+		s.mu.Unlock()
+	}()
+
+	if err := s.enqueueCtrl(ctx, Frame{Type: FramePublishDraft, StreamID: sid, Payload: mustJSON(d)}); err != nil {
+		return PublishAck{}, err
+	}
+	select {
+	case <-s.done:
+		return PublishAck{}, net.ErrClosed
+	case <-ctx.Done():
+		return PublishAck{}, ctx.Err()
+	case ack, ok := <-ackCh:
+		if !ok {
+			return PublishAck{}, net.ErrClosed
+		}
+		return ack, nil
 	}
 }
 
@@ -478,7 +679,52 @@ func (s *PeerSession) SendClipText(ctx context.Context, text string) error {
 	return s.enqueueCtrl(ctx, Frame{Type: FrameClipText, Payload: raw})
 }
 
-func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, r io.Reader, onProgress func(sent int64)) error {
+func (s *PeerSession) SendClipTextWait(ctx context.Context, text string, quiet bool) error {
+	raw := []byte(text)
+	if len(raw) == 0 {
+		return errors.New("airpipe: empty clipboard text")
+	}
+	if len(raw) > MaxFramePayload {
+		return fmt.Errorf("airpipe: clipboard text %d exceeds limit %d", len(raw), MaxFramePayload)
+	}
+	sid := s.nextStreamID.Add(1)
+	if sid == 0 {
+		sid = s.nextStreamID.Add(1)
+	}
+	ackCh := make(chan StreamAck, 1)
+	s.mu.Lock()
+	s.ackWait[sid] = ackCh
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.ackWait, sid)
+		s.mu.Unlock()
+	}()
+
+	flags := FlagWantAck
+	if quiet {
+		flags |= FlagQuiet
+	}
+	if err := s.enqueueCtrl(ctx, Frame{Type: FrameClipText, Flags: flags, StreamID: sid, Payload: raw}); err != nil {
+		return err
+	}
+	select {
+	case <-s.done:
+		return net.ErrClosed
+	case <-ctx.Done():
+		return ctx.Err()
+	case ack, ok := <-ackCh:
+		if !ok {
+			return net.ErrClosed
+		}
+		if !ack.OK {
+			return fmt.Errorf("airpipe: peer rejected clipboard text: %s", ack.Error)
+		}
+		return nil
+	}
+}
+
+func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, flags uint16, r io.Reader, onProgress func(sent int64)) (StreamAck, error) {
 	sid := s.nextStreamID.Add(1)
 	if sid == 0 {
 		sid = s.nextStreamID.Add(1)
@@ -495,10 +741,11 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, r io.Read
 
 	if err := s.enqueueData(ctx, Frame{
 		Type:     FrameStreamOpen,
+		Flags:    flags,
 		StreamID: sid,
 		Payload:  mustJSON(meta),
 	}); err != nil {
-		return err
+		return StreamAck{}, err
 	}
 
 	buf := make([]byte, ChunkSize)
@@ -517,7 +764,7 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, r io.Read
 				StreamID: sid,
 				Payload:  chunk,
 			}); err != nil {
-				return err
+				return StreamAck{}, err
 			}
 			sent += int64(n)
 			if onProgress != nil && (sent == meta.Size || time.Since(lastTick) >= 75*time.Millisecond) {
@@ -530,7 +777,7 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, r io.Read
 		}
 		if rerr != nil {
 			_ = s.enqueueCtrl(context.Background(), Frame{Type: FrameStreamAbort, StreamID: sid})
-			return rerr
+			return StreamAck{}, rerr
 		}
 	}
 
@@ -539,21 +786,21 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, r io.Read
 		StreamID: sid,
 		Payload:  h.Sum(nil),
 	}); err != nil {
-		return err
+		return StreamAck{}, err
 	}
 
 	select {
 	case <-s.done:
-		return net.ErrClosed
+		return StreamAck{}, net.ErrClosed
 	case <-ctx.Done():
-		return ctx.Err()
+		return StreamAck{}, ctx.Err()
 	case ack, ok := <-ackCh:
 		if !ok {
-			return net.ErrClosed
+			return StreamAck{}, net.ErrClosed
 		}
 		if !ack.OK {
-			return fmt.Errorf("airpipe: peer rejected stream: %s", ack.Error)
+			return ack, fmt.Errorf("airpipe: peer rejected stream: %s", ack.Error)
 		}
-		return nil
+		return ack, nil
 	}
 }

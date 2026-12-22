@@ -40,6 +40,7 @@ type prefs struct {
 	KeepRunning              bool     `json:"keepRunning"`
 	ReceiveDir               string   `json:"receiveDir,omitempty"`
 	KnownEndpoints           []string `json:"knownEndpoints,omitempty"`
+	ShowRecent               bool     `json:"showRecent"`
 }
 
 type feedItem struct {
@@ -91,6 +92,13 @@ type airApp struct {
 
 	busMu sync.Mutex
 	bus   *airpipe.Bus
+	ipc   *airpipe.IPCServer
+
+	publishMu        sync.Mutex
+	pendingPublishes map[string]*pendingPublish
+	publishOverlay   *mobile.Overlay
+	publishRules     map[string]publishRule
+	swipeGroup       *ui.SwipeActionsGroup
 
 	transferMu     sync.Mutex
 	transferCancel context.CancelFunc
@@ -176,6 +184,9 @@ func newAirApp(cx *core.Scope) *airApp {
 	a.notifDenied = core.NewSignal(cx, false)
 	a.settingsOpen = core.NewSignal(cx, false)
 	a.keepAlive = newKeepAliveManager()
+	a.pendingPublishes = map[string]*pendingPublish{}
+	a.initPublishRules()
+	a.swipeGroup = ui.NewSwipeActionsGroup()
 
 	a.aliasAtomic.Store(p.Alias)
 	a.autoAtomic.Store(p.AutoAccept)
@@ -238,12 +249,30 @@ func newAirApp(cx *core.Scope) *airApp {
 		a.notifDenied.Set(p == core.NotificationsDenied)
 	})
 	a.setupBackgroundAndPermissions()
+	cx.OnNotificationPress(func(id string) {
+		if strings.HasPrefix(id, "publish:") {
+			a.onPublishNotificationPress(id)
+		}
+	})
+	cx.OnNotificationAction(func(resp core.NotificationResponse) {
+		if strings.HasPrefix(resp.NotificationID, "publish:") {
+			a.onPublishNotificationAction(resp)
+		}
+	})
+	cx.OnHostEvent("publish.fill.result", a.onPublishFillResult)
+	a.prunePublishStaging()
 
 	cx.OnExit(func(done func()) {
 		if a.tempDir != "" {
 			defer os.RemoveAll(a.tempDir)
 		}
-		b := a.currentBus()
+		a.busMu.Lock()
+		b, ipc := a.bus, a.ipc
+		a.ipc = nil
+		a.busMu.Unlock()
+		if ipc != nil {
+			ipc.Close()
+		}
 		if b == nil {
 			done()
 			return
@@ -358,6 +387,7 @@ func (a *airApp) startBus() {
 			Model:          a.model,
 			Platform:       a.plat,
 			ReceiveDir:     a.receiveDir,
+			PublishDir:     a.publishStagingDir,
 			AutoAccept:     a.autoAtomic.Load,
 			KnownEndpoints: known,
 			OnPeersChanged: func(list []airpipe.PeerInfo) {
@@ -370,8 +400,8 @@ func (a *airApp) startBus() {
 			OnEndpointSeen: func(ep string) {
 				a.cx.Post(func() { a.rememberEndpoint(ep) })
 			},
-			OnClipText: func(peer airpipe.PeerInfo, txt string) {
-				a.cx.Post(func() { a.onRemoteClipText(peer, txt) })
+			OnClipTextReq: func(peer airpipe.PeerInfo, req airpipe.ClipTextRequest) {
+				a.cx.Post(func() { a.onRemoteClipTextReq(peer, req) })
 			},
 			OnClipImage: func(peer airpipe.PeerInfo, png []byte) {
 				a.cx.Post(func() { a.onRemoteClipImage(peer, png) })
@@ -405,12 +435,20 @@ func (a *airApp) startBus() {
 			OnFileReceived: func(peer airpipe.PeerInfo, rf airpipe.ReceivedFile) {
 				a.cx.Post(func() { a.onRemoteFile(peer, rf) })
 			},
+			OnPublish: func(peer airpipe.PeerInfo, req airpipe.PublishRequest) {
+				a.cx.Post(func() { a.onRemotePublish(peer, req) })
+			},
 		})
 		if err != nil {
 			return
 		}
 		a.busMu.Lock()
 		a.bus = bus
+		if desktop.IsAvailable(a.cx) && a.cx.DataDir() != "" {
+			if srv, ipcErr := bus.StartIPCServer(filepath.Join(a.cx.DataDir(), "ctl.sock")); ipcErr == nil {
+				a.ipc = srv
+			}
+		}
 		a.busMu.Unlock()
 
 		a.cx.Post(func() {
@@ -549,10 +587,30 @@ func (a *airApp) pollClipboardOnce() {
 	})
 }
 
-func (a *airApp) writeLocalClipboardText(text string) {
+func (a *airApp) writeLocalClipboardText(text string, onCommitted func()) {
 	a.clip.BeginProgrammaticWrite(canonicalTextDigest(text))
 	a.cx.SetClipboard(text)
-	a.cx.ClipboardChangeCount(a.clip.FinishProgrammaticWrite)
+	switch a.cx.Env().OS() {
+	case core.OSAndroid:
+		// HasClipboardText reads only primary ClipDescription (no Android 12+ paste toast)
+		// and executes FIFO right after SetClipboard on the Android UI thread.
+		a.cx.HasClipboardText(func(bool) {
+			if onCommitted != nil {
+				onCommitted()
+			}
+		})
+	case core.OSIOS:
+		if onCommitted != nil {
+			onCommitted()
+		}
+	default:
+		a.cx.ClipboardChangeCount(func(cnt int64) {
+			a.clip.FinishProgrammaticWrite(cnt)
+			if onCommitted != nil {
+				onCommitted()
+			}
+		})
+	}
 }
 
 func (a *airApp) writeLocalClipboardImage(png []byte) {
@@ -608,29 +666,40 @@ func (a *airApp) selectedTarget() (airpipe.NodeID, string) {
 	return airpipe.NodeID{}, locales.AllPeersChip(a.cx, fmt.Sprintf("%d", len(list)))
 }
 
-func (a *airApp) onRemoteClipText(peer airpipe.PeerInfo, text string) {
-	a.writeLocalClipboardText(text)
+func (a *airApp) onRemoteClipTextReq(peer airpipe.PeerInfo, req airpipe.ClipTextRequest) {
+	a.writeLocalClipboardText(req.Text, func() {
+		if req.Ack != nil {
+			req.Ack(nil)
+		}
+	})
+	if req.Quiet {
+		return
+	}
 	a.prependFeed(feedItem{
 		ID:        airpipe.RandomHex(6),
 		Kind:      "text",
 		Direction: "in",
 		PeerAlias: peer.Alias,
-		Title:     singleLinePreview(text, 48),
-		Text:      text,
+		Title:     singleLinePreview(req.Text, 48),
+		Text:      req.Text,
 		At:        time.Now().Unix(),
 	})
 	a.haptic(core.HapticSuccess)
 	a.notifyIfBackground(core.Notification{
 		ID:     "clip-" + airpipe.RandomHex(4),
 		Title:  locales.ReceivedText(a.cx, peer.Alias),
-		Body:   singleLinePreview(text, 90),
+		Body:   singleLinePreview(req.Text, 90),
 		Silent: true,
 	})
 	a.toaster.Show(ui.ToastContent{
 		Type:        ui.ToastSuccess,
 		Title:       locales.ReceivedText(a.cx, peer.Alias),
-		Description: singleLinePreview(text, 44),
+		Description: singleLinePreview(req.Text, 44),
 	})
+}
+
+func (a *airApp) onRemoteClipText(peer airpipe.PeerInfo, text string) {
+	a.onRemoteClipTextReq(peer, airpipe.ClipTextRequest{Text: text})
 }
 
 func (a *airApp) onRemoteClipImage(peer airpipe.PeerInfo, png []byte) {
@@ -662,9 +731,116 @@ func (a *airApp) onRemoteClipImage(peer airpipe.PeerInfo, png []byte) {
 
 func (a *airApp) onRemoteFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFile) {
 	a.transferring.Set(nil)
+	if rf.Gallery {
+		if mobile.IsAvailable(a.cx) {
+			mobile.SavePhoto(a.cx, core.PhotoSaveOptions{
+				Name: filepath.Base(rf.Path),
+				MIME: rf.MIME,
+				Path: rf.Path,
+			}, func(saved bool, savedPath string, err error) {
+				if err == nil && !saved {
+					err = errors.New("photo library save failed")
+				}
+				if rf.Ack != nil {
+					rf.Ack(savedPath, err)
+				}
+				if err != nil {
+					return
+				}
+				if !rf.Quiet {
+					a.recordIncomingFile(peer, rf)
+				}
+			})
+			return
+		}
+		if rf.Ack != nil {
+			rf.Ack(rf.Relative, nil)
+		}
+	}
 	if rf.Clipboard && rf.Path != "" && desktop.IsAvailable(a.cx) {
 		a.writeLocalClipboardFiles([]string{rf.Path}, nil)
 	}
+	if rf.Quiet {
+		return
+	}
+	a.recordIncomingFile(peer, rf)
+}
+
+// onRemotePublish stages media through the normal inbound file path, puts the
+// composed text on the clipboard, then hands the draft to the target router.
+func (a *airApp) onRemotePublish(peer airpipe.PeerInfo, req airpipe.PublishRequest) {
+	if req.Draft.DraftID == "" {
+		req.Draft.DraftID = publishDraftID()
+	}
+	for _, p := range req.Files {
+		st, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		mime := airpipe.GuessMIME(p)
+		a.onRemoteFile(peer, airpipe.ReceivedFile{
+			Name:     filepath.Base(p),
+			Path:     p,
+			Relative: filepath.Base(p),
+			Size:     st.Size(),
+			MIME:     mime,
+			Gallery:  mobile.IsAvailable(a.cx) && isImagePath(p),
+		})
+	}
+	pp := &pendingPublish{req: req, files: slices.Clone(req.Files)}
+	a.registerPending(pp)
+	// Wait for the clipboard write to land before launching the target app:
+	// Android blocks clipboard writes once our app loses focus.
+	if text := publishClipboardText(req.Draft); text != "" {
+		a.writeLocalClipboardText(text, func() { a.routePublish(req.Draft) })
+		return
+	}
+	a.routePublish(req.Draft)
+}
+
+// publishClipboardText is what lands on the peer clipboard. 小红书 topics are
+// not auto-filled, so for that target the clipboard carries only the hashtag line.
+func publishClipboardText(d airpipe.PublishDraft) string {
+	if d.Target == "xhs" && len(d.Tags) > 0 {
+		var tags []string
+		for _, t := range d.Tags {
+			t = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(t), "#"))
+			if t != "" {
+				tags = append(tags, "#"+t)
+			}
+		}
+		if len(tags) > 0 {
+			return strings.Join(tags, " ")
+		}
+	}
+	return airpipe.ComposePublishText(d)
+}
+
+func (a *airApp) publishStagingDir() string {
+	base := a.cx.DataDir()
+	if base == "" {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, "publish-staging")
+	_ = os.MkdirAll(dir, 0o755)
+	return dir
+}
+
+func (a *airApp) prunePublishStaging() {
+	dir := a.publishStagingDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-24 * time.Hour)
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
+			_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+func (a *airApp) recordIncomingFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFile) {
 	kind := "file"
 	if isImagePath(rf.Path) {
 		kind = "image"
@@ -691,6 +867,34 @@ func (a *airApp) onRemoteFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFile) {
 		Title:       locales.ReceivedFile(a.cx, peer.Alias),
 		Description: filepath.Base(rf.Path),
 	})
+}
+
+func (a *airApp) removeFeedItem(id string) {
+	cur := a.feed.GetUntracked()
+	next := make([]feedItem, 0, len(cur))
+	for _, it := range cur {
+		if it.ID != id {
+			next = append(next, it)
+		}
+	}
+	if len(next) == len(cur) {
+		return
+	}
+	a.feed.Set(next)
+	a.haptic(core.HapticSelection)
+}
+
+func (a *airApp) clearFeed() {
+	if len(a.feed.GetUntracked()) == 0 {
+		return
+	}
+	a.feed.Set([]feedItem{})
+	a.haptic(core.HapticSelection)
+}
+
+func (a *airApp) toggleRecentOpen() {
+	a.prefs.Update(func(p prefs) prefs { p.ShowRecent = !p.ShowRecent; return p })
+	a.haptic(core.HapticSelection)
 }
 
 func (a *airApp) prependFeed(it feedItem) {
@@ -1186,7 +1390,7 @@ func (a *airApp) cancelTransfer() {
 
 func (a *airApp) copyFeedItem(item feedItem) {
 	if item.Kind == "text" {
-		a.writeLocalClipboardText(item.Text)
+		a.writeLocalClipboardText(item.Text, nil)
 		a.haptic(core.HapticSuccess)
 		a.toaster.Show(ui.ToastContent{Type: ui.ToastSuccess, Title: locales.CopiedToast(a.cx)})
 		return

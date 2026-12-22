@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://airsend.onecat.work/sitemap.xml

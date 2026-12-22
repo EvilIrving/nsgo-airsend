@@ -1,6 +1,6 @@
 name: AirSend
 id: work.onecat.airsend
-version: 0.3.0
+version: 0.4.0
 
 icon:
   apple: assets/AppIcon.icon
@@ -47,6 +47,7 @@ android:
     - ACCESS_WIFI_STATE
     - CHANGE_WIFI_MULTICAST_STATE
     - WAKE_LOCK
+    - SYSTEM_ALERT_WINDOW
   share_types:
     - '*/*'
     - text/plain

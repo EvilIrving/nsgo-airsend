@@ -94,6 +94,7 @@ func TestAirPipeZeroQRAutoMeshAndZeroStepStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Post(func() {
+		inst.prefs.Update(func(p prefs) prefs { p.ShowRecent = true; return p })
 		inst.sendLocalPaths([]string{sample}, false, false)
 	})
 	app.WaitFor("text:hotspot-note.md >> nth=0", 5*time.Second)
@@ -178,6 +179,7 @@ func TestMobileResidentToggleAndPermissionBanners(t *testing.T) {
 	sampleImg := filepath.Join(t.TempDir(), "shot.png")
 	_ = os.WriteFile(sampleImg, []byte{0x89, 0x50, 0x4e, 0x47}, 0o644)
 	iosApp.Post(func() {
+		iosInst.prefs.Update(func(p prefs) prefs { p.ShowRecent = true; return p })
 		iosInst.prependFeed(feedItem{
 			ID:        "img1",
 			Kind:      "image",
@@ -357,5 +359,133 @@ func TestBidirectionalClipboardSyncZeroEcho(t *testing.T) {
 
 	if countInA != 1 || countInB != 1 {
 		t.Fatalf("expected inA=1 inB=1 after B->A reply, got inA=%d inB=%d", countInA, countInB)
+	}
+}
+
+func TestMultiPeerTopBarSwitcherNoHorizontalScroll(t *testing.T) {
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	idMac := airpipe.NodeID{0x01, 0x02, 0x03, 0x04}
+	idPhone := airpipe.NodeID{0x11, 0x22, 0x33, 0x44}
+	idAndroid := airpipe.NodeID{0xaa, 0xbb, 0xcc, 0xdd}
+
+	peers3 := []airpipe.PeerInfo{
+		{ID: idMac, Alias: "Cain 的 MacBook Pro (16-inch)", Model: "Mac17,8", Platform: "macOS", RTT: 2 * time.Millisecond},
+		{ID: idPhone, Alias: "iPhone Air", Model: "iPhone18,4", Platform: "iOS", RTT: 3 * time.Millisecond},
+		{ID: idAndroid, Alias: "Pixel 9 Pro XL", Model: "Pixel 9 Pro XL", Platform: "Android", RTT: 5 * time.Millisecond},
+	}
+
+	saveShot := func(app *nsgotest.App, name string) {
+		if shotDir := os.Getenv("AIRSEND_SCREENSHOT_DIR"); shotDir != "" && nsgotest.Target() != "" {
+			if png := app.CapturePNG(); len(png) > 0 {
+				_ = os.WriteFile(filepath.Join(shotDir, name), png, 0o644)
+			}
+		}
+	}
+
+	// 1. Compact menu bar panel (376x470): pill fits cleanly inside top bar and opens anchored popup
+	var panelOpts []nsgotest.Option
+	if nsgotest.Target() == "" {
+		panelOpts = append(panelOpts, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
+	}
+	panelOpts = append(panelOpts, nsgotest.Size(376, 470))
+
+	var panelInst *airApp
+	panel := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		panelInst = newAirApp(cx)
+		return panelInst.renderSurface(cx, true)
+	}, panelOpts...)
+
+	panel.Post(func() {
+		panelInst.onPeersUpdated(peers3)
+	})
+	panel.WaitFor("id:mesh-picker", 2*time.Second)
+	panel.Settle()
+
+	pickerFrame := panel.Find("id:mesh-picker").Frame
+	gearFrame := panel.Find("id:btn-settings").Frame
+	if pickerFrame.Origin.X+pickerFrame.Size.Width > gearFrame.Origin.X {
+		t.Fatalf("picker %v overlaps settings button %v", pickerFrame, gearFrame)
+	}
+	saveShot(panel, "panel_3peers_closed.png")
+
+	panel.Press("id:mesh-picker")
+	panel.WaitFor("id:peer-all", 2*time.Second)
+	panel.WaitFor("id:peer-"+idPhone.Hex(), 2*time.Second)
+	saveShot(panel, "panel_3peers_menu_open.png")
+
+	// Simulate 4s PING/PONG RTT heartbeat while menu is open: menu must remain open!
+	panel.Post(func() {
+		updated := append([]airpipe.PeerInfo(nil), peers3...)
+		updated[1].RTT = 4 * time.Millisecond
+		panelInst.onPeersUpdated(updated)
+	})
+	panel.Settle()
+	if !panel.Exists("id:peer-" + idPhone.Hex()) {
+		t.Fatal("RTT update unexpectedly closed the open multi-peer menu")
+	}
+
+	readSelected := func(app *nsgotest.App, inst *airApp) string {
+		var got string
+		app.Post(func() { got = inst.selectedHex.GetUntracked() })
+		app.Settle()
+		return got
+	}
+
+	// Select iPhone Air
+	panel.Press("id:peer-" + idPhone.Hex())
+	panel.Settle()
+	if got := readSelected(panel, panelInst); got != idPhone.Hex() {
+		t.Fatalf("selectedHex = %q, want %q", got, idPhone.Hex())
+	}
+	if panel.Exists("id:peer-all") {
+		t.Fatal("expected menu to close after selecting peer")
+	}
+	saveShot(panel, "panel_3peers_selected_iphone.png")
+
+	// Re-open and switch back to All (3)
+	panel.Press("id:mesh-picker")
+	panel.WaitFor("id:peer-all", 2*time.Second)
+	panel.Press("id:peer-all")
+	panel.Settle()
+	if got := readSelected(panel, panelInst); got != "" {
+		t.Fatalf("selectedHex after choosing All = %q, want empty", got)
+	}
+
+	if nsgotest.Target() != "" {
+		return
+	}
+
+	// 2. iOS touch form (390x780): tapping picker opens bottom sheet cleanly
+	var iosInst *airApp
+	iosApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		iosInst = newAirApp(cx)
+		return iosInst.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSIOS, SafeArea: core.Edges{Top: 54, Bottom: 34}}), nsgotest.Size(390, 780))
+
+	iosApp.Post(func() {
+		iosInst.onPeersUpdated(peers3)
+	})
+	iosApp.WaitFor("id:mesh-picker", 2*time.Second)
+	iosApp.Settle()
+
+	iosApp.Press("id:mesh-picker")
+	iosApp.WaitFor("id:peer-"+idMac.Hex(), 2*time.Second)
+	iosApp.Press("id:peer-" + idMac.Hex())
+	iosApp.Settle()
+	if got := iosInst.selectedHex.GetUntracked(); got != idMac.Hex() {
+		t.Fatalf("iOS selectedHex = %q, want %q", got, idMac.Hex())
+	}
+}
+
+func TestWriteAgentKit(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeAgentKit(dir, []byte("skill"), []byte("cli")); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"SKILL.md", "scripts/airsend-ctl"} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
+			t.Fatalf("missing %s: %v", rel, err)
+		}
 	}
 }

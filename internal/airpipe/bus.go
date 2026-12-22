@@ -23,6 +23,8 @@ type OutgoingFile struct {
 	ModUnix   int64
 	MIME      string
 	Clipboard bool
+	Gallery   bool
+	Quiet     bool
 	Open      func() (io.ReadCloser, error)
 }
 
@@ -33,6 +35,7 @@ type BusConfig struct {
 	Platform       string
 	Addr           string // ":53319" when empty; "127.0.0.1:0" in tests
 	ReceiveDir     func() string
+	PublishDir     func() string // private staging for draft media; falls back to ReceiveDir
 	AutoAccept     func() bool
 	DisableRadar   bool
 	KnownEndpoints []string // persisted "ip:port" hints for instant <5ms reconnect
@@ -40,9 +43,11 @@ type BusConfig struct {
 	OnPeersChanged func([]PeerInfo)
 	OnEndpointSeen func(addr string)
 	OnClipText     func(PeerInfo, string)
+	OnClipTextReq  func(PeerInfo, ClipTextRequest)
 	OnClipImage    func(PeerInfo, []byte)
 	OnProgress     func(TransferProgress)
 	OnFileReceived func(PeerInfo, ReceivedFile)
+	OnPublish      func(PeerInfo, PublishRequest)
 }
 
 type Bus struct {
@@ -287,11 +292,35 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 
 	sess := newPeerSession(peerID, peerHello, ip, tlsConn, outbound, sessionCallbacks{
 		receiveDir: b.cfg.ReceiveDir,
+		publishDir: b.cfg.PublishDir,
 		autoAccept: b.cfg.AutoAccept,
+		onPublish:  b.cfg.OnPublish,
 		onRTT:      b.emitPeers,
-		onClipText: func(p PeerInfo, txt string) {
-			if b.acceptInboundClip(CanonicalTextKey(txt)) && b.cfg.OnClipText != nil {
-				b.cfg.OnClipText(p, txt)
+		onClipText: func(p PeerInfo, req ClipTextRequest) {
+			key := CanonicalTextKey(req.Text)
+			if req.Ack != nil {
+				// Always deliver explicit ACKed pushes (e.g. IPC clipboard fills) while still
+				// recording the inbound key so automatic watchers never echo it back.
+				b.recordInboundClip(key)
+				if b.cfg.OnClipTextReq != nil {
+					b.cfg.OnClipTextReq(p, req)
+					return
+				}
+				if b.cfg.OnClipText != nil {
+					b.cfg.OnClipText(p, req.Text)
+				}
+				req.Ack(nil)
+				return
+			}
+			if !b.acceptInboundClip(key) {
+				return
+			}
+			if b.cfg.OnClipTextReq != nil {
+				b.cfg.OnClipTextReq(p, req)
+				return
+			}
+			if b.cfg.OnClipText != nil {
+				b.cfg.OnClipText(p, req.Text)
 			}
 		},
 		onClipImg: func(p PeerInfo, png []byte) {
@@ -463,6 +492,17 @@ func (b *Bus) targetSessions(target NodeID) []*PeerSession {
 	return out
 }
 
+func (b *Bus) recordInboundClip(key string) {
+	if key == "" {
+		return
+	}
+	now := time.Now()
+	b.mu.Lock()
+	b.inboundClips[key] = now
+	b.lastInboundKey = key
+	b.mu.Unlock()
+}
+
 // acceptInboundClip records an incoming clipboard digest so automatic clipboard watchers
 // cannot echo it back, and drops duplicate frames arriving within 1.8s.
 func (b *Bus) acceptInboundClip(key string) bool {
@@ -525,6 +565,23 @@ func (b *Bus) PushClipText(ctx context.Context, target NodeID, text string, auto
 	return firstErr
 }
 
+// PushClipTextWait pushes text over the high-priority control queue and waits for each target peer
+// to confirm local clipboard submission before returning.
+func (b *Bus) PushClipTextWait(ctx context.Context, target NodeID, text string, quiet bool) error {
+	b.checkOutboundClip(CanonicalTextKey(text), false)
+	targets := b.targetSessions(target)
+	if len(targets) == 0 {
+		return errors.New("airpipe: no connected peers")
+	}
+	var firstErr error
+	for _, s := range targets {
+		if err := s.SendClipTextWait(ctx, text, quiet); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
 // PushClipImage streams PNG bytes to target (or all connected peers if target.IsZero) with SHA-256 verification.
 func (b *Bus) PushClipImage(ctx context.Context, target NodeID, pngData []byte, autoSync bool) error {
 	if !b.checkOutboundClip(CanonicalImageKey(pngData), autoSync) {
@@ -542,7 +599,7 @@ func (b *Bus) PushClipImage(ctx context.Context, target NodeID, pngData []byte, 
 	}
 	var firstErr error
 	for _, s := range targets {
-		if err := s.SendStream(ctx, meta, bytes.NewReader(pngData), nil); err != nil && firstErr == nil {
+		if _, err := s.SendStream(ctx, meta, 0, bytes.NewReader(pngData), nil); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -554,28 +611,99 @@ func (b *Bus) ShouldSuppressClipFiles(localPaths []string, autoSync bool) bool {
 	return !b.checkOutboundClip(CanonicalFilesKey(localPaths), autoSync)
 }
 
-// SendFiles streams files at 0-RTT over the persistent binary multiplexed tunnel.
-func (b *Bus) SendFiles(ctx context.Context, target NodeID, files []OutgoingFile, onProgress func(sent, total int64)) error {
+// SendPublish stages media as StreamPublishMedia streams, waits for each commit ACK,
+// then sends the draft referencing them. Draft.Media is assigned internally.
+func (b *Bus) SendPublish(ctx context.Context, target NodeID, draft PublishDraft, media []OutgoingFile) (PublishAck, error) {
 	targets := b.targetSessions(target)
 	if len(targets) == 0 {
-		return errors.New("airpipe: no connected peers")
+		return PublishAck{}, errors.New("airpipe: no connected peers")
+	}
+	refs := make([]string, len(media))
+	for i := range media {
+		refs[i] = "m" + strconv.Itoa(i)
+	}
+	draft.Media = refs
+	if err := draft.Validate(); err != nil {
+		return PublishAck{}, err
+	}
+	s := targets[0]
+	for i, f := range media {
+		ref := refs[i]
+		rc, err := f.Open()
+		if err != nil {
+			return PublishAck{}, err
+		}
+		meta := StreamMeta{
+			Kind:    StreamPublishMedia,
+			Name:    f.Name,
+			Size:    f.Size,
+			ModUnix: f.ModUnix,
+			MIME:    f.MIME,
+			Ref:     ref,
+		}
+		_, err = s.SendStream(ctx, meta, FlagQuiet, rc, nil)
+		_ = rc.Close()
+		if err != nil {
+			return PublishAck{}, err
+		}
+	}
+	ack, err := s.SendPublish(ctx, draft)
+	if err != nil {
+		return ack, err
+	}
+	if ack.Status == "failed" {
+		return ack, fmt.Errorf("airpipe: peer rejected publish: %s", ack.Error)
+	}
+	return ack, nil
+}
+
+// SendFiles streams files at 0-RTT over the persistent binary multiplexed tunnel.
+func (b *Bus) SendFiles(ctx context.Context, target NodeID, files []OutgoingFile, onProgress func(sent, total int64)) error {
+	_, err := b.SendFilesAck(ctx, target, files, onProgress)
+	return err
+}
+
+// SendFilesAck streams files sequentially and returns each peer-reported SavedName / MediaStore URI.
+func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingFile, onProgress func(sent, total int64)) ([]string, error) {
+	targets := b.targetSessions(target)
+	if len(targets) == 0 {
+		return nil, errors.New("airpipe: no connected peers")
 	}
 	var grandTotal int64
 	for _, f := range files {
 		grandTotal += f.Size * int64(len(targets))
 	}
 	var grandDone int64
+	saved := make([]string, 0, len(files)*len(targets))
 
 	for _, s := range targets {
 		peerAlias := s.hello.Alias
-		for _, f := range files {
+		for i, f := range files {
+			if f.Gallery && i > 0 {
+				// Android MediaStore DATE_ADDED uses 1-second integer granularity on the device clock;
+				// wait 1.1s after the previous ACK regardless of host-vs-device clock skew.
+				timer := time.NewTimer(1100 * time.Millisecond)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return saved, ctx.Err()
+				case <-timer.C:
+				}
+			}
 			rc, err := f.Open()
 			if err != nil {
-				return err
+				return saved, err
 			}
 			kind := StreamFile
-			if f.Clipboard {
+			switch {
+			case f.Gallery:
+				kind = StreamGalleryPhoto
+			case f.Clipboard:
 				kind = StreamClipFile
+			}
+			var flags uint16
+			if f.Quiet {
+				flags |= FlagQuiet
 			}
 			meta := StreamMeta{
 				Kind:    kind,
@@ -585,11 +713,11 @@ func (b *Bus) SendFiles(ctx context.Context, target NodeID, files []OutgoingFile
 				MIME:    f.MIME,
 			}
 			base := grandDone
-			err = s.SendStream(ctx, meta, rc, func(fileSent int64) {
+			ack, err := s.SendStream(ctx, meta, flags, rc, func(fileSent int64) {
 				if onProgress != nil {
 					onProgress(base+fileSent, grandTotal)
 				}
-				if b.cfg.OnProgress != nil {
+				if b.cfg.OnProgress != nil && !f.Quiet {
 					b.cfg.OnProgress(TransferProgress{
 						PeerAlias: peerAlias,
 						FileName:  f.Name,
@@ -602,13 +730,14 @@ func (b *Bus) SendFiles(ctx context.Context, target NodeID, files []OutgoingFile
 			})
 			_ = rc.Close()
 			if err != nil {
-				return err
+				return saved, err
 			}
+			saved = append(saved, ack.SavedName)
 			grandDone += f.Size
 			if onProgress != nil {
 				onProgress(grandDone, grandTotal)
 			}
 		}
 	}
-	return nil
+	return saved, nil
 }

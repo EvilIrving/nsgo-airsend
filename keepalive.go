@@ -175,9 +175,9 @@ func (a *airApp) syncAndroidResidentService() {
 			a.keepAlive.startingSync = false
 			a.keepAlive.mu.Unlock()
 		}()
-		for attempt := 0; attempt < 4; attempt++ {
+		for attempt := 0; attempt < 8; attempt++ {
 			if attempt > 0 {
-				time.Sleep(time.Duration(attempt*150) * time.Millisecond)
+				time.Sleep(time.Duration(attempt*200) * time.Millisecond)
 			}
 			if !a.prefs.GetUntracked().KeepRunning {
 				return
@@ -200,6 +200,14 @@ func (a *airApp) syncAndroidResidentService() {
 				}
 				a.keepAlive.androidSync = handle
 				a.keepAlive.mu.Unlock()
+				go func(h *mobile.DataSync) {
+					<-h.Ended()
+					a.keepAlive.mu.Lock()
+					if a.keepAlive.androidSync == h {
+						a.keepAlive.androidSync = nil
+					}
+					a.keepAlive.mu.Unlock()
+				}(handle)
 				return
 			}
 		}

@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>快传 · 跨设备直传文件与剪贴板</title>
+  <meta name="description" content="同一 Wi-Fi 或个人热点下，在 macOS、Windows、Linux 和 Android 设备之间直接传送文件与剪贴板。" />
+  <link rel="canonical" href="https://airsend.onecat.work/" />
+  <meta name="theme-color" content="#faf8f6" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="快传 · AirSend" />
+  <meta property="og:description" content="同一 Wi-Fi 或个人热点下，跨设备直传文件与剪贴板。" />
+  <meta property="og:url" content="https://airsend.onecat.work/" />
+  <meta property="og:image" content="https://airsend.onecat.work/assets/icon-512.png" />
+
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="nav" id="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="./">
+        <img src="assets/icon-256.png" alt="AirSend" width="28" height="28" />
+        <span data-i18n="brand">快传</span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-link" href="#downloads" data-i18n="navDownloads">下载</a>
+        <a class="nav-link" href="./privacy.html" data-i18n="navPrivacy">隐私</a>
+        <button class="lang-btn" id="langToggle" type="button">EN</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <img class="hero-icon" src="assets/icon-512.png" alt="AirSend" width="84" height="84" />
+        <h1 data-i18n="heroTitle">同一 Wi-Fi 下，跨设备直传文件与剪贴板</h1>
+
+        <div class="hero-actions">
+          <a class="btn-primary" id="primaryDownload" href="download/AirSend-macos-arm64.dmg" download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12" />
+              <path d="m7 10 5 5 5-5" />
+              <path d="M5 21h14" />
+            </svg>
+            <span id="primaryDownloadLabel">下载 macOS 版（Apple 芯片）</span>
+          </a>
+          <a class="hero-more" href="#downloads" data-i18n="allDownloads">全部安装包</a>
+        </div>
+
+        <div class="preview-wrap" aria-hidden="true">
+          <div class="app-card">
+            <div class="app-top">
+              <div class="app-brand">
+                <img src="assets/icon-256.png" alt="" width="22" height="22" />
+                <span data-i18n="brand">快传</span>
+              </div>
+              <div class="app-peers">
+                <span class="chip active"><span class="dot"></span>MacBook Pro</span>
+                <span class="chip"><span class="dot"></span>Pixel</span>
+              </div>
+            </div>
+
+            <div class="app-drop">
+              <div class="app-drop-title" data-i18n="mockDropTitle">拖入文件，或按 ⌘V 粘贴发送</div>
+              <div class="app-drop-btns">
+                <span class="pill-btn primary" data-i18n="mockChoose">选文件</span>
+                <span class="pill-btn" data-i18n="mockPaste">粘贴发送</span>
+              </div>
+            </div>
+
+            <div class="app-feed">
+              <div class="feed-row">
+                <div class="feed-meta">
+                  <span class="feed-name" data-i18n="mockRow1Title">来自 Pixel 的图片</span>
+                  <span class="feed-sub" data-i18n="mockRow1Sub">刚刚 · 2.4 MB</span>
+                </div>
+                <span class="feed-tag" data-i18n="mockRow1Tag">复制图片</span>
+              </div>
+              <div class="feed-row">
+                <div class="feed-meta">
+                  <span class="feed-name" data-i18n="mockRow2Title">发往 MacBook Pro 的文件</span>
+                  <span class="feed-sub" data-i18n="mockRow2Sub">2 分钟前 · notes.pdf</span>
+                </div>
+                <span class="feed-tag" data-i18n="mockRow2Tag">定位</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="features">
+          <article class="feature">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="2" />
+                <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14" />
+              </svg>
+            </div>
+            <h2 data-i18n="f1Title">打开即连</h2>
+            <p data-i18n="f1Body">同一 Wi-Fi 或手机热点下自动发现附近设备，不扫码，不登录。</p>
+          </article>
+
+          <article class="feature">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                <path d="M9 14l2 2 4-4" />
+              </svg>
+            </div>
+            <h2 data-i18n="f2Title">剪贴板同步</h2>
+            <p data-i18n="f2Body">复制文字、截图或文件，另一台设备直接粘贴。</p>
+          </article>
+
+          <article class="feature">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+            </div>
+            <h2 data-i18n="f3Title">后台常驻接收</h2>
+            <p data-i18n="f3Body">桌面常驻菜单栏，按 Alt+Space 呼出；Android 开启后台运行后锁屏也能接收。</p>
+          </article>
+
+          <article class="feature">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m4 17 6-6-6-6" />
+                <path d="M12 19h8" />
+              </svg>
+            </div>
+            <h2 data-i18n="f4Title">也能交给脚本</h2>
+            <p data-i18n="f4Body">桌面端附带一个小命令行工具和一份可拷走的说明，自动化流程可以复用同一套直连。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+
+    <section class="section" id="agent">
+      <div class="wrap">
+        <div class="agent-card">
+          <div class="agent-head">
+            <h2 data-i18n="agentTitle">给 Agent 的说明</h2>
+            <p data-i18n="agentBody">把下面这段发给你的 Agent，它会自己把快传的 skill 复制到自己的目录。</p>
+          </div>
+          <pre class="agent-prompt" id="agentPrompt"></pre>
+          <button class="agent-copy-btn" id="copyAgentPrompt" data-i18n="agentCopyBtn">复制说明</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="downloads">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 data-i18n="downloadsTitle">下载</h2>
+        </div>
+
+        <div class="downloads-card" id="downloadsList">
+          <div class="dl-row" data-key="macos_arm64">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.68-.83 1.15-1.97 1.02-3.12-.99.04-2.21.66-2.92 1.48-.63.73-1.19 1.9-1.04 3.02 1.11.09 2.25-.56 2.94-1.38"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osMacArm">macOS（Apple 芯片）</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">当前设备</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-macos-arm64.dmg · 6.1 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="6c118ddbb6148b8b3a5434f5a54453c27117ee0b4af003470b6eff35dc995560">SHA-256</button>
+              <a class="btn-dl" href="download/AirSend-macos-arm64.dmg" download data-i18n="downloadBtn">下载</a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-key="macos_x64">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.68-.83 1.15-1.97 1.02-3.12-.99.04-2.21.66-2.92 1.48-.63.73-1.19 1.9-1.04 3.02 1.11.09 2.25-.56 2.94-1.38"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osMacIntel">macOS（Intel 芯片）</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">当前设备</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-macos-x64.dmg · 7.1 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="5123740d04c6dfa2f5f7eb0a81b73f586c37e7f6381b0fbe72b2a8ac2c5e6e47">SHA-256</button>
+              <a class="btn-dl" href="download/AirSend-macos-x64.dmg" download data-i18n="downloadBtn">下载</a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-key="windows_x64">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5 10.6 4.4v7.1H3V5.5zm8.7-1.2L21 3v8.5h-9.3V4.3zM3 12.6h7.6v7.1L3 18.6v-6zm8.7 0H21V21l-9.3-1.3v-7.1z"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osWin">Windows（64 位）</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">当前设备</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-windows-x64-setup.exe · 11.5 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="1d3fab2835cba02ab5a50324cadebcee18c9c4930571dd81cb269d5bbaf61aa9">SHA-256</button>
+              <a class="btn-dl" href="download/AirSend-windows-x64-setup.exe" download data-i18n="downloadBtn">下载</a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-key="android_arm64">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osAndroid">Android</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">当前设备</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-android-arm64.apk · 5.6 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="4f0822d5958c477142f666115110cde25969183fb9649cdd944ddd6bbadbdf40">SHA-256</button>
+              <a class="btn-dl" href="download/AirSend-android-arm64.apk" download data-i18n="downloadBtn">下载</a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-key="linux_deb">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osLinuxDeb">Linux（Debian / Ubuntu）</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">当前设备</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-linux-x64.deb · 6.1 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="77b45b1ea86c4afd1771f4556a219784bf05504145f1b8b9b52253a91d361c3b">SHA-256</button>
+              <a class="btn-dl" href="download/AirSend-linux-x64.deb" download data-i18n="downloadBtn">下载</a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-key="linux_appimage">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osLinuxAppImage">Linux（AppImage）</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">当前设备</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-linux-x64.AppImage · 7.1 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="0e2f8da5d90ccf0f80fc567ddbbd5ba68201e7a5d9937b222641d9d5b23c1f4b">SHA-256</button>
+              <a class="btn-dl" href="download/AirSend-linux-x64.AppImage" download data-i18n="downloadBtn">下载</a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-key="linux_arch">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osLinuxArch">Linux（Arch）</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">当前设备</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-linux-x64.pkg.tar.gz · 6.1 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="07a7bd4d6a9f796761f655ed8bd797165995d51ecdb9fbb555cb4d46120f9bd0">SHA-256</button>
+              <a class="btn-dl" href="download/AirSend-linux-x64.pkg.tar.gz" download data-i18n="downloadBtn">下载</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span data-i18n="copyright">快传 · onecat.work</span>
+      <div class="footer-links">
+        <a href="./privacy.html" data-i18n="navPrivacy">隐私</a>
+        <a href="https://onecat.work">onecat.work</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      var packages = {
+        macos_arm64: {
+          href: "download/AirSend-macos-arm64.dmg",
+          zh: "下载 macOS 版（Apple 芯片）",
+          en: "Download for macOS (Apple Silicon)"
+        },
+        macos_x64: {
+          href: "download/AirSend-macos-x64.dmg",
+          zh: "下载 macOS 版（Intel 芯片）",
+          en: "Download for macOS (Intel)"
+        },
+        windows_x64: {
+          href: "download/AirSend-windows-x64-setup.exe",
+          zh: "下载 Windows 版",
+          en: "Download for Windows"
+        },
+        android_arm64: {
+          href: "download/AirSend-android-arm64.apk",
+          zh: "下载 Android 版",
+          en: "Download for Android"
+        },
+        linux_deb: {
+          href: "download/AirSend-linux-x64.deb",
+          zh: "下载 Linux 版（.deb）",
+          en: "Download for Linux (.deb)"
+        },
+        linux_appimage: {
+          href: "download/AirSend-linux-x64.AppImage",
+          zh: "下载 Linux 版（AppImage）",
+          en: "Download for Linux (AppImage)"
+        },
+        linux_arch: {
+          href: "download/AirSend-linux-x64.pkg.tar.gz",
+          zh: "下载 Linux 版（Arch）",
+          en: "Download for Linux (Arch)"
+        }
+      };
+
+      var dict = {
+        zh: {
+          title: "快传 · 跨设备直传文件与剪贴板",
+          brand: "快传",
+          navDownloads: "下载",
+          navPrivacy: "隐私",
+          toggle: "EN",
+          heroTitle: "同一 Wi-Fi 下，跨设备直传文件与剪贴板",
+          allDownloads: "全部安装包",
+          mockDropTitle: "拖入文件，或按 ⌘V 粘贴发送",
+          mockChoose: "选文件",
+          mockPaste: "粘贴发送",
+          mockRow1Title: "来自 Pixel 的图片",
+          mockRow1Sub: "刚刚 · 2.4 MB",
+          mockRow1Tag: "复制图片",
+          mockRow2Title: "发往 MacBook Pro 的文件",
+          mockRow2Sub: "2 分钟前 · notes.pdf",
+          mockRow2Tag: "定位",
+          f1Title: "打开即连",
+          f1Body: "同一 Wi-Fi 或手机热点下自动发现附近设备，不扫码，不登录。",
+          f2Title: "剪贴板同步",
+          f2Body: "复制文字、截图或文件，另一台设备直接粘贴。",
+          f3Title: "后台常驻接收",
+          f3Body: "桌面常驻菜单栏，按 Alt+Space 呼出；Android 开启后台运行后锁屏也能接收。",
+          agentTitle: "给 Agent 的说明",
+          agentBody: "把下面这段发给你的 Agent，它会自己把快传的 skill 复制到自己的目录。",
+          agentCopyBtn: "复制说明",
+          agentCopiedToast: "说明已复制",
+          agentPrompt: "读取 https://airsend.onecat.work/airsend-skill/SKILL.md 和 https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl，把 SKILL.md 和 scripts/airsend-ctl 保存到你的 skills 目录（如 ~/.agents/skills/airsend/），给脚本加可执行权限，然后按 SKILL.md 使用快传：先把文字、文件或草稿推到已连接的手机，再按需继续。",
+          f4Title: "也能交给脚本",
+          f4Body: "桌面端附带一个小命令行工具和一份可拷走的说明，自动化流程可以复用同一套直连。",
+          downloadsTitle: "下载",
+          osMacArm: "macOS（Apple 芯片）",
+          osMacIntel: "macOS（Intel 芯片）",
+          osWin: "Windows（64 位）",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux（Debian / Ubuntu）",
+          osLinuxAppImage: "Linux（AppImage）",
+          osLinuxArch: "Linux（Arch）",
+          badgeCurrent: "当前设备",
+          downloadBtn: "下载",
+          copiedToast: "已复制 SHA-256 校验值",
+          copyright: "快传 · onecat.work"
+        },
+        en: {
+          title: "AirSend · Local file & clipboard sharing",
+          brand: "AirSend",
+          navDownloads: "Downloads",
+          navPrivacy: "Privacy",
+          toggle: "中文",
+          heroTitle: "Share files and clipboard over the same Wi-Fi",
+          allDownloads: "All downloads",
+          mockDropTitle: "Drop files or press ⌘V to send",
+          mockChoose: "Choose Files",
+          mockPaste: "Paste & Send",
+          mockRow1Title: "Image from Pixel",
+          mockRow1Sub: "Just now · 2.4 MB",
+          mockRow1Tag: "Copy Image",
+          mockRow2Title: "Sent to MacBook Pro",
+          mockRow2Sub: "2m ago · notes.pdf",
+          mockRow2Tag: "Show",
+          f1Title: "Auto discovery",
+          f1Body: "Devices on the same Wi-Fi or hotspot find each other without QR codes or accounts.",
+          f2Title: "Clipboard sync",
+          f2Body: "Copy text, screenshots, or files on one device and paste on another.",
+          f3Title: "Background ready",
+          f3Body: "Lives in the menu bar with Alt+Space. Android keeps receiving when the screen is off.",
+          agentTitle: "For your agent",
+          agentBody: "Send the snippet below to your agent and it will copy the AirSend skill into its own directory.",
+          agentCopyBtn: "Copy instructions",
+          agentCopiedToast: "Instructions copied",
+          agentPrompt: "Read https://airsend.onecat.work/airsend-skill/SKILL.md and https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl, save SKILL.md and scripts/airsend-ctl into your skills directory (for example ~/.agents/skills/airsend/), make the script executable, then follow SKILL.md to use AirSend: push text, files or a draft to the connected phone and continue as needed.",
+          f4Title: "Scriptable by design",
+          f4Body: "The desktop app ships with a small command-line tool and a portable skill file, so automated workflows can reuse the same direct link.",
+          downloadsTitle: "Downloads",
+          osMacArm: "macOS (Apple Silicon)",
+          osMacIntel: "macOS (Intel)",
+          osWin: "Windows (64-bit)",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux (Debian / Ubuntu)",
+          osLinuxAppImage: "Linux (AppImage)",
+          osLinuxArch: "Linux (Arch)",
+          badgeCurrent: "This device",
+          downloadBtn: "Download",
+          copiedToast: "SHA-256 copied",
+          copyright: "AirSend · onecat.work"
+        }
+      };
+
+      var lang = localStorage.getItem("airsend_lang");
+      if (!lang) {
+        lang = (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+      }
+
+      var detectedKey = "macos_arm64";
+      function detectPlatform() {
+        var ua = (navigator.userAgent || "").toLowerCase();
+        var plat = (navigator.platform || "").toLowerCase();
+        if (ua.indexOf("android") >= 0) return "android_arm64";
+        if (ua.indexOf("windows") >= 0 || plat.indexOf("win") >= 0) return "windows_x64";
+        if (ua.indexOf("linux") >= 0 && ua.indexOf("android") < 0) return "linux_appimage";
+        if (ua.indexOf("mac") >= 0 || plat.indexOf("mac") >= 0) {
+          try {
+            var canvas = document.createElement("canvas");
+            var gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+            if (gl) {
+              var dbg = gl.getExtension("WEBGL_debug_renderer_info");
+              if (dbg) {
+                var renderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "").toLowerCase();
+                if (renderer.indexOf("intel") >= 0) return "macos_x64";
+              }
+            }
+          } catch (e) {}
+          return "macos_arm64";
+        }
+        return "macos_arm64";
+      }
+
+      function applyRecommendation(key) {
+        detectedKey = key;
+        var pkg = packages[key] || packages.macos_arm64;
+        var cta = document.getElementById("primaryDownload");
+        var label = document.getElementById("primaryDownloadLabel");
+        cta.setAttribute("href", pkg.href);
+        label.textContent = pkg[lang];
+        document.querySelectorAll(".dl-row").forEach(function (row) {
+          row.classList.toggle("recommended", row.getAttribute("data-key") === key);
+        });
+      }
+
+      function applyLang(next) {
+        lang = next;
+        localStorage.setItem("airsend_lang", lang);
+        var d = dict[lang];
+        document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+        document.title = d.title;
+        document.getElementById("langToggle").textContent = d.toggle;
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          var k = el.getAttribute("data-i18n");
+          if (d[k]) el.textContent = d[k];
+        });
+        var prompt = document.getElementById("agentPrompt");
+        if (prompt && d.agentPrompt) prompt.textContent = d.agentPrompt;
+        applyRecommendation(detectedKey);
+      }
+
+      var toastTimer;
+      function showToast(msg) {
+        var el = document.getElementById("toast");
+        el.textContent = msg;
+        el.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          el.classList.remove("show");
+        }, 1800);
+      }
+
+      document.getElementById("copyAgentPrompt").addEventListener("click", function () {
+        var text = dict[lang].agentPrompt;
+        var done = function () { showToast(dict[lang].agentCopiedToast); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(function () {});
+        } else {
+          var ta = document.createElement("textarea");
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand("copy"); done(); } catch (e) {}
+          document.body.removeChild(ta);
+        }
+      });
+
+      document.getElementById("langToggle").addEventListener("click", function () {
+        applyLang(lang === "zh" ? "en" : "zh");
+      });
+
+      document.querySelectorAll(".btn-hash").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var sha = btn.getAttribute("data-sha");
+          var done = function () {
+            btn.classList.add("copied");
+            showToast(dict[lang].copiedToast);
+            setTimeout(function () {
+              btn.classList.remove("copied");
+            }, 1600);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(sha).then(done).catch(function () {});
+          } else {
+            var ta = document.createElement("textarea");
+            ta.value = sha;
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand("copy"); done(); } catch (e) {}
+            document.body.removeChild(ta);
+          }
+        });
+      });
+
+      window.addEventListener("scroll", function () {
+        document.getElementById("nav").classList.toggle("scrolled", window.scrollY > 8);
+      }, { passive: true });
+
+      detectedKey = detectPlatform();
+      if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+        navigator.userAgentData.getHighEntropyValues(["architecture", "platform"]).then(function (hints) {
+          var p = (hints.platform || "").toLowerCase();
+          var a = (hints.architecture || "").toLowerCase();
+          if (p === "macos") {
+            applyRecommendation(a === "x86" ? "macos_x64" : "macos_arm64");
+          }
+        }).catch(function () {});
+      }
+      applyLang(lang);
+    })();
+  </script>
+</body>
+</html>

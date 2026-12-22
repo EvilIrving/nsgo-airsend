@@ -15,6 +15,10 @@ receivePausedSub: 已暂停接收来自其他设备的内容
 quickTextPlaceholder: 输入文字，回车直接发送到对端剪贴板…
 quickTextPlaceholderMobile: 发送文字或链接…
 sendBtn: 发送
+deleteBtn: 删除
+recentClearBtn: 清空
+recentShowBtn: 展开
+recentHideBtn: 收起
 recentTitle: 最近传输
 recentEmptyDesktop: 复制文字或截图自动同步，拖入文件直接传送
 recentEmptyMobile: 选择照片、文件，或点「粘贴发送」直传附近设备
@@ -36,6 +40,12 @@ shareBtn: 分享
 revealBtn: 定位
 openBtn: 打开
 cancelBtn: 取消
+publishCardTitle: 待发布
+publishCopyTitleBtn: 复制标题
+publishCopyBodyBtn: 复制正文
+publishOpenBtn: 分享
+publishCloseBtn: 关闭
+publishNotifTitle: 草稿已就绪
 transferCanceledToast: 已取消传输
 dirOut: 发给 {peer}
 dirIn: 来自 {peer}
@@ -44,6 +54,10 @@ timeMinutesAgo: "{n} 分钟前"
 timeHoursAgo: "{n} 小时前"
 settingsTitle: 设置
 settingsSectionTransfer: 传输与剪贴板
+settingsSectionAgent: 命令行与 Agent
+agentInstallBtn: 安装命令行与 Skill
+agentRevealBtn: 显示 Skill 文件夹
+agentInstalledToast: 已安装到 {path}
 settingsSectionSystem: 系统与后台
 settingsSectionNetwork: 本机与网络
 clipSyncLabel: 自动同步剪贴板

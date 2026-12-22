@@ -27,23 +27,32 @@ const (
 type FrameType uint8
 
 const (
-	FrameHello       FrameType = 0x01
-	FramePing        FrameType = 0x02
-	FramePong        FrameType = 0x03
-	FrameClipText    FrameType = 0x10
-	FrameStreamOpen  FrameType = 0x20
-	FrameStreamData  FrameType = 0x21
-	FrameStreamClose FrameType = 0x22
-	FrameStreamAck   FrameType = 0x23
-	FrameStreamAbort FrameType = 0x24
+	FrameHello        FrameType = 0x01
+	FramePing         FrameType = 0x02
+	FramePong         FrameType = 0x03
+	FrameClipText     FrameType = 0x10
+	FrameStreamOpen   FrameType = 0x20
+	FrameStreamData   FrameType = 0x21
+	FrameStreamClose  FrameType = 0x22
+	FrameStreamAck    FrameType = 0x23
+	FrameStreamAbort  FrameType = 0x24
+	FramePublishDraft FrameType = 0x30
+	FramePublishAck   FrameType = 0x31
 )
 
 type StreamKind uint8
 
 const (
-	StreamFile      StreamKind = 1
-	StreamClipImage StreamKind = 2
-	StreamClipFile  StreamKind = 3
+	StreamFile         StreamKind = 1
+	StreamClipImage    StreamKind = 2
+	StreamClipFile     StreamKind = 3
+	StreamGalleryPhoto StreamKind = 4
+	StreamPublishMedia StreamKind = 5
+)
+
+const (
+	FlagWantAck uint16 = 1 << 0
+	FlagQuiet   uint16 = 1 << 1
 )
 
 type Frame struct {
@@ -66,6 +75,7 @@ type StreamMeta struct {
 	Size    int64      `json:"size"`
 	ModUnix int64      `json:"modUnix,omitempty"`
 	MIME    string     `json:"mime,omitempty"`
+	Ref     string     `json:"ref,omitempty"`
 }
 
 type StreamAck struct {

@@ -71,6 +71,7 @@ var Parameters = map[string][]string{
 	"DirIn":                {"peer"},
 	"TimeMinutesAgo":       {"n"},
 	"TimeHoursAgo":         {"n"},
+	"AgentInstalledToast":  {"path"},
 	"SendingProgress":      {"name", "percent"},
 	"SendingMultiProgress": {"index", "total", "name", "percent"},
 }
@@ -93,6 +94,7 @@ type Translation struct {
 	DirIn                func(peer string) string
 	TimeMinutesAgo       func(n string) string
 	TimeHoursAgo         func(n string) string
+	AgentInstalledToast  func(path string) string
 	SendingProgress      func(name string, percent string) string
 	SendingMultiProgress func(index string, total string, name string, percent string) string
 }
@@ -118,6 +120,10 @@ const (
 	textQuickTextPlaceholder
 	textQuickTextPlaceholderMobile
 	textSendBtn
+	textDeleteBtn
+	textRecentClearBtn
+	textRecentShowBtn
+	textRecentHideBtn
 	textRecentTitle
 	textRecentEmptyDesktop
 	textRecentEmptyMobile
@@ -133,10 +139,19 @@ const (
 	textRevealBtn
 	textOpenBtn
 	textCancelBtn
+	textPublishCardTitle
+	textPublishCopyTitleBtn
+	textPublishCopyBodyBtn
+	textPublishOpenBtn
+	textPublishCloseBtn
+	textPublishNotifTitle
 	textTransferCanceledToast
 	textTimeJustNow
 	textSettingsTitle
 	textSettingsSectionTransfer
+	textSettingsSectionAgent
+	textAgentInstallBtn
+	textAgentRevealBtn
 	textSettingsSectionSystem
 	textSettingsSectionNetwork
 	textClipSyncLabel
@@ -183,6 +198,10 @@ var keyOfText = [numTexts]string{
 	"quickTextPlaceholder",
 	"quickTextPlaceholderMobile",
 	"sendBtn",
+	"deleteBtn",
+	"recentClearBtn",
+	"recentShowBtn",
+	"recentHideBtn",
 	"recentTitle",
 	"recentEmptyDesktop",
 	"recentEmptyMobile",
@@ -198,10 +217,19 @@ var keyOfText = [numTexts]string{
 	"revealBtn",
 	"openBtn",
 	"cancelBtn",
+	"publishCardTitle",
+	"publishCopyTitleBtn",
+	"publishCopyBodyBtn",
+	"publishOpenBtn",
+	"publishCloseBtn",
+	"publishNotifTitle",
 	"transferCanceledToast",
 	"timeJustNow",
 	"settingsTitle",
 	"settingsSectionTransfer",
+	"settingsSectionAgent",
+	"agentInstallBtn",
+	"agentRevealBtn",
 	"settingsSectionSystem",
 	"settingsSectionNetwork",
 	"clipSyncLabel",
@@ -230,21 +258,23 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose FilesPhotosPaste & SendPhotosFilesPasteDrop files or press ⌘V to sendSend photos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendRecentCopy text or screenshots to sync, or drop files to sendPick photos or files, or tap Paste & Send to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelTransfer canceledJust nowSettingsTransfers & ClipboardSystem & BackgroundDevice & NetworkSync clipboard automaticallyAllow incoming transfersSave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsThis deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeEnableReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionSend failed, please try again",
+var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose FilesPhotosPaste & SendPhotosFilesPasteDrop files or press ⌘V to sendSend photos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos or files, or tap Paste & Send to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyAllow incoming transfersSave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsThis deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeEnableReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionSend failed, please try again",
 	[]uint16{
 		7, 29, 12, 6, 12, 6, 5, 5, 32, 32, 51, 29, 37, 20, 4, 6,
-		55, 57, 4, 10, 9, 19, 12, 11, 10, 15, 5, 4, 4, 6, 17, 8,
-		8, 21, 19, 16, 28, 24, 34, 15, 26, 14, 11, 13, 17, 12, 14, 12,
-		18, 27, 50, 27, 55, 6, 38, 27, 17, 43, 29,
+		5, 4, 8, 6, 55, 57, 4, 10, 9, 19, 12, 11, 10, 15, 5, 4,
+		4, 6, 13, 10, 9, 5, 5, 19, 17, 8, 8, 21, 11, 19, 17, 19,
+		16, 28, 24, 34, 15, 26, 14, 11, 13, 17, 12, 14, 12, 18, 27, 50,
+		27, 55, 6, 38, 27, 17, 43, 29,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…选文件选照片粘贴发送照片文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、文件，或点「粘贴发送」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消已取消传输刚刚设置传输与剪贴板系统与后台本机与网络自动同步剪贴板允许接收文件与剪贴板收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒去开启对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接发送失败，请重试",
+var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…选文件选照片粘贴发送照片文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、文件，或点「粘贴发送」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板允许接收文件与剪贴板收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒去开启对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接发送失败，请重试",
 	[]uint16{
-		6, 27, 9, 9, 12, 6, 6, 6, 39, 33, 37, 42, 54, 24, 6, 12,
-		60, 66, 6, 12, 12, 21, 15, 15, 9, 18, 6, 6, 6, 6, 15, 6,
-		6, 18, 15, 15, 21, 30, 36, 18, 18, 18, 12, 15, 15, 12, 18, 12,
-		15, 24, 56, 54, 54, 9, 21, 24, 15, 36, 24,
+		6, 27, 9, 9, 12, 6, 6, 6, 39, 33, 37, 42, 54, 24, 6, 6,
+		6, 6, 6, 12, 60, 66, 6, 12, 12, 21, 15, 15, 9, 18, 6, 6,
+		6, 6, 9, 12, 12, 6, 6, 15, 15, 6, 6, 18, 18, 24, 22, 15,
+		15, 21, 30, 36, 18, 18, 18, 12, 15, 15, 12, 18, 12, 15, 24, 56,
+		54, 54, 9, 21, 24, 15, 36, 24,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -329,6 +359,7 @@ func init() {
 		i18n.MessageSpec{Key: "dirIn", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "timeMinutesAgo", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "timeHoursAgo", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "agentInstalledToast", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sendingProgress", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "percent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sendingMultiProgress", Params: []i18n.Param{{Name: "index", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}, {Name: "name", Kind: i18n.ParamString}, {Name: "percent", Kind: i18n.ParamString}}},
 	)
@@ -399,6 +430,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.TimeHoursAgo != nil {
 		s.TimeHoursAgo = t.TimeHoursAgo
+	}
+	if t.AgentInstalledToast != nil {
+		s.AgentInstalledToast = t.AgentInstalledToast
 	}
 	if t.SendingProgress != nil {
 		s.SendingProgress = t.SendingProgress
@@ -614,6 +648,34 @@ func SendBtn(cx *core.Scope) string { return textFor(cx, textSendBtn) }
 
 // SendBtn is the package's SendBtn in the language of msgs.
 func (msgs Messages) SendBtn() string { return msgs.text(textSendBtn) }
+
+// DeleteBtn says "Delete"
+// in the language the app shows under cx.
+func DeleteBtn(cx *core.Scope) string { return textFor(cx, textDeleteBtn) }
+
+// DeleteBtn is the package's DeleteBtn in the language of msgs.
+func (msgs Messages) DeleteBtn() string { return msgs.text(textDeleteBtn) }
+
+// RecentClearBtn says "Clear"
+// in the language the app shows under cx.
+func RecentClearBtn(cx *core.Scope) string { return textFor(cx, textRecentClearBtn) }
+
+// RecentClearBtn is the package's RecentClearBtn in the language of msgs.
+func (msgs Messages) RecentClearBtn() string { return msgs.text(textRecentClearBtn) }
+
+// RecentShowBtn says "Show"
+// in the language the app shows under cx.
+func RecentShowBtn(cx *core.Scope) string { return textFor(cx, textRecentShowBtn) }
+
+// RecentShowBtn is the package's RecentShowBtn in the language of msgs.
+func (msgs Messages) RecentShowBtn() string { return msgs.text(textRecentShowBtn) }
+
+// RecentHideBtn says "Collapse"
+// in the language the app shows under cx.
+func RecentHideBtn(cx *core.Scope) string { return textFor(cx, textRecentHideBtn) }
+
+// RecentHideBtn is the package's RecentHideBtn in the language of msgs.
+func (msgs Messages) RecentHideBtn() string { return msgs.text(textRecentHideBtn) }
 
 // RecentTitle says "Recent"
 // in the language the app shows under cx.
@@ -980,6 +1042,48 @@ func CancelBtn(cx *core.Scope) string { return textFor(cx, textCancelBtn) }
 // CancelBtn is the package's CancelBtn in the language of msgs.
 func (msgs Messages) CancelBtn() string { return msgs.text(textCancelBtn) }
 
+// PublishCardTitle says "Ready to post"
+// in the language the app shows under cx.
+func PublishCardTitle(cx *core.Scope) string { return textFor(cx, textPublishCardTitle) }
+
+// PublishCardTitle is the package's PublishCardTitle in the language of msgs.
+func (msgs Messages) PublishCardTitle() string { return msgs.text(textPublishCardTitle) }
+
+// PublishCopyTitleBtn says "Copy title"
+// in the language the app shows under cx.
+func PublishCopyTitleBtn(cx *core.Scope) string { return textFor(cx, textPublishCopyTitleBtn) }
+
+// PublishCopyTitleBtn is the package's PublishCopyTitleBtn in the language of msgs.
+func (msgs Messages) PublishCopyTitleBtn() string { return msgs.text(textPublishCopyTitleBtn) }
+
+// PublishCopyBodyBtn says "Copy body"
+// in the language the app shows under cx.
+func PublishCopyBodyBtn(cx *core.Scope) string { return textFor(cx, textPublishCopyBodyBtn) }
+
+// PublishCopyBodyBtn is the package's PublishCopyBodyBtn in the language of msgs.
+func (msgs Messages) PublishCopyBodyBtn() string { return msgs.text(textPublishCopyBodyBtn) }
+
+// PublishOpenBtn says "Share"
+// in the language the app shows under cx.
+func PublishOpenBtn(cx *core.Scope) string { return textFor(cx, textPublishOpenBtn) }
+
+// PublishOpenBtn is the package's PublishOpenBtn in the language of msgs.
+func (msgs Messages) PublishOpenBtn() string { return msgs.text(textPublishOpenBtn) }
+
+// PublishCloseBtn says "Close"
+// in the language the app shows under cx.
+func PublishCloseBtn(cx *core.Scope) string { return textFor(cx, textPublishCloseBtn) }
+
+// PublishCloseBtn is the package's PublishCloseBtn in the language of msgs.
+func (msgs Messages) PublishCloseBtn() string { return msgs.text(textPublishCloseBtn) }
+
+// PublishNotifTitle says "Draft ready to post"
+// in the language the app shows under cx.
+func PublishNotifTitle(cx *core.Scope) string { return textFor(cx, textPublishNotifTitle) }
+
+// PublishNotifTitle is the package's PublishNotifTitle in the language of msgs.
+func (msgs Messages) PublishNotifTitle() string { return msgs.text(textPublishNotifTitle) }
+
 // TransferCanceledToast says "Transfer canceled"
 // in the language the app shows under cx.
 func TransferCanceledToast(cx *core.Scope) string { return textFor(cx, textTransferCanceledToast) }
@@ -1179,6 +1283,72 @@ func SettingsSectionTransfer(cx *core.Scope) string { return textFor(cx, textSet
 
 // SettingsSectionTransfer is the package's SettingsSectionTransfer in the language of msgs.
 func (msgs Messages) SettingsSectionTransfer() string { return msgs.text(textSettingsSectionTransfer) }
+
+// SettingsSectionAgent says "CLI & Agent"
+// in the language the app shows under cx.
+func SettingsSectionAgent(cx *core.Scope) string { return textFor(cx, textSettingsSectionAgent) }
+
+// SettingsSectionAgent is the package's SettingsSectionAgent in the language of msgs.
+func (msgs Messages) SettingsSectionAgent() string { return msgs.text(textSettingsSectionAgent) }
+
+// AgentInstallBtn says "Install CLI & Skill"
+// in the language the app shows under cx.
+func AgentInstallBtn(cx *core.Scope) string { return textFor(cx, textAgentInstallBtn) }
+
+// AgentInstallBtn is the package's AgentInstallBtn in the language of msgs.
+func (msgs Messages) AgentInstallBtn() string { return msgs.text(textAgentInstallBtn) }
+
+// AgentRevealBtn says "Show Skill Folder"
+// in the language the app shows under cx.
+func AgentRevealBtn(cx *core.Scope) string { return textFor(cx, textAgentRevealBtn) }
+
+// AgentRevealBtn is the package's AgentRevealBtn in the language of msgs.
+func (msgs Messages) AgentRevealBtn() string { return msgs.text(textAgentRevealBtn) }
+
+// AgentInstalledToast says "Installed to {path}"
+// in the language the app shows under cx.
+func AgentInstalledToast(cx *core.Scope, path string) string {
+	return For(cx).AgentInstalledToast(path)
+}
+
+// AgentInstalledToast is the package's AgentInstalledToast in the language of msgs.
+func (msgs Messages) AgentInstalledToast(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AgentInstalledToast(path))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "agentInstalledToast", path); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AgentInstalledToast; f != nil {
+					return f(path)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "agentInstalledToast", path); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AgentInstalledToast; f != nil {
+					return f(path)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Installed to " + msgs.arg(path)
+		case "zh-Hans":
+			return "已安装到 " + path
+		}
+	}
+}
 
 // SettingsSectionSystem says "System & Background"
 // in the language the app shows under cx.

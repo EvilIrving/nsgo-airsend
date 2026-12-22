@@ -15,6 +15,10 @@ receivePausedSub: Incoming transfers are paused
 quickTextPlaceholder: Type text and press Return to send…
 quickTextPlaceholderMobile: Send text or link…
 sendBtn: Send
+deleteBtn: Delete
+recentClearBtn: Clear
+recentShowBtn: Show
+recentHideBtn: Collapse
 recentTitle: Recent
 recentEmptyDesktop: Copy text or screenshots to sync, or drop files to send
 recentEmptyMobile: Pick photos or files, or tap Paste & Send to share nearby
@@ -36,6 +40,12 @@ shareBtn: Share
 revealBtn: Show
 openBtn: Open
 cancelBtn: Cancel
+publishCardTitle: Ready to post
+publishCopyTitleBtn: Copy title
+publishCopyBodyBtn: Copy body
+publishOpenBtn: Share
+publishCloseBtn: Close
+publishNotifTitle: Draft ready to post
 transferCanceledToast: Transfer canceled
 dirOut: To {peer}
 dirIn: From {peer}
@@ -44,6 +54,10 @@ timeMinutesAgo: "{n}m ago"
 timeHoursAgo: "{n}h ago"
 settingsTitle: Settings
 settingsSectionTransfer: Transfers & Clipboard
+settingsSectionAgent: CLI & Agent
+agentInstallBtn: Install CLI & Skill
+agentRevealBtn: Show Skill Folder
+agentInstalledToast: Installed to {path}
 settingsSectionSystem: System & Background
 settingsSectionNetwork: Device & Network
 clipSyncLabel: Sync clipboard automatically
