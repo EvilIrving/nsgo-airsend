@@ -1,0 +1,127 @@
+<p align="center">
+  <img src="assets/Icon.png" alt="AirSend 快传" width="96" height="96">
+</p>
+
+<h1 align="center">AirSend 快传</h1>
+
+<p align="center">
+  <a href="README.md">English</a> | <strong>简体中文</strong>
+</p>
+
+<p align="center">
+  同一 Wi-Fi 或个人热点下，跨设备直接传送文件与剪贴板，不扫码，不登录。
+</p>
+
+<p align="center">
+  <a href="https://airsend.onecat.work/">官网</a> |
+  <a href="https://github.com/EvilIrving/nsgo-airsend/releases/latest">Releases</a> |
+  <a href="LICENSE">MIT 协议</a>
+</p>
+
+AirSend 支持 macOS、Windows、Linux、Android、iOS 和 Web。它使用 Go 和 [NSGo](https://github.com/nsgo-dev/nsgo) 编写，底层是自研二进制多路复用协议 AirPipe v1，全程走双向 TLS 1.3 加密。
+
+## 功能
+
+- 同一 Wi-Fi 或手机热点下自动发现附近设备，不需要扫码、配对弹窗或云端中转。
+- 双向同步剪贴板里的文字、截图与文件，一边复制另一边直接粘贴。
+- 文件传输直接发送数据流，先写入 `.part` 临时文件并校验 SHA-256，校验通过后再移入下载目录。
+- 桌面端常驻菜单栏，按 `Alt+Space` 呼出或收起面板，支持拖入文件和粘贴发送。
+- Android 端通过 `data_sync` 前台服务、`PARTIAL_WAKE_LOCK` 和 `MulticastLock` 保持后台与锁屏接收。
+- iOS 端接入系统分享扩展（`mobile.OnShared`）、`BGTaskScheduler` 后台刷新、`KeepAwake` 以及切后台租约，挂起前主动断开连接，回到前台后迅速重连。
+- 桌面端在 `<DataDir>/ctl.sock`（权限 `0600`）提供本机控制接口，附带 `airsend-ctl` 命令行工具和 Agent Skill（`SKILL.md`），可用于发送文字、文件、按顺序写入相册的图片和结构化发布草稿。
+- 结构化发布草稿（`FramePublishDraft`、`FramePublishAck`、`StreamPublishMedia`）。Threads 与 X 通过官方网页 Intent 填入文案。Android 宿主包内的无障碍服务可打开小红书、即刻等编辑页，填入标题和正文并交接本地媒体，最后停在发布按钮前等待本人确认。
+
+## 安装
+
+从 [GitHub Releases](https://github.com/EvilIrving/nsgo-airsend/releases/latest) 或 [airsend.onecat.work](https://airsend.onecat.work/) 下载安装包和对应的 `.sha256` 校验文件。
+
+`v0.4.0` 提供以下构建产物：
+
+- macOS Apple 芯片（`airsend-0.4.0-macos-arm64.dmg`）和 Intel（`airsend-0.4.0-macos-x64.dmg`）
+- Windows x64（`airsend-0.4.0-windows-x64-setup.exe`）
+- Linux x64（`airsend-0.4.0-linux-x64.deb`、`airsend-0.4.0-linux-x64.AppImage`、`airsend-0.4.0-linux-x64.pkg.tar.gz`）
+- Android arm64（`airsend-0.4.0-android-arm64.apk`）
+- iOS（`airsend-0.4.0-ios.ipa`，未签名，需用个人开发证书和描述文件签名后侧载）
+- Web（`airsend-0.4.0-web.zip`）
+
+## AirPipe v1 协议
+
+每台设备首次打开时生成并保存 Ed25519 密钥对（`NodeID = SHA256(pubKey)[:16]`）。设备间在 `:53319` 端口维持一条 TCP 加双向 TLS 1.3 长连接并开启 `TCP_NODELAY`，直接从对端证书公钥派生并核验 `NodeID`。
+
+数据帧采用 14 字节定长头（`"AP" | Ver(1) | Type(1) | Flags(2) | StreamID(4) | Len(4)`）。发送协程优先调度控制帧（`PING`/`PONG`、剪贴板文字、`STREAM_ACK`/`ABORT`），大文件按 64 KiB 分片发送期间，剪贴板文字仍然能在毫秒级送达。
+
+设备发现结合四层机制：
+
+1. 紧凑二进制 UDP 信标，发往物理网卡子网定向广播、`255.255.255.255:53319` 以及多播组 `239.255.77.77:53319`。
+2. `_airpipe._tcp` 原生 Bonjour/NSD 广播与发现。
+3. 历史设备端点缓存，切网重连时优先尝试。
+4. 过滤虚拟网卡后对 `/24` 子网发起 TCP 扫描（128 并发，180 ms 超时）。
+
+两端同时互拨时按 `NodeID` 字典序收敛为一条全双工连接。热点防火墙阻断单向连接时，由可达一侧建连后双向复用。
+
+## 命令行与 Agent Skill
+
+桌面端运行时会在 `<DataDir>/ctl.sock` 监听 Unix domain socket（macOS 默认路径为 `~/Library/Application Support/work.onecat.airsend/ctl.sock`，权限 `0600`）。设置页的“命令行与 Agent”会把 `SKILL.md` 安装到 `~/.agents/skills/airsend/`，并把 `airsend-ctl` 安装到 `~/.local/bin/airsend-ctl`。也可以在仓库内直接运行 `tools/airsend-ctl`。
+
+```sh
+airsend-ctl peers
+airsend-ctl text "hello" --peer android
+airsend-ctl files /abs/path/video.mp4 --peer android
+airsend-ctl photos /abs/path/01.jpg /abs/path/02.jpg --peer android
+airsend-ctl publish --peer android --target xhs \
+  --title "标题" --body "正文" --tag "话题1" \
+  --media /abs/path/01.jpg
+```
+
+草稿字段、Android 分身应用处理（`--user-id 999` 与 `--adb`）以及直接向 `ctl.sock` 发送 JSON 的格式见 [resources/airsend-skill/SKILL.md](resources/airsend-skill/SKILL.md)。AirSend 不会自动点击发布按钮。
+
+## 从源码构建
+
+需要 Go（`go.mod` 为 `1.27.5`）。在仓库根目录执行：
+
+```sh
+go tool nsgo i18n
+go tool nsgo test -v . ./internal/airpipe
+go tool nsgo check -target macos_arm64,ios,android_arm64,windows_x64,linux_x64,web
+go tool nsgo build -target macos_arm64,android_arm64,ios,web -installers=false
+```
+
+构建含无障碍服务的 Android 宿主 APK（需要 Android SDK、build-tools 和 JDK）：
+
+```sh
+./android/build.sh
+```
+
+产物输出在 `dist/releases/airsend-<version>-android-arm64.apk`。
+
+使用你自己的 Apple 开发证书和描述文件编译并侧载到已连接的 iPhone：
+
+```sh
+IOS_PROFILE=/path/to/profile.mobileprovision \
+IOS_IDENTITY="Apple Development: You (TEAMID)" \
+./ios-install.sh <device-udid>
+```
+
+也可以设置 `IOS_DEVICE` 环境变量替代位置参数。`IOS_TEAM_ID` 可省略，脚本会从 `IOS_PROFILE` 读取团队 ID。
+
+## 目录结构
+
+- `internal/airpipe/`：身份密钥、二进制帧协议、多路复用会话、发现雷达、节点总线、文件存储、Unix socket 控制服务以及发布草稿结构。
+- `app.go`、`view.go`、`clipboard_sync.go`、`keepalive.go`、`bglease_ios.go`：应用状态、界面、防回环剪贴板同步、后台保活与 iOS 后台租约。
+- `publish_route.go`、`publish_rules.go`、`agent_kit.go`：发布草稿路由、可编辑的填框规则文件（`publish-rules.json`）以及 Agent Skill 安装器。
+- `android/`：Android 宿主清单、Java 桥接与发布页无障碍服务。
+- `resources/airsend-skill/`：内置的 `SKILL.md` 与 `airsend-ctl`。
+- `locales/`：中英文文案目录。
+- `site/`：[airsend.onecat.work](https://airsend.onecat.work/) 静态站点源码。
+
+## 隐私
+
+所有数据只在同一个局域网或个人热点内的设备间直接传输，没有云端服务器，不设账号，应用与静态站点都不包含统计代码。详见 [site/privacy.html](site/privacy.html)。
+
+## 第三方组件
+
+AirSend 基于 [NSGo](https://github.com/nsgo-dev/nsgo)（`v0.7.0`，Copyright 2026 ONEO），遵循 Apache License 2.0。
+
+## 许可协议
+
+[MIT](LICENSE)，Copyright (c) 2026 EvilIrving。

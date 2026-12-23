@@ -39,7 +39,13 @@ func (a *airApp) installAgentKit() {
 				a.toaster.Show(ui.ToastContent{Type: ui.ToastError, Title: locales.ErrFailed(a.cx)})
 				return
 			}
-			if err := writeAgentKit(skillDir, skill, cli); err != nil {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				a.toaster.Show(ui.ToastContent{Type: ui.ToastError, Title: locales.ErrFailed(a.cx)})
+				return
+			}
+			binDir := filepath.Join(home, ".local", "bin")
+			if err := writeAgentKit(skillDir, binDir, skill, cli); err != nil {
 				a.toaster.Show(ui.ToastContent{Type: ui.ToastError, Title: locales.ErrFailed(a.cx)})
 				return
 			}
@@ -49,7 +55,7 @@ func (a *airApp) installAgentKit() {
 	})
 }
 
-func writeAgentKit(skillDir string, skill, cli []byte) error {
+func writeAgentKit(skillDir, binDir string, skill, cli []byte) error {
 	if len(skill) == 0 || len(cli) == 0 {
 		return errors.New("empty agent kit asset")
 	}
@@ -63,15 +69,10 @@ func writeAgentKit(skillDir string, skill, cli []byte) error {
 	if err := os.WriteFile(filepath.Join(scripts, "airsend-ctl"), cli, 0o755); err != nil {
 		return err
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		return err
 	}
-	bin := filepath.Join(home, ".local", "bin")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(bin, "airsend-ctl"), cli, 0o755)
+	return os.WriteFile(filepath.Join(binDir, "airsend-ctl"), cli, 0o755)
 }
 
 // revealAgentKit shows the installed skill folder, or the bundled copy inside

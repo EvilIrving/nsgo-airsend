@@ -370,7 +370,7 @@ func TestMultiPeerTopBarSwitcherNoHorizontalScroll(t *testing.T) {
 	idAndroid := airpipe.NodeID{0xaa, 0xbb, 0xcc, 0xdd}
 
 	peers3 := []airpipe.PeerInfo{
-		{ID: idMac, Alias: "Cain 的 MacBook Pro (16-inch)", Model: "Mac17,8", Platform: "macOS", RTT: 2 * time.Millisecond},
+		{ID: idMac, Alias: "MacBook Pro (16-inch)", Model: "Mac17,8", Platform: "macOS", RTT: 2 * time.Millisecond},
 		{ID: idPhone, Alias: "iPhone Air", Model: "iPhone18,4", Platform: "iOS", RTT: 3 * time.Millisecond},
 		{ID: idAndroid, Alias: "Pixel 9 Pro XL", Model: "Pixel 9 Pro XL", Platform: "Android", RTT: 5 * time.Millisecond},
 	}
@@ -479,13 +479,18 @@ func TestMultiPeerTopBarSwitcherNoHorizontalScroll(t *testing.T) {
 }
 
 func TestWriteAgentKit(t *testing.T) {
-	dir := t.TempDir()
-	if err := writeAgentKit(dir, []byte("skill"), []byte("cli")); err != nil {
+	skillDir := filepath.Join(t.TempDir(), "skill")
+	binDir := filepath.Join(t.TempDir(), "bin")
+	if err := writeAgentKit(skillDir, binDir, []byte("skill"), []byte("cli")); err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{"SKILL.md", "scripts/airsend-ctl"} {
-		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
-			t.Fatalf("missing %s: %v", rel, err)
+	for _, p := range []string{
+		filepath.Join(skillDir, "SKILL.md"),
+		filepath.Join(skillDir, "scripts", "airsend-ctl"),
+		filepath.Join(binDir, "airsend-ctl"),
+	} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("missing %s: %v", p, err)
 		}
 	}
 }

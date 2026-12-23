@@ -21,5 +21,5 @@ go tool nsgo test -v . ./internal/airpipe
 go tool nsgo check -target macos_arm64,ios,android_arm64,windows_x64,linux_x64,web
 go tool nsgo build -target macos_arm64,android_arm64,ios,web -installers=false
 ./android/build.sh   # 宿主 APK（含无障碍服务），输出 dist/releases/airsend-<version>-android-arm64.apk
-./ios-install.sh     # 用本机通配描述文件签名并侧载到 iPhone
+./ios-install.sh     # 需传入 IOS_PROFILE、IOS_IDENTITY 与 IOS_DEVICE（或位置参数），签名并侧载到 iPhone
 ```
