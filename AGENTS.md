@@ -13,6 +13,8 @@
 
 内置 Agent 资源在 `resources/airsend-skill/`（`SKILL.md` 与 `scripts/airsend-ctl`），由 App 打进包内，设置页“命令行与 Agent”可一键安装到 `~/.agents/skills/airsend/` 与 `~/.local/bin/airsend-ctl`。
 
+开源项目文档入口见 [README.md](README.md)（内含 `README.zh-CN.md`、`CONTRIBUTING.md`、`CODE_OF_CONDUCT.md`、`SECURITY.md`、`CHANGELOG.md`、`NOTICE` 与 `LICENSE`）。
+
 ## 常用命令
 
 ```bash

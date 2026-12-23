@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a crash, connection failure, clipboard issue, or transfer bug
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: AirSend version
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: Platforms involved
+      options:
+        - label: macOS (Apple Silicon)
+        - label: macOS (Intel)
+        - label: Windows x64
+        - label: Linux x64
+        - label: Android
+        - label: iOS
+        - label: Web
+  - type: dropdown
+    id: network
+    attributes:
+      label: Network setup
+      options:
+        - Same Wi-Fi router
+        - Mobile personal hotspot
+        - Wired Ethernet + Wi-Fi
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the steps needed to trigger the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and logs
+      description: Paste any error messages, `airsend-ctl` output, or relevant screenshots. Remove personal IPs or private clipboard text first.

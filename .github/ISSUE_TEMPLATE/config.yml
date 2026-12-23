@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability report
+    url: https://github.com/EvilIrving/nsgo-airsend/security/advisories/new
+    about: Report security issues privately instead of opening a public issue.
+  - name: AirSend documentation and downloads
+    url: https://airsend.onecat.work/
+    about: Download installers and read the privacy page.

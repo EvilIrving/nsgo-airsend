@@ -13,9 +13,16 @@
 </p>
 
 <p align="center">
-  <a href="https://airsend.onecat.work/">官网</a> |
-  <a href="https://github.com/EvilIrving/nsgo-airsend/releases/latest">Releases</a> |
-  <a href="LICENSE">MIT 协议</a>
+  <a href="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/EvilIrving/nsgo-airsend/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/EvilIrving/nsgo-airsend"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://airsend.onecat.work/"><img alt="官网" src="https://img.shields.io/badge/website-airsend.onecat.work-f25c33"></a>
+</p>
+
+<p align="center">
+  <img src=".github/screenshots/app-connected.png" alt="AirSend 已连接面板" width="320">
+  &nbsp;&nbsp;
+  <img src=".github/screenshots/app-multipeer.png" alt="AirSend 多设备切换" width="320">
 </p>
 
 AirSend 支持 macOS、Windows、Linux、Android、iOS 和 Web。它使用 Go 和 [NSGo](https://github.com/nsgo-dev/nsgo) 编写，底层是自研二进制多路复用协议 AirPipe v1，全程走双向 TLS 1.3 加密。
@@ -33,7 +40,17 @@ AirSend 支持 macOS、Windows、Linux、Android、iOS 和 Web。它使用 Go �
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/EvilIrving/nsgo-airsend/releases/latest) 或 [airsend.onecat.work](https://airsend.onecat.work/) 下载安装包和对应的 `.sha256` 校验文件。
+macOS、Linux（Debian/Ubuntu 与 Arch）或 Windows 可以在终端直接安装：
+
+```sh
+curl -fsSL https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.sh | sh
+```
+
+```powershell
+irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.ps1 | iex
+```
+
+脚本会在安装前校验 SHA-256。也可以直接从 [GitHub Releases](https://github.com/EvilIrving/nsgo-airsend/releases/latest) 或 [airsend.onecat.work](https://airsend.onecat.work/) 下载安装包和校验文件。
 
 `v0.4.0` 提供以下构建产物：
 
@@ -118,9 +135,13 @@ IOS_IDENTITY="Apple Development: You (TEAMID)" \
 
 所有数据只在同一个局域网或个人热点内的设备间直接传输，没有云端服务器，不设账号，应用与静态站点都不包含统计代码。详见 [site/privacy.html](site/privacy.html)。
 
+## 参与贡献与安全反馈
+
+本地验证步骤与文案更新方式见 [CONTRIBUTING.md](CONTRIBUTING.md)，社区行为准则见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)，变更记录见 [CHANGELOG.md](CHANGELOG.md)，安全问题报告方式见 [SECURITY.md](SECURITY.md)。
+
 ## 第三方组件
 
-AirSend 基于 [NSGo](https://github.com/nsgo-dev/nsgo)（`v0.7.0`，Copyright 2026 ONEO），遵循 Apache License 2.0。
+AirSend 基于 [NSGo](https://github.com/nsgo-dev/nsgo)（`v0.7.0`，Copyright 2026 ONEO），遵循 Apache License 2.0，详见 [NOTICE](NOTICE)。
 
 ## 许可协议
 

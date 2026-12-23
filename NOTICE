@@ -1,0 +1,18 @@
+AirSend
+Copyright (c) 2026 EvilIrving
+
+This project is licensed under the MIT License. See LICENSE for the full text.
+
+Third-party components:
+
+NSGo (github.com/nsgo-dev/nsgo v0.7.0)
+Copyright 2026 ONEO <https://oneo.me>
+Licensed under the Apache License, Version 2.0.
+https://www.apache.org/licenses/LICENSE-2.0
+
+NSGo also bundles upstream attributions in its own NOTICE file distributed with
+the Go module (github.com/nsgo-dev/nsgo).
+
+Additional Go dependencies are recorded in go.mod and go.sum under their
+respective licenses, including github.com/ebitengine/purego (Apache-2.0) and
+golang.org/x/{net,sys,text} (BSD-3-Clause).

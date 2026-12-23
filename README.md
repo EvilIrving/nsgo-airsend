@@ -13,9 +13,16 @@
 </p>
 
 <p align="center">
-  <a href="https://airsend.onecat.work/">Website</a> |
-  <a href="https://github.com/EvilIrving/nsgo-airsend/releases/latest">Releases</a> |
-  <a href="LICENSE">MIT License</a>
+  <a href="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/EvilIrving/nsgo-airsend/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/EvilIrving/nsgo-airsend"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="https://airsend.onecat.work/"><img alt="Website" src="https://img.shields.io/badge/website-airsend.onecat.work-f25c33"></a>
+</p>
+
+<p align="center">
+  <img src=".github/screenshots/app-connected.png" alt="AirSend connected panel" width="320">
+  &nbsp;&nbsp;
+  <img src=".github/screenshots/app-multipeer.png" alt="AirSend multi-peer switcher" width="320">
 </p>
 
 AirSend runs on macOS, Windows, Linux, Android, iOS, and Web. It is written in Go with [NSGo](https://github.com/nsgo-dev/nsgo) and uses a custom binary multiplexing protocol called AirPipe v1 over mutual TLS 1.3.
@@ -33,7 +40,17 @@ AirSend runs on macOS, Windows, Linux, Android, iOS, and Web. It is written in G
 
 ## Install
 
-Download installers and `.sha256` checksum files from the [latest release](https://github.com/EvilIrving/nsgo-airsend/releases/latest) or from [airsend.onecat.work](https://airsend.onecat.work/).
+Install from a terminal on macOS, Linux (Debian/Ubuntu or Arch), or Windows:
+
+```sh
+curl -fsSL https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.sh | sh
+```
+
+```powershell
+irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.ps1 | iex
+```
+
+Both scripts verify SHA-256 checksums before installing. You can also download installers directly from the [latest release](https://github.com/EvilIrving/nsgo-airsend/releases/latest) or from [airsend.onecat.work](https://airsend.onecat.work/).
 
 Available builds in `v0.4.0`:
 
@@ -117,9 +134,13 @@ Set `IOS_DEVICE` instead of passing `<device-udid>` if preferred. `IOS_TEAM_ID` 
 
 Transfers stay on the local network or personal hotspot between peers. There is no cloud server, no account system, and no analytics in the app or static website. See [site/privacy.html](site/privacy.html).
 
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local checks and localization steps, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community expectations, [CHANGELOG.md](CHANGELOG.md) for release history, and [SECURITY.md](SECURITY.md) for vulnerability reporting.
+
 ## Third-party software
 
-AirSend uses [NSGo](https://github.com/nsgo-dev/nsgo) (`v0.7.0`, Copyright 2026 ONEO), licensed under the Apache License 2.0.
+AirSend uses [NSGo](https://github.com/nsgo-dev/nsgo) (`v0.7.0`, Copyright 2026 ONEO), licensed under the Apache License 2.0. See [NOTICE](NOTICE).
 
 ## License
 

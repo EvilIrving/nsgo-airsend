@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify skill copies and symlink
+        run: |
+          diff -ru resources/airsend-skill site/airsend-skill
+          test -x tools/airsend-ctl
+          python3 tools/airsend-ctl --help >/dev/null
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Check cross-platform builds
+        run: go tool nsgo check -target macos_arm64,ios,android_arm64,windows_x64,linux_x64,web
+
+      - name: Run tests
+        run: go tool nsgo test -v . ./internal/airpipe
