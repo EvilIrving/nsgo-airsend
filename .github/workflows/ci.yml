@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -35,8 +35,23 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      - name: Check cross-platform builds
-        run: go tool nsgo check -target macos_arm64,ios,android_arm64,windows_x64,linux_x64,web
+      - name: Check non-iOS targets
+        run: go tool nsgo check -target macos_arm64,android_arm64,windows_x64,linux_x64,web
 
       - name: Run tests
         run: go tool nsgo test -v . ./internal/airpipe
+
+  check-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check iOS target
+        run: go tool nsgo check -target ios
