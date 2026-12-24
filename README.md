@@ -25,13 +25,13 @@
   <img src=".github/screenshots/app-multipeer.png" alt="AirSend multi-peer switcher" width="320">
 </p>
 
-AirSend runs on macOS, Windows, Linux, Android, iOS, and Web. It is written in Go with [NSGo](https://github.com/nsgo-dev/nsgo) and uses a custom binary multiplexing protocol called AirPipe v1 over mutual TLS 1.3.
+AirSend runs on macOS, Windows, Linux, Android, iOS, and Web. It is written in Go with [NSGo](https://github.com/nsgo-dev/nsgo) and uses a custom binary multiplexing protocol called AirPipe v2 (backward-compatible with v1) over mutual TLS 1.3.
 
 ## Features
 
 - Automatic peer discovery over the same Wi-Fi or personal hotspot with no QR codes, pairing prompts, or cloud relay.
 - Bidirectional clipboard sync for text, screenshots, and files. Copy on one device and paste on another.
-- Zero-round-trip file transfer with SHA-256 verification before moving `.part` files into Downloads.
+- Built for mixed camera-roll transfers of hundreds of items: `<= 8 MiB` HEIC/JPEG/RAW photos, Live Photo pairs, Android Motion Photos, and camera bursts coalesce into `12 MiB` `FrameMediaBatch` packets with 4-wide pipelining while preserving flat filenames and folder hierarchy as selected (and keeping `fastCh` preemptible for small files and clipboard text). Mobile receivers automatically save incoming photos and videos to the system library (`Pictures/AirSend` and `Movies/AirSend` on Android, configurable in Settings). Multi-vendor Android Motion Photos (Pixel, Samsung, Xiaomi, OPPO/OnePlus, vivo) sent to iOS extract their embedded MP4 and pair via `ContentIdentifier` UUID injection into native Live Photos (with a standalone photo + video fallback); JPEG Live Photo pairs sent to Android sanitize QuickTime `.mov` boxes into standard MP4 and mux losslessly into single-file Google Motion Photos.
 - Desktop menu bar residency with `Alt+Space` to toggle the panel, plus drag-and-drop and paste-to-send.
 - Background receiving on Android using a `data_sync` foreground service, `PARTIAL_WAKE_LOCK`, and `MulticastLock`.
 - iOS Share Extension (`mobile.OnShared`), `BGTaskScheduler` refresh, `KeepAwake`, and a background task lease that closes the socket cleanly before suspension and reconnects on return.
@@ -52,26 +52,26 @@ irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.
 
 Both scripts verify SHA-256 checksums before installing. You can also download installers directly from the [latest release](https://github.com/EvilIrving/nsgo-airsend/releases/latest) or from [airsend.onecat.work](https://airsend.onecat.work/).
 
-Available builds in `v0.4.0`:
+Available builds in `v0.5.0`:
 
-- macOS Apple Silicon (`airsend-0.4.0-macos-arm64.dmg`) and Intel (`airsend-0.4.0-macos-x64.dmg`)
-- Windows x64 (`airsend-0.4.0-windows-x64-setup.exe`)
-- Linux x64 (`airsend-0.4.0-linux-x64.deb`, `airsend-0.4.0-linux-x64.AppImage`, `airsend-0.4.0-linux-x64.pkg.tar.gz`)
-- Android arm64 (`airsend-0.4.0-android-arm64.apk`)
-- iOS (`airsend-0.4.0-ios.ipa`, unsigned, sideload with your own signing identity)
-- Web (`airsend-0.4.0-web.zip`)
+- macOS Apple Silicon (`airsend-0.5.0-macos-arm64.dmg`) and Intel (`airsend-0.5.0-macos-x64.dmg`)
+- Windows x64 (`airsend-0.5.0-windows-x64-setup.exe`)
+- Linux x64 (`airsend-0.5.0-linux-x64.deb`, `airsend-0.5.0-linux-x64.AppImage`, `airsend-0.5.0-linux-x64.pkg.tar.gz`)
+- Android arm64 (`airsend-0.5.0-android-arm64.apk`)
+- iOS (`airsend-0.5.0-ios.ipa`, unsigned, sideload with your own signing identity)
+- Web (`airsend-0.5.0-web.zip`)
 
-## How AirPipe v1 works
+## How AirPipe v2 works
 
-Each device generates and stores an Ed25519 key pair on first launch (`NodeID = SHA256(pubKey)[:16]`). Connections run over a persistent TCP + mutual TLS 1.3 socket on port `53319` with `TCP_NODELAY`, and each peer verifies the other's `NodeID` directly from the certificate public key.
+Each device generates and stores an Ed25519 key pair on first launch (`NodeID = SHA256(pubKey)[:16]`). Connections run over a persistent TCP + mutual TLS 1.3 socket on port `53319` with `TCP_NODELAY`, 4 MiB socket buffers, and TLS 1.3 session resumption across network roams. Certificates carry an empty Subject so no device name or static identifier appears outside encrypted handshake records, and ALPN (`airpipe/2`, `airpipe/1`) negotiates backward compatibility automatically.
 
-Frames use a fixed 14-byte header (`"AP" | Ver(1) | Type(1) | Flags(2) | StreamID(4) | Len(4)`). The writer schedules control frames (`PING`/`PONG`, clipboard text, `STREAM_ACK`/`ABORT`) ahead of 64 KiB file and image chunks, so clipboard text still arrives in milliseconds while a large file transfers at full speed.
+Frames use a fixed 14-byte header (`"AP" | Ver(1) | Type(1) | Flags(2) | StreamID(4) | Len(4)`) with three-tier priority scheduling: control frames (`PING`/`PONG`, 64-byte padded clipboard text, `STREAM_ACK`/`RESUME`/`ABORT`) preempt quick small-file frames (`FrameSmallFile` for single `<= 256 KiB` files, and zero-JSON binary `FrameSmallBatch` archives coalescing up to 128 small files / `768 KiB` per frame with 16-worker parallel disk prefetching and directory-indexed `O_EXCL` parallel writes), which in turn preempt `512 KiB` pooled bulk video chunks. Large video transfers checkpoint `.part.<tid>` progress every `4 MiB` and automatically resume from the verified prefix SHA-256 offset if Wi-Fi or a mobile hotspot drops mid-stream.
 
 Discovery combines four layers:
 
-1. Compact UDP beacons sent to subnet directed broadcasts, `255.255.255.255:53319`, and multicast `239.255.77.77:53319`.
+1. Opaque 22-byte UDP beacons (`AP02`) carrying only the listen port, an 8-byte random salt, and a blinded token—exposing zero cleartext device aliases or static `NodeID`s on shared Wi-Fi, with automatic salt rotation on network switches.
 2. Bonjour/NSD advertisement and browsing for `_airpipe._tcp`.
-3. Cached historical peer endpoints for fast reconnect.
+3. Cached historical peer endpoints ordered by physical LAN interface tier.
 4. A `/24` subnet TCP scan across non-virtual interfaces (128 concurrent workers, 180 ms timeout).
 
 When both sides dial at once, connections deduplicate deterministically by `NodeID` order into a single full-duplex socket. If a hotspot firewall blocks one direction, the reachable peer opens the connection and both sides share it.

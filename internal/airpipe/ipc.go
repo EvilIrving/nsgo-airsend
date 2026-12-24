@@ -97,10 +97,11 @@ func (s *IPCServer) serve() {
 
 func (s *IPCServer) handleConn(conn net.Conn) {
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(2 * time.Minute))
 
 	reader := bufio.NewReaderSize(conn, 1<<20)
+	_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
 	line, err := reader.ReadBytes('\n')
+	_ = conn.SetReadDeadline(time.Time{})
 	if err != nil && !errors.Is(err, io.EOF) {
 		s.writeResp(conn, IPCResponse{Error: err.Error()})
 		return
@@ -113,6 +114,7 @@ func (s *IPCServer) handleConn(conn net.Conn) {
 	start := time.Now()
 	resp := s.dispatch(req)
 	resp.ElapsedMs = float64(time.Since(start).Microseconds()) / 1000.0
+	_ = conn.SetWriteDeadline(time.Now().Add(15 * time.Second))
 	s.writeResp(conn, resp)
 }
 
@@ -194,8 +196,8 @@ func (s *IPCServer) dispatch(req IPCRequest) IPCResponse {
 			}
 			if gallery {
 				mime := GuessMIME(absPath)
-				if !strings.HasPrefix(mime, "image/") {
-					return IPCResponse{Error: fmt.Sprintf("send_photos only supports images (got %s for %s)", mime, filepath.Base(absPath))}
+				if !strings.HasPrefix(mime, "image/") && !strings.HasPrefix(mime, "video/") {
+					return IPCResponse{Error: fmt.Sprintf("send_photos only supports images or videos (got %s for %s)", mime, filepath.Base(absPath))}
 				}
 			}
 			name := filepath.Base(absPath)
@@ -209,7 +211,7 @@ func (s *IPCServer) dispatch(req IPCRequest) IPCResponse {
 				Open:    func() (io.ReadCloser, error) { return os.Open(absPath) },
 			})
 		}
-		timeout := time.Duration(len(files))*15*time.Second + 30*time.Second
+		timeout := transferBudgetForFiles(files)
 		ctx, cancel := context.WithTimeout(s.bus.ctx, timeout)
 		defer cancel()
 		saved, err := s.bus.SendFilesAck(ctx, peer.ID, files, nil)
@@ -230,7 +232,7 @@ func (s *IPCServer) dispatch(req IPCRequest) IPCResponse {
 		if err != nil {
 			return IPCResponse{Error: err.Error()}
 		}
-		ctx, cancel := context.WithTimeout(s.bus.ctx, time.Duration(len(files))*15*time.Second+30*time.Second)
+		ctx, cancel := context.WithTimeout(s.bus.ctx, transferBudgetForFiles(files))
 		defer cancel()
 		ack, err := s.bus.SendPublish(ctx, peer.ID, *req.Draft, files)
 		resp := IPCResponse{PeerID: peer.ID.Hex(), PeerAlias: peer.Alias, Publish: &ack}
@@ -244,6 +246,24 @@ func (s *IPCServer) dispatch(req IPCRequest) IPCResponse {
 	default:
 		return IPCResponse{Error: "unknown op: " + req.Op}
 	}
+}
+
+// transferBudgetForFiles scales IPC timeout with total byte volume (assuming conservative >= 1.5 MiB/s
+// worst-case hotspot speed plus per-file overhead) so 4K/ProRes long videos never hit an artificial 45s cap.
+func transferBudgetForFiles(files []OutgoingFile) time.Duration {
+	var totalBytes int64
+	for _, f := range files {
+		if f.Size > 0 {
+			totalBytes += f.Size
+		}
+	}
+	const minBytesPerSec = 1536 << 10 // 1.5 MiB/s conservative floor
+	byteSeconds := time.Duration(totalBytes/minBytesPerSec) * time.Second
+	budget := 45*time.Second + time.Duration(len(files))*10*time.Second + byteSeconds
+	if budget > 6*time.Hour {
+		return 6 * time.Hour
+	}
+	return budget
 }
 
 func outgoingFiles(paths []string) ([]OutgoingFile, error) {

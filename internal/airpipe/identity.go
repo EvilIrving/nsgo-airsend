@@ -13,7 +13,13 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
+)
+
+const (
+	ALPNV2 = "airpipe/2"
+	ALPNV1 = "airpipe/1"
 )
 
 type NodeID [16]byte
@@ -38,6 +44,10 @@ type Identity struct {
 	PublicKey   ed25519.PublicKey
 	PrivateKey  ed25519.PrivateKey
 	Certificate tls.Certificate
+
+	tlsMu     sync.Once
+	serverCfg *tls.Config
+	clientCfg *tls.Config
 }
 
 const seedFileName = "node.ed25519"
@@ -48,6 +58,9 @@ func LoadIdentity(dir string) (*Identity, error) {
 	}
 	seedPath := filepath.Join(dir, seedFileName)
 	var priv ed25519.PrivateKey
+	if info, err := os.Stat(seedPath); err == nil && info.Mode().Perm()&0o077 != 0 {
+		_ = os.Chmod(seedPath, 0o600)
+	}
 	if raw, err := os.ReadFile(seedPath); err == nil && len(raw) == ed25519.SeedSize {
 		priv = ed25519.NewKeyFromSeed(raw)
 	} else {
@@ -55,7 +68,12 @@ func LoadIdentity(dir string) (*Identity, error) {
 		if _, err := rand.Read(seed); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(seedPath, seed, 0o600); err != nil {
+		tmp := seedPath + ".tmp"
+		if err := os.WriteFile(tmp, seed, 0o600); err != nil {
+			return nil, err
+		}
+		if err := os.Rename(tmp, seedPath); err != nil {
+			_ = os.Remove(tmp)
 			return nil, err
 		}
 		priv = ed25519.NewKeyFromSeed(seed)
@@ -78,9 +96,11 @@ func identityFromKey(priv ed25519.PrivateKey) (*Identity, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Privacy: keep Subject minimal without hostnames, usernames, or device aliases;
+	// in TLS 1.3 both server and client certificates travel inside encrypted handshake records.
 	tpl := &x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: nodeID.Hex()},
+		Subject:      pkix.Name{},
 		NotBefore:    time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
 		NotAfter:     time.Date(2126, 1, 1, 0, 0, 0, 0, time.UTC),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
@@ -106,35 +126,61 @@ func identityFromKey(priv ed25519.PrivateKey) (*Identity, error) {
 	}, nil
 }
 
-func (id *Identity) ServerTLSConfig() *tls.Config {
-	return &tls.Config{
-		Certificates: []tls.Certificate{id.Certificate},
-		ClientAuth:   tls.RequireAnyClientCert,
-		MinVersion:   tls.VersionTLS13,
-		MaxVersion:   tls.VersionTLS13,
-		NextProtos:   []string{"airpipe/1"},
-		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
+func (id *Identity) initTLSConfigs() {
+	id.tlsMu.Do(func() {
+		// CurvePreferences puts X25519 first for fast constant-time ECDHE;
+		// ClientSessionCache enables 1-RTT TLS 1.3 PSK session resumption across hotspot/Wi-Fi roams,
+		// while VerifyConnection still enforces mutual Ed25519 peer certificate authentication on every session.
+		verifyPeer := func(raw [][]byte, _ [][]*x509.Certificate) error {
 			_, err := verifyEd25519Cert(raw)
 			return err
-		},
-	}
+		}
+		verifyConn := func(cs tls.ConnectionState) error {
+			_, err := PeerNodeIDFromTLS(cs)
+			return err
+		}
+		id.serverCfg = &tls.Config{
+			Certificates:          []tls.Certificate{id.Certificate},
+			ClientAuth:            tls.RequireAnyClientCert,
+			MinVersion:            tls.VersionTLS13,
+			MaxVersion:            tls.VersionTLS13,
+			CurvePreferences:      []tls.CurveID{tls.X25519, tls.CurveP256},
+			NextProtos:            []string{ALPNV2, ALPNV1},
+			VerifyPeerCertificate: verifyPeer,
+			VerifyConnection:      verifyConn,
+		}
+		id.clientCfg = &tls.Config{
+			Certificates:          []tls.Certificate{id.Certificate},
+			InsecureSkipVerify:    true,
+			MinVersion:            tls.VersionTLS13,
+			MaxVersion:            tls.VersionTLS13,
+			CurvePreferences:      []tls.CurveID{tls.X25519, tls.CurveP256},
+			NextProtos:            []string{ALPNV2, ALPNV1},
+			ClientSessionCache:    tls.NewLRUClientSessionCache(32),
+			GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+				return &id.Certificate, nil
+			},
+			VerifyPeerCertificate: verifyPeer,
+			VerifyConnection:      verifyConn,
+		}
+	})
+}
+
+func (id *Identity) ServerTLSConfig() *tls.Config {
+	id.initTLSConfigs()
+	return id.serverCfg.Clone()
 }
 
 func (id *Identity) ClientTLSConfig() *tls.Config {
-	return &tls.Config{
-		Certificates:       []tls.Certificate{id.Certificate},
-		InsecureSkipVerify: true,
-		MinVersion:         tls.VersionTLS13,
-		MaxVersion:         tls.VersionTLS13,
-		NextProtos:         []string{"airpipe/1"},
-		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
-			return &id.Certificate, nil
-		},
-		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
-			_, err := verifyEd25519Cert(raw)
-			return err
-		},
+	id.initTLSConfigs()
+	return id.clientCfg.Clone()
+}
+
+func NegotiatedWireVersion(state tls.ConnectionState) uint8 {
+	if state.NegotiatedProtocol == ALPNV1 {
+		return ProtocolVersionV1
 	}
+	return ProtocolVersion
 }
 
 func PeerNodeIDFromTLS(state tls.ConnectionState) (NodeID, error) {

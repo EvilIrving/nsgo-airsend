@@ -1,14 +1,16 @@
 appName: AirSend
 searchingPeers: Looking for nearby devices…
 allPeersChip: All ({count})
+selectPeerChip: Choose device ({count})
+selectTargetSub: Choose one receiving device above first
 sendFiles: Choose Files
-sendPhotos: Photos
+sendPhotos: Media
 pasteSend: Paste & Send
-mobilePhotosBtn: Photos
+mobilePhotosBtn: Media
 mobileFilesBtn: Files
 mobilePasteBtn: Paste
 dropHereTitle: Drop files or press ⌘V to send
-mobileHeroTitle: Send photos, files, or clipboard
+mobileHeroTitle: Send photos, videos, files, or clipboard
 sendingToSub: Sending to {peer}
 waitingPeerSub: Connects automatically on the same Wi-Fi or Hotspot
 receivePausedSub: Incoming transfers are paused
@@ -21,7 +23,7 @@ recentShowBtn: Show
 recentHideBtn: Collapse
 recentTitle: Recent
 recentEmptyDesktop: Copy text or screenshots to sync, or drop files to send
-recentEmptyMobile: Pick photos or files, or tap Paste & Send to share nearby
+recentEmptyMobile: Pick photos, videos, or files, or tap Paste to share nearby
 receivedText: Text from {peer}
 receivedImage: Image from {peer}
 sentText: Sent to {peer}
@@ -61,7 +63,9 @@ agentInstalledToast: Installed to {path}
 settingsSectionSystem: System & Background
 settingsSectionNetwork: Device & Network
 clipSyncLabel: Sync clipboard automatically
+manualSingleTargetLabel: Choose receiving device
 autoAcceptLabel: Allow incoming transfers
+saveMediaGalleryLabel: Save received photos & videos to Gallery
 saveClipImgLabel: Save clipboard images to Downloads
 launchAtLoginLabel: Launch at login
 androidResidentLabel: Keep running in background
@@ -74,6 +78,7 @@ openFolderMenu: Open Downloads
 quitMenu: Quit AirSend
 clipboardEmpty: Clipboard is empty
 noTargetPeer: Waiting for a nearby device
+needSelectPeerToast: Choose a receiving device first
 sendingProgress: Sending {name} · {percent}%
 sendingMultiProgress: Sending ({index}/{total}) {name} · {percent}%
 androidStandbyBody: Running in background · Ready on Wi-Fi or Hotspot
@@ -84,4 +89,5 @@ errPeerPaused: Receiver has paused incoming transfers
 errNoPeer: No nearby devices connected
 errCanceled: Transfer canceled
 errTimeout: Send timed out, check your Wi-Fi connection
+preparingMedia: Preparing selected media…
 errFailed: Send failed, please try again

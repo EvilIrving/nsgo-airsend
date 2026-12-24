@@ -25,13 +25,13 @@
   <img src=".github/screenshots/app-multipeer.png" alt="AirSend 多设备切换" width="320">
 </p>
 
-AirSend 支持 macOS、Windows、Linux、Android、iOS 和 Web。它使用 Go 和 [NSGo](https://github.com/nsgo-dev/nsgo) 编写，底层是自研二进制多路复用协议 AirPipe v1，全程走双向 TLS 1.3 加密。
+AirSend 支持 macOS、Windows、Linux、Android、iOS 和 Web。它使用 Go 和 [NSGo](https://github.com/nsgo-dev/nsgo) 编写，底层是自研二进制多路复用协议 AirPipe v2（向下兼容 v1），全程走双向 TLS 1.3 加密。
 
 ## 功能
 
 - 同一 Wi-Fi 或手机热点下自动发现附近设备，不需要扫码、配对弹窗或云端中转。
 - 双向同步剪贴板里的文字、截图与文件，一边复制另一边直接粘贴。
-- 文件传输直接发送数据流，先写入 `.part` 临时文件并校验 SHA-256，校验通过后再移入下载目录。
+- 针对几百张混合相册（普通照片、实况照片 Live Photo、Android 动态照片 Motion Photo、ProRAW/DNG 相机原片、连拍与长视频混选）专门优化：`<= 8 MiB` 的照片与实况短视频自动拼入 `12 MiB` 媒体归档帧 `FrameMediaBatch` 并发流水线直推，保持原始平铺文件名或所选目录结构不变；手机端收到照片和视频默认自动存入系统相册（Android 自动归入 `Pictures/AirSend` 与 `Movies/AirSend` 子相册，可在设置开关）；Pixel、三星、小米、OPPO/一加、vivo 等 Android 动态照片发往 iPhone 自动拆出内嵌视频并补齐 `ContentIdentifier` 配对为原生实况照片（配对失败自动保底分别存入照片与视频），JPEG 实况照片对发往 Android 自动清洗 QuickTime 容器轨道并无损封装为单文件动态照片。
 - 桌面端常驻菜单栏，按 `Alt+Space` 呼出或收起面板，支持拖入文件和粘贴发送。
 - Android 端通过 `data_sync` 前台服务、`PARTIAL_WAKE_LOCK` 和 `MulticastLock` 保持后台与锁屏接收。
 - iOS 端接入系统分享扩展（`mobile.OnShared`）、`BGTaskScheduler` 后台刷新、`KeepAwake` 以及切后台租约，挂起前主动断开连接，回到前台后迅速重连。
@@ -52,26 +52,26 @@ irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.
 
 脚本会在安装前校验 SHA-256。也可以直接从 [GitHub Releases](https://github.com/EvilIrving/nsgo-airsend/releases/latest) 或 [airsend.onecat.work](https://airsend.onecat.work/) 下载安装包和校验文件。
 
-`v0.4.0` 提供以下构建产物：
+`v0.5.0` 提供以下构建产物：
 
-- macOS Apple 芯片（`airsend-0.4.0-macos-arm64.dmg`）和 Intel（`airsend-0.4.0-macos-x64.dmg`）
-- Windows x64（`airsend-0.4.0-windows-x64-setup.exe`）
-- Linux x64（`airsend-0.4.0-linux-x64.deb`、`airsend-0.4.0-linux-x64.AppImage`、`airsend-0.4.0-linux-x64.pkg.tar.gz`）
-- Android arm64（`airsend-0.4.0-android-arm64.apk`）
-- iOS（`airsend-0.4.0-ios.ipa`，未签名，需用个人开发证书和描述文件签名后侧载）
-- Web（`airsend-0.4.0-web.zip`）
+- macOS Apple 芯片（`airsend-0.5.0-macos-arm64.dmg`）和 Intel（`airsend-0.5.0-macos-x64.dmg`）
+- Windows x64（`airsend-0.5.0-windows-x64-setup.exe`）
+- Linux x64（`airsend-0.5.0-linux-x64.deb`、`airsend-0.5.0-linux-x64.AppImage`、`airsend-0.5.0-linux-x64.pkg.tar.gz`）
+- Android arm64（`airsend-0.5.0-android-arm64.apk`）
+- iOS（`airsend-0.5.0-ios.ipa`，未签名，需用个人开发证书和描述文件签名后侧载）
+- Web（`airsend-0.5.0-web.zip`）
 
-## AirPipe v1 协议
+## AirPipe v2 协议
 
-每台设备首次打开时生成并保存 Ed25519 密钥对（`NodeID = SHA256(pubKey)[:16]`）。设备间在 `:53319` 端口维持一条 TCP 加双向 TLS 1.3 长连接并开启 `TCP_NODELAY`，直接从对端证书公钥派生并核验 `NodeID`。
+每台设备首次打开时生成并保存 Ed25519 密钥对（`NodeID = SHA256(pubKey)[:16]`）。设备间在 `:53319` 端口维持一条 TCP 加双向 TLS 1.3 长连接（开启 `TCP_NODELAY`、4 MiB 套接字缓冲与漫游会话票据复连），证书主体不携带任何主机名或别名，直接从加密握手后的对端证书公钥派生并核验 `NodeID`，并通过 ALPN（`airpipe/2`、`airpipe/1`）自动兼容旧版节点。
 
-数据帧采用 14 字节定长头（`"AP" | Ver(1) | Type(1) | Flags(2) | StreamID(4) | Len(4)`）。发送协程优先调度控制帧（`PING`/`PONG`、剪贴板文字、`STREAM_ACK`/`ABORT`），大文件按 64 KiB 分片发送期间，剪贴板文字仍然能在毫秒级送达。
+数据帧采用 14 字节定长头（`"AP" | Ver(1) | Type(1) | Flags(2) | StreamID(4) | Len(4)`），发送协程按三层队列抢占调度：控制队列（`PING`/`PONG`、64 字节边界填充的剪贴板文字、`STREAM_ACK`/`RESUME`/`ABORT`）优先于短小文件快传队列（单个 `<= 256 KiB` 文件走 `FrameSmallFile`，连续大量小文件自动拼入零 JSON 二进制归档帧 `FrameSmallBatch`，单帧打包最多 128 个文件 / `768 KiB`，发送端 16 并发预读与接收端目录快照加 16 并发直落盘流水线并行），短小文件又优先于 `512 KiB` 大文件数据队列。长视频传输每 `4 MiB` 记录落盘检查点，网络瞬断重连后通过 `FrameStreamResume` 校验已收前缀 SHA-256 并从断点继续传输。
 
 设备发现结合四层机制：
 
-1. 紧凑二进制 UDP 信标，发往物理网卡子网定向广播、`255.255.255.255:53319` 以及多播组 `239.255.77.77:53319`。
+1. 22 字节无明文盲化 UDP 信标（`AP02`），仅含端口、随机盐与盲化摘要，不在局域网广播中暴露设备名称或静态 `NodeID`，切网及定时自动轮换盐值。
 2. `_airpipe._tcp` 原生 Bonjour/NSD 广播与发现。
-3. 历史设备端点缓存，切网重连时优先尝试。
+3. 历史设备端点按物理网段优先级直连缓存。
 4. 过滤虚拟网卡后对 `/24` 子网发起 TCP 扫描（128 并发，180 ms 超时）。
 
 两端同时互拨时按 `NodeID` 字典序收敛为一条全双工连接。热点防火墙阻断单向连接时，由可达一侧建连后双向复用。

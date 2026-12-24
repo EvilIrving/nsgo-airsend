@@ -1,21 +1,33 @@
 package airpipe
 
 import (
+	"bufio"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"hash"
+	"io"
 	"mime"
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+)
+
+const (
+	partWriteBufferBytes = 1 << 20 // 1 MiB coalesced disk write buffer for multi-GB videos
+	resumePartMaxAge     = 24 * time.Hour
 )
 
 func SafeRelativePath(name string) (string, error) {
@@ -62,6 +74,36 @@ func cleanSegment(seg string) string {
 	return out
 }
 
+func sanitizeTransferToken(tid string) string {
+	if len(tid) < 8 || len(tid) > 64 {
+		return ""
+	}
+	for i := 0; i < len(tid); i++ {
+		c := tid[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return ""
+		}
+	}
+	return strings.ToLower(tid)
+}
+
+// ComputeTransferID derives a deterministic per-sender transfer identifier so interrupted
+// multi-gigabyte video streams resume automatically from the verified `.part.<tid>` byte offset.
+func ComputeTransferID(sender NodeID, name string, size, modUnix int64) string {
+	if size <= int64(SmallFileMaxBytes) {
+		return ""
+	}
+	h := sha256.New()
+	_, _ = h.Write([]byte("ap2-tid:"))
+	_, _ = h.Write(sender[:])
+	_, _ = h.Write([]byte(name))
+	var nums [16]byte
+	binary.BigEndian.PutUint64(nums[0:8], uint64(size))
+	binary.BigEndian.PutUint64(nums[8:16], uint64(modUnix))
+	_, _ = h.Write(nums[:])
+	return hex.EncodeToString(h.Sum(nil)[:12])
+}
+
 func PlanDestination(baseDir, rawName string) (finalPath, relSlash string, err error) {
 	if baseDir == "" {
 		return "", "", errors.New("airpipe: empty receive directory")
@@ -97,42 +139,360 @@ func PlanDestination(baseDir, rawName string) (finalPath, relSlash string, err e
 	return "", "", errors.New("airpipe: too many duplicate file names")
 }
 
-type partWriter struct {
-	finalPath string
-	tmpPath   string
-	file      *os.File
-	hasher    hash.Hash
-	written   int64
-	expected  int64
+// WriteAtomicSmallFile verifies expectedSHA256 in memory and writes small files (<= 256 KiB).
+// When the planned destination was just reserved exclusively with O_EXCL, it writes directly in 1 open+write+close
+// cycle without intermediate `.part` temp creation, chmod, or rename syscalls.
+func WriteAtomicSmallFile(finalPath string, data []byte, expectedSHA256 []byte, modUnix int64) error {
+	if len(expectedSHA256) == sha256.Size {
+		sum := sha256.Sum256(data)
+		if !equalBytes(sum[:], expectedSHA256) {
+			return errors.New("airpipe: SHA-256 checksum mismatch")
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(finalPath), 0o755); err != nil {
+		return err
+	}
+	return writeDirectOrAtomicFile(finalPath, data, modUnix)
 }
 
-func openPartWriter(finalPath string, expected int64) (*partWriter, error) {
-	if err := os.MkdirAll(filepath.Dir(finalPath), 0o755); err != nil {
-		return nil, err
+func writeDirectOrAtomicFile(finalPath string, data []byte, modUnix int64) error {
+	// Fast path: exclusive direct creation avoids `.part` creation + chmod + rename (halving VFS metadata ops).
+	if f, err := os.OpenFile(finalPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644); err == nil {
+		_, werr := f.Write(data)
+		cerr := f.Close()
+		if werr != nil || cerr != nil {
+			_ = os.Remove(finalPath)
+			if werr != nil {
+				return werr
+			}
+			return cerr
+		}
+		if modUnix > 0 && time.Now().Unix()-modUnix > 2 {
+			mt := time.Unix(modUnix, 0)
+			_ = os.Chtimes(finalPath, mt, mt)
+		}
+		return nil
 	}
+
 	tmp := finalPath + ".part." + RandomHex(4)
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if modUnix > 0 && time.Now().Unix()-modUnix > 2 {
+		mt := time.Unix(modUnix, 0)
+		_ = os.Chtimes(tmp, mt, mt)
+	}
+	if err := os.Rename(tmp, finalPath); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+type PreparedBatchItem struct {
+	Entry    SmallBatchEntry
+	FullPath string
+	RelSlash string
+}
+
+// CommitSmallBatch writes an already SHA-256-verified batch of small files to disk using
+// pre-indexed directory snapshots (1 ReadDir per unique folder instead of N Lstat syscalls)
+// and a 16-worker concurrent VFS writer pool so thousands of small files land in parallel.
+func CommitSmallBatch(baseDir string, entries []SmallBatchEntry) ([]PreparedBatchItem, error) {
+	if baseDir == "" {
+		return nil, errors.New("airpipe: empty receive directory")
+	}
+	absDir, err := filepath.Abs(baseDir)
 	if err != nil {
 		return nil, err
 	}
+	if err := os.MkdirAll(absDir, 0o755); err != nil {
+		return nil, err
+	}
+	cleanRoot := filepath.Clean(absDir) + string(os.PathSeparator)
+
+	prepared := make([]PreparedBatchItem, len(entries))
+	dirSets := make(map[string]map[string]bool, 16)
+
+	loadDirSet := func(dir string) (map[string]bool, error) {
+		if set, ok := dirSets[dir]; ok {
+			return set, nil
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, err
+		}
+		dents, err := os.ReadDir(dir)
+		if err != nil {
+			return nil, err
+		}
+		set := make(map[string]bool, len(dents)+len(entries))
+		for _, de := range dents {
+			set[de.Name()] = true
+		}
+		dirSets[dir] = set
+		return set, nil
+	}
+
+	// 1. Plan all relative paths in pure memory after 1 ReadDir per unique parent directory
+	for i, e := range entries {
+		rel, rerr := SafeRelativePath(e.Name)
+		if rerr != nil {
+			rel = "received-" + RandomHex(4)
+		}
+		full := filepath.Join(absDir, filepath.FromSlash(rel))
+		if !strings.HasPrefix(filepath.Clean(full)+string(os.PathSeparator), cleanRoot) {
+			return nil, errors.New("airpipe: path escapes receive directory")
+		}
+		parent := filepath.Dir(full)
+		existingNames, err := loadDirSet(parent)
+		if err != nil {
+			return nil, err
+		}
+
+		baseName := filepath.Base(full)
+		ext := filepath.Ext(baseName)
+		stem := strings.TrimSuffix(baseName, ext)
+		chosen := ""
+		for dup := 0; dup < 10000; dup++ {
+			candBase := baseName
+			if dup > 0 {
+				candBase = fmt.Sprintf("%s (%d)%s", stem, dup, ext)
+			}
+			if !existingNames[candBase] {
+				existingNames[candBase] = true
+				chosen = filepath.Join(parent, candBase)
+				break
+			}
+		}
+		if chosen == "" {
+			return nil, errors.New("airpipe: too many duplicate file names")
+		}
+		relOut, _ := filepath.Rel(absDir, chosen)
+		prepared[i] = PreparedBatchItem{
+			Entry:    e,
+			FullPath: chosen,
+			RelSlash: filepath.ToSlash(relOut),
+		}
+	}
+
+	// 2. Write files concurrently across up to 16 VFS workers to saturate Apple APFS / NVMe IOPS
+	if len(prepared) < 3 {
+		for _, it := range prepared {
+			if err := writeDirectOrAtomicFile(it.FullPath, it.Entry.Data, it.Entry.ModUnix); err != nil {
+				return nil, err
+			}
+		}
+		return prepared, nil
+	}
+
+	workers := min(max(runtime.GOMAXPROCS(0)*2, 8), 16)
+	if len(prepared) < workers {
+		workers = len(prepared)
+	}
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		firstErr error
+		nextIdx  atomic.Int64
+	)
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				idx := int(nextIdx.Add(1) - 1)
+				if idx >= len(prepared) {
+					return
+				}
+				mu.Lock()
+				failed := firstErr != nil
+				mu.Unlock()
+				if failed {
+					return
+				}
+				it := prepared[idx]
+				if err := writeDirectOrAtomicFile(it.FullPath, it.Entry.Data, it.Entry.ModUnix); err != nil {
+					mu.Lock()
+					if firstErr == nil {
+						firstErr = err
+					}
+					mu.Unlock()
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	return prepared, nil
+}
+
+// PruneStaleParts removes abandoned `.part.*` files older than maxAge from dir.
+func PruneStaleParts(dir string, maxAge time.Duration) {
+	if dir == "" {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-maxAge)
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.Contains(name, ".part.") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && info.ModTime().Before(cutoff) {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+	}
+}
+
+type partWriter struct {
+	finalPath      string
+	tmpPath        string
+	resumable      bool
+	file           *os.File
+	bufw           *bufio.Writer
+	hasher         hash.Hash
+	written        int64
+	expected       int64
+	resumeOffset   int64
+	resumeHeadHash []byte
+	lastFlushAt    int64
+}
+
+func deterministicPartPath(baseDir, rawName, tid string) (string, bool) {
+	tok := sanitizeTransferToken(tid)
+	if tok == "" || baseDir == "" {
+		return "", false
+	}
+	absDir, err := filepath.Abs(baseDir)
+	if err != nil {
+		return "", false
+	}
+	rel, err := SafeRelativePath(rawName)
+	if err != nil {
+		return "", false
+	}
+	full := filepath.Join(absDir, filepath.FromSlash(rel))
+	cleanRoot := filepath.Clean(absDir) + string(os.PathSeparator)
+	if !strings.HasPrefix(filepath.Clean(full)+string(os.PathSeparator), cleanRoot) {
+		return "", false
+	}
+	return full + ".part." + tok, true
+}
+
+func openPartWriter(baseDir, rawName, finalPath string, expected int64, tid string, allowResume bool) (*partWriter, error) {
+	if err := os.MkdirAll(filepath.Dir(finalPath), 0o755); err != nil {
+		return nil, err
+	}
+	resumable := false
+	tmp := ""
+	if allowResume && expected > int64(SmallFileMaxBytes) {
+		if detPath, ok := deterministicPartPath(baseDir, rawName, tid); ok {
+			tmp = detPath
+			resumable = true
+		}
+	}
+	if tmp == "" {
+		tmp = finalPath + ".part." + RandomHex(4)
+	}
+
+	h := sha256.New()
+	var existingBytes int64
+	var headSum []byte
+
+	if resumable {
+		if st, err := os.Stat(tmp); err == nil && st.Mode().IsRegular() {
+			if time.Since(st.ModTime()) <= resumePartMaxAge && st.Size() > 0 && st.Size() < expected {
+				if rf, rerr := os.Open(tmp); rerr == nil {
+					copied, cerr := io.CopyBuffer(h, rf, make([]byte, 256<<10))
+					_ = rf.Close()
+					if cerr == nil && copied == st.Size() {
+						existingBytes = copied
+						headSum = h.Sum(nil)
+					} else {
+						h.Reset()
+					}
+				}
+			}
+			if existingBytes == 0 {
+				_ = os.Remove(tmp)
+			}
+		}
+	}
+
+	var (
+		f   *os.File
+		err error
+	)
+	if existingBytes > 0 {
+		f, err = os.OpenFile(tmp, os.O_WRONLY|os.O_APPEND, 0o600)
+	} else {
+		f, err = os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	}
+	if err != nil {
+		return nil, err
+	}
+
 	return &partWriter{
-		finalPath: finalPath,
-		tmpPath:   tmp,
-		file:      f,
-		hasher:    sha256.New(),
-		expected:  expected,
+		finalPath:      finalPath,
+		tmpPath:        tmp,
+		resumable:      resumable,
+		file:           f,
+		bufw:           bufio.NewWriterSize(f, partWriteBufferBytes),
+		hasher:         h,
+		written:        existingBytes,
+		expected:       expected,
+		resumeOffset:   existingBytes,
+		resumeHeadHash: headSum,
+		lastFlushAt:    existingBytes,
 	}, nil
+}
+
+// ResetToZero discards an existing partial file if the sender's prefix digest diverged
+// (for example, the source file was modified on disk before resuming).
+func (w *partWriter) ResetToZero() error {
+	if w.bufw != nil {
+		w.bufw.Reset(io.Discard)
+	}
+	if w.file != nil {
+		_ = w.file.Close()
+		w.file = nil
+	}
+	f, err := os.OpenFile(w.tmpPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	w.file = f
+	w.bufw = bufio.NewWriterSize(f, partWriteBufferBytes)
+	w.hasher.Reset()
+	w.written = 0
+	w.resumeOffset = 0
+	w.resumeHeadHash = nil
+	w.lastFlushAt = 0
+	return nil
 }
 
 func (w *partWriter) WriteChunk(b []byte) error {
 	if w.expected >= 0 && w.written+int64(len(b)) > w.expected {
 		return errors.New("airpipe: stream exceeded declared size")
 	}
-	if _, err := w.file.Write(b); err != nil {
+	if _, err := w.bufw.Write(b); err != nil {
 		return err
 	}
 	_, _ = w.hasher.Write(b)
 	w.written += int64(len(b))
+	if w.resumable && w.written-w.lastFlushAt >= ResumeCheckpointMin {
+		if err := w.bufw.Flush(); err != nil {
+			return err
+		}
+		w.lastFlushAt = w.written
+	}
 	return nil
 }
 
@@ -146,6 +506,12 @@ func (w *partWriter) Commit(expectedSHA256 []byte, modUnix int64) error {
 		w.Abort()
 		return errors.New("airpipe: SHA-256 checksum mismatch")
 	}
+	if w.bufw != nil {
+		if err := w.bufw.Flush(); err != nil {
+			w.Abort()
+			return err
+		}
+	}
 	if err := w.file.Sync(); err != nil {
 		w.Abort()
 		return err
@@ -155,11 +521,32 @@ func (w *partWriter) Commit(expectedSHA256 []byte, modUnix int64) error {
 		return err
 	}
 	w.file = nil
+	_ = os.Chmod(w.tmpPath, 0o644)
+	if modUnix > 0 {
+		mt := time.Unix(modUnix, 0)
+		_ = os.Chtimes(w.tmpPath, mt, mt)
+	}
 	if err := os.Rename(w.tmpPath, w.finalPath); err != nil {
 		_ = os.Remove(w.tmpPath)
 		return err
 	}
 	return nil
+}
+
+// Pause flushes buffered bytes to the `.part.<tid>` checkpoint on unexpected TCP disconnect
+// so reconnecting resumes from the last verified chunk instead of restarting a multi-GB video from 0.
+func (w *partWriter) Pause() {
+	if !w.resumable || w.written == 0 {
+		w.Abort()
+		return
+	}
+	if w.bufw != nil {
+		_ = w.bufw.Flush()
+	}
+	if w.file != nil {
+		_ = w.file.Close()
+		w.file = nil
+	}
 }
 
 func (w *partWriter) Abort() {
@@ -202,6 +589,50 @@ func GuessMIME(name string) string {
 		return "text/markdown"
 	case ".heic":
 		return "image/heic"
+	case ".heif", ".hif":
+		return "image/heif"
+	case ".avif":
+		return "image/avif"
+	case ".jxl":
+		return "image/jxl"
+	case ".webp":
+		return "image/webp"
+	case ".dng":
+		return "image/x-adobe-dng"
+	case ".cr2", ".cr3":
+		return "image/x-canon-cr2"
+	case ".nef", ".nrw":
+		return "image/x-nikon-nef"
+	case ".arw", ".srf", ".sr2":
+		return "image/x-sony-arw"
+	case ".orf":
+		return "image/x-olympus-orf"
+	case ".rw2":
+		return "image/x-panasonic-rw2"
+	case ".raf":
+		return "image/x-fuji-raf"
+	case ".pef":
+		return "image/x-pentax-pef"
+	case ".srw":
+		return "image/x-samsung-srw"
+	case ".raw":
+		return "image/x-raw"
+	case ".tif", ".tiff":
+		return "image/tiff"
+	case ".mov", ".qt":
+		return "video/quicktime"
+	case ".mp4":
+		return "video/mp4"
+	case ".m4v":
+		return "video/x-m4v"
+	case ".webm":
+		return "video/webm"
+	case ".mkv":
+		return "video/x-matroska"
+	case ".3gp":
+		return "video/3gpp"
+	case ".mts", ".m2ts":
+		return "video/mp2t"
 	case ".apk":
 		return "application/vnd.android.package-archive"
 	}

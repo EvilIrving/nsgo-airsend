@@ -7,12 +7,14 @@
 #   IOS_IDENTITY  Code signing identity name from Keychain
 #   IOS_DEVICE    Target device UDID (or pass as the first argument)
 # Optional:
-#   IOS_TEAM_ID   Apple Team ID (read from IOS_PROFILE if omitted)
+#   IOS_SHARE_PROFILE  Path to Share Extension .mobileprovision (defaults to IOS_PROFILE)
+#   IOS_TEAM_ID        Apple Team ID (read from IOS_PROFILE if omitted)
 set -euo pipefail
 cd "$(dirname "$0")"
 
 DEVICE="${1:-${IOS_DEVICE:-}}"
 PROFILE="${IOS_PROFILE:-}"
+SHARE_PROFILE="${IOS_SHARE_PROFILE:-$PROFILE}"
 IDENTITY="${IOS_IDENTITY:-}"
 TEAM_ID="${IOS_TEAM_ID:-}"
 
@@ -36,6 +38,14 @@ go tool nsgo build -target ios -installers=false >/dev/null
 rm -rf "$WORK" && mkdir -p "$WORK"
 cp -R "dist/AirSend-$VER-ios/AirSend.app" "$WORK/AirSend.app"
 cp "$PROFILE" "$WORK/AirSend.app/embedded.mobileprovision"
+
+APP_GROUP="$(security cms -D -i "$PROFILE" | plutil -extract Entitlements.com\.apple\.security\.application-groups.0 raw -o - - 2>/dev/null || true)"
+GROUP_XML=""
+if [ -n "$APP_GROUP" ]; then
+  GROUP_XML="<key>com.apple.security.application-groups</key><array><string>${APP_GROUP}</string></array>"
+  plutil -replace NSGoShareAppGroup -string "$APP_GROUP" "$WORK/AirSend.app/Info.plist" 2>/dev/null || true
+fi
+
 cat > "$WORK/App.entitlements" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -44,10 +54,17 @@ cat > "$WORK/App.entitlements" <<PLIST
 <key>com.apple.developer.team-identifier</key><string>${TEAM_ID}</string>
 <key>get-task-allow</key><true/>
 <key>keychain-access-groups</key><array><string>${TEAM_ID}.${APP_ID}</string></array>
+${GROUP_XML}
 </dict></plist>
 PLIST
 if [ -d "$WORK/AirSend.app/PlugIns/NSGoShare.appex" ]; then
-  cp "$PROFILE" "$WORK/AirSend.app/PlugIns/NSGoShare.appex/embedded.mobileprovision"
+  cp "$SHARE_PROFILE" "$WORK/AirSend.app/PlugIns/NSGoShare.appex/embedded.mobileprovision"
+  SHARE_GROUP="$(security cms -D -i "$SHARE_PROFILE" | plutil -extract Entitlements.com\.apple\.security\.application-groups.0 raw -o - - 2>/dev/null || true)"
+  SHARE_GROUP_XML=""
+  if [ -n "$SHARE_GROUP" ]; then
+    SHARE_GROUP_XML="<key>com.apple.security.application-groups</key><array><string>${SHARE_GROUP}</string></array>"
+    plutil -replace NSGoShareAppGroup -string "$SHARE_GROUP" "$WORK/AirSend.app/PlugIns/NSGoShare.appex/Info.plist" 2>/dev/null || true
+  fi
   cat > "$WORK/Share.entitlements" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -56,10 +73,11 @@ if [ -d "$WORK/AirSend.app/PlugIns/NSGoShare.appex" ]; then
 <key>com.apple.developer.team-identifier</key><string>${TEAM_ID}</string>
 <key>get-task-allow</key><true/>
 <key>keychain-access-groups</key><array><string>${TEAM_ID}.${APP_ID}.share</string></array>
+${SHARE_GROUP_XML}
 </dict></plist>
 PLIST
-  codesign --force --sign "$IDENTITY" --entitlements "$WORK/Share.entitlements" --timestamp=none "$WORK/AirSend.app/PlugIns/NSGoShare.appex" >/dev/null 2>&1
+  codesign --force --sign "$IDENTITY" --entitlements "$WORK/Share.entitlements" --generate-entitlement-der --timestamp=none "$WORK/AirSend.app/PlugIns/NSGoShare.appex" >/dev/null 2>&1
 fi
-codesign --force --sign "$IDENTITY" --entitlements "$WORK/App.entitlements" --timestamp=none "$WORK/AirSend.app" >/dev/null 2>&1
+codesign --force --sign "$IDENTITY" --entitlements "$WORK/App.entitlements" --generate-entitlement-der --timestamp=none "$WORK/AirSend.app" >/dev/null 2>&1
 xcrun devicectl device install app --device "$DEVICE" "$WORK/AirSend.app" 2>&1 | tail -2
 xcrun devicectl device process launch --device "$DEVICE" "$APP_ID" 2>&1 | tail -1
