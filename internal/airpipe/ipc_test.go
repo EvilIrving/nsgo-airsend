@@ -125,8 +125,8 @@ func TestAirPipeIPCCtlSocketAndAckedClipAndGallery(t *testing.T) {
 	if !respPhotos.OK || len(respPhotos.Saved) != 2 || respPhotos.Saved[0] != "content://media/external/images/media/02.jpg" {
 		t.Fatalf("unexpected send_photos response: %+v", respPhotos)
 	}
-	if elapsed := time.Since(start); elapsed < 1050*time.Millisecond {
-		t.Fatalf("expected >=1.05s gallery spacing for MediaStore DATE_ADDED, got %v", elapsed)
+	if elapsed := time.Since(start); elapsed > 900*time.Millisecond {
+		t.Fatalf("expected instant v2 MediaBatch gallery insertion without legacy 1.1s sleep, got %v", elapsed)
 	}
 	if len(gotGallery) != 2 || gotGallery[0] != "02.jpg" || gotGallery[1] != "01.jpg" {
 		t.Fatalf("expected reversed gallery insertion [02.jpg, 01.jpg], got %v", gotGallery)

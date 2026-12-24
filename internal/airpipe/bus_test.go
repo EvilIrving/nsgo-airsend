@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -140,5 +141,31 @@ func TestAirPipeFullDuplexPreemptionAndCrossDialTieBreak(t *testing.T) {
 	// If B's auto-watcher tries to echo the received text back to A, Bus must return ErrEchoSuppressed!
 	if err := busB.PushClipText(ctx, NodeID{}, "实时抢占剪贴板 994812\r\n", true); err != ErrEchoSuppressed {
 		t.Fatalf("expected ErrEchoSuppressed on auto-echo of received text, got %v", err)
+	}
+}
+
+func TestEndpointTierPrefersPhysicalLANOverLinkLocalAndVPN(t *testing.T) {
+	lanNet := InterfaceNetwork{
+		IP: net.IPv4(192, 168, 3, 181),
+		IPNet: &net.IPNet{
+			IP:   net.IPv4(192, 168, 3, 0),
+			Mask: net.CIDRMask(24, 32),
+		},
+	}
+	nets := []InterfaceNetwork{lanNet}
+
+	tierLoop := endpointTierWithNets("127.0.0.1", nets)
+	tierLAN := endpointTierWithNets("192.168.3.18", nets)
+	tierRoutedPriv := endpointTierWithNets("10.20.30.40", nets)
+	tierOverlay := endpointTierWithNets("100.65.117.57", nets)
+	tierLinkLocal := endpointTierWithNets("169.254.123.72", nets)
+	tierIPv6LL := endpointTierWithNets("fe80::1%en0", nets)
+
+	if !(tierLoop > tierLAN && tierLAN > tierRoutedPriv && tierRoutedPriv > tierOverlay && tierOverlay > tierLinkLocal) {
+		t.Fatalf("unexpected tier order: loop=%d lan=%d priv=%d overlay=%d ll=%d",
+			tierLoop, tierLAN, tierRoutedPriv, tierOverlay, tierLinkLocal)
+	}
+	if tierLinkLocal != 0 || tierIPv6LL != 0 {
+		t.Fatalf("expected link-local tier 0, got v4=%d v6=%d", tierLinkLocal, tierIPv6LL)
 	}
 }

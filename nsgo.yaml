@@ -1,6 +1,6 @@
 name: AirSend
 id: work.onecat.airsend
-version: 0.4.0
+version: 0.5.0
 
 icon:
   apple: assets/AppIcon.icon
@@ -31,10 +31,14 @@ build:
 apple:
   info:
     NSLocalNetworkUsageDescription: 用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。
+    NSPhotoLibraryAddUsageDescription: 用于将收到的照片、视频和实况照片保存到系统相册。
     NSBonjourServices:
       - _airpipe._tcp
   share_types:
     - public.item
+    - public.movie
+    - public.video
+    - com.apple.live-photo
     - public.url
     - public.plain-text
     - public.image

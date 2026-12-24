@@ -6,13 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
+- AirPipe v2 protocol (`ALPN airpipe/2`, backward-compatible with `v1`): 22-byte blinded `AP02` UDP privacy beacons without cleartext aliases or static `NodeID`, empty X.509 certificate subjects, 64-byte padded control/clipboard frames, three-tier priority scheduler (`ctrlCh` / `fastCh` / `dataCh`), `FrameSmallFile` (`<= 256 KiB`) and `FrameSmallBatch` (up to 128 small files / `768 KiB` zero-JSON binary archives), `FrameMediaBatch` (`12 MiB` 4-wide camera-roll pipelining), `512 KiB` pooled bulk chunks with `4 MiB` socket buffers, and `FrameStreamResume` SHA-256 verified auto-resume for multi-gigabyte videos.
+- Native iOS `PHPickerViewController` and Android `MediaStore` multi-select media pickers supporting original-quality photos, RAW/ProRAW, GIFs, videos, and Live Photos / multi-vendor Motion Photos (`FrameSmallBatch` and `FrameMediaBatch` pipelining, Android `Pictures/AirSend` & `Movies/AirSend` albums, default mobile auto-save-to-gallery toggle, iOS `ContentIdentifier` UUID pairing with standalone fallback, and QuickTime `.mov` box cleaning for Android Motion Photo muxing).
+- Automatic link-tier routing (`EndpointTier`) that upgrades active sessions from link-local USB NCM (`169.254.0.0/16`) or overlay paths to direct physical Wi-Fi / Ethernet LAN without interrupting in-flight file streams.
 - MIT `LICENSE`, `NOTICE`, bilingual `README.md` and `README.zh-CN.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, GitHub issue and PR templates, Dependabot configuration, and CI workflow.
 - Uploaded `install.sh` and `install.ps1` to the `v0.4.0` release.
 - GitHub repository links on the static website (`site/index.html` and `site/privacy.html`).
 
 ### Changed
-- `ios-install.sh` reads `IOS_PROFILE`, `IOS_IDENTITY`, `IOS_DEVICE`, and optional `IOS_TEAM_ID` from environment variables instead of hardcoded values.
+- `ios-install.sh` reads `IOS_PROFILE`, `IOS_SHARE_PROFILE`, `IOS_IDENTITY`, `IOS_DEVICE`, and optional `IOS_TEAM_ID` from environment variables, propagates App Group entitlements when present, and generates DER entitlements on codesign.
 - `writeAgentKit` accepts an explicit `binDir` parameter so `TestWriteAgentKit` writes only inside `t.TempDir()`.
 
 ### Fixed

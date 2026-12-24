@@ -1,14 +1,16 @@
 appName: 快传
 searchingPeers: 正在寻找附近设备…
 allPeersChip: 全部 ({count})
+selectPeerChip: 选择设备 ({count})
+selectTargetSub: 请先在上方选择接收设备
 sendFiles: 选文件
-sendPhotos: 选照片
+sendPhotos: 选媒体
 pasteSend: 粘贴发送
-mobilePhotosBtn: 照片
+mobilePhotosBtn: 相册
 mobileFilesBtn: 文件
 mobilePasteBtn: 粘贴
 dropHereTitle: 拖入文件，或按 ⌘V 粘贴发送
-mobileHeroTitle: 发送照片、文件或剪贴板
+mobileHeroTitle: 发送照片、视频、文件或剪贴板
 sendingToSub: 发往 {peer}
 waitingPeerSub: 同一 Wi-Fi 或热点下自动连接
 receivePausedSub: 已暂停接收来自其他设备的内容
@@ -21,7 +23,7 @@ recentShowBtn: 展开
 recentHideBtn: 收起
 recentTitle: 最近传输
 recentEmptyDesktop: 复制文字或截图自动同步，拖入文件直接传送
-recentEmptyMobile: 选择照片、文件，或点「粘贴发送」直传附近设备
+recentEmptyMobile: 选择照片、视频或文件，或点「粘贴」直传附近设备
 receivedText: 来自 {peer} 的文字
 receivedImage: 来自 {peer} 的图片
 sentText: 已发送给 {peer}
@@ -61,7 +63,9 @@ agentInstalledToast: 已安装到 {path}
 settingsSectionSystem: 系统与后台
 settingsSectionNetwork: 本机与网络
 clipSyncLabel: 自动同步剪贴板
+manualSingleTargetLabel: 指定接收设备
 autoAcceptLabel: 允许接收文件与剪贴板
+saveMediaGalleryLabel: 收到照片与视频自动存入相册
 saveClipImgLabel: 收到图片同时存到下载目录
 launchAtLoginLabel: 开机自动启动
 androidResidentLabel: 保持后台运行
@@ -74,6 +78,7 @@ openFolderMenu: 打开下载目录
 quitMenu: 退出快传
 clipboardEmpty: 剪贴板为空
 noTargetPeer: 等待附近设备连接
+needSelectPeerToast: 请先选择一台接收设备
 sendingProgress: 正在发送 {name} · {percent}%
 sendingMultiProgress: 正在发送 ({index}/{total}) {name} · {percent}%
 androidStandbyBody: 后台运行中 · 同一 Wi-Fi 或热点下随时收发
@@ -84,4 +89,5 @@ errPeerPaused: 对方已暂停接收
 errNoPeer: 未连接到任何设备
 errCanceled: 传输已取消
 errTimeout: 发送超时，请检查网络连接
+preparingMedia: 正在准备所选媒体…
 errFailed: 发送失败，请重试

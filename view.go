@@ -222,10 +222,13 @@ func (a *airApp) renderMeshBar(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
 	mode := core.NewMemo(cx, func() int {
 		n := len(a.peers.Get())
-		if n >= 2 {
+		if n == 0 {
+			return 0
+		}
+		if n >= 2 || a.prefs.Get().ManualSingleTarget {
 			return 2
 		}
-		return n
+		return 1
 	})
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		switch mode.Get() {
@@ -359,7 +362,14 @@ func (a *airApp) renderMultiPeerPicker(cx *core.Scope, m uiMetrics) core.Node {
 					}
 				}
 			}
+			if a.prefs.Get().ManualSingleTarget {
+				return locales.SelectPeerChip(cx, fmt.Sprintf("%d", len(list)))
+			}
 			return locales.AllPeersChip(cx, fmt.Sprintf("%d", len(list)))
+		}
+
+		needsManualPick := func() bool {
+			return a.prefs.Get().ManualSingleTarget && !a.hasReadyTargetTracked()
 		}
 
 		hasSpecificTarget := func() bool {
@@ -399,6 +409,21 @@ func (a *airApp) renderMultiPeerPicker(cx *core.Scope, m uiMetrics) core.Node {
 				MinWidth:     core.Pt(0),
 			},
 			StyleFunc: func() core.Style {
+				if needsManualPick() {
+					warn := core.RGB(0xff9f0a)
+					rest := warn.Faded(0.14).Over(colors.Surface())
+					hover := warn.Faded(0.22).Over(colors.Surface())
+					press := warn.Faded(0.30).Over(colors.Surface())
+					return core.Style{
+						Background:  rest,
+						BorderColor: warn,
+						GroupStyle: &core.GroupStyle{
+							Hover:    &core.Style{Background: hover},
+							Active:   &core.Style{Background: press},
+							Expanded: &core.Style{Background: hover},
+						},
+					}
+				}
 				rest := ui.TintsOf(cx).Accent().Over(colors.Surface())
 				hover := colors.Accent().Faded(0.18).Over(colors.Surface())
 				press := colors.Accent().Faded(0.25).Over(colors.Surface())
@@ -413,12 +438,23 @@ func (a *airApp) renderMultiPeerPicker(cx *core.Scope, m uiMetrics) core.Node {
 				}
 			},
 			Children: []core.Node{
-				core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 99, Background: core.RGB(0x28cd41), FlexShrink: core.NoShrink}},
+				core.View{StyleFunc: func() core.Style {
+					dot := core.RGB(0x28cd41)
+					if needsManualPick() {
+						dot = core.RGB(0xff9f0a)
+					}
+					return core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 99, Background: dot, FlexShrink: core.NoShrink}
+				}},
 				core.Dynamic(func(cx *core.Scope) core.Node {
 					icon := iconForKind(activeIconKind.Get())
 					return core.View{
-						Style:    core.Style{FlexShrink: core.NoShrink},
-						Children: []core.Node{ui.IconOf(icon, iconSz, colors.Accent)},
+						Style: core.Style{FlexShrink: core.NoShrink},
+						Children: []core.Node{ui.IconOf(icon, iconSz, func() core.Color {
+							if needsManualPick() {
+								return core.RGB(0xff9f0a)
+							}
+							return colors.Accent()
+						})},
 					}
 				}),
 				core.Text{
@@ -481,17 +517,24 @@ func (a *airApp) renderMultiPeerPicker(cx *core.Scope, m uiMetrics) core.Node {
 			},
 			Face: face,
 			Children: []core.Node{
-				ui.MenuItem{
-					TestID:   "peer-all",
-					Icon:     lucide.Layers,
-					TextFunc: func() string { return locales.AllPeersChip(cx, fmt.Sprintf("%d", len(a.peers.Get()))) },
-					Checked:  func() bool { return a.selectedHex.Get() == "" },
-					OnSelect: func() {
-						a.haptic(core.HapticSelection)
-						a.selectedHex.Set("")
+				core.Show{
+					When: func() bool { return !a.prefs.Get().ManualSingleTarget },
+					Then: func(cx *core.Scope) core.Node {
+						return core.Group{
+							ui.MenuItem{
+								TestID:   "peer-all",
+								Icon:     lucide.Layers,
+								TextFunc: func() string { return locales.AllPeersChip(cx, fmt.Sprintf("%d", len(a.peers.Get()))) },
+								Checked:  func() bool { return a.selectedHex.Get() == "" },
+								OnSelect: func() {
+									a.haptic(core.HapticSelection)
+									a.selectedHex.Set("")
+								},
+							},
+							ui.MenuSeparator{},
+						}
 					},
 				},
-				ui.MenuSeparator{},
 				core.Dynamic(func(cx *core.Scope) core.Node {
 					_ = peerTopology.Get()
 					list := core.Untracked(cx, a.peers.Get)
@@ -519,6 +562,7 @@ func (a *airApp) renderMultiPeerPicker(cx *core.Scope, m uiMetrics) core.Node {
 							OnSelect: func() {
 								a.haptic(core.HapticSelection)
 								a.selectedHex.Set(hexID)
+								a.flushPendingShares()
 							},
 						})
 					}
@@ -644,15 +688,17 @@ func (a *airApp) renderHero(cx *core.Scope, m uiMetrics, dragOver *core.Signal[b
 
 func (a *airApp) renderMobileActions(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
-	noPeer := len(a.peers.Get()) == 0
+	peers := a.peers.Get()
+	noPeer := len(peers) == 0
+	noTarget := !a.hasReadyTargetTracked()
 
 	tile := func(testID string, icon func() *core.SVG, label string, primary bool, onPress func()) core.Node {
 		return base.Button{
 			TestID:   testID,
 			Label:    label,
-			Disabled: func() bool { return noPeer },
+			Disabled: func() bool { return noTarget },
 			OnPress: func(core.PressEvent) {
-				if noPeer {
+				if noTarget {
 					return
 				}
 				onPress()
@@ -670,13 +716,13 @@ func (a *airApp) renderMobileActions(cx *core.Scope, m uiMetrics) core.Node {
 			StyleFunc: func() core.Style {
 				if primary {
 					bg := colors.Accent()
-					if noPeer {
+					if noTarget {
 						bg = bg.Faded(0.4)
 					}
 					return core.Style{Background: bg}
 				}
 				bg := colors.Surface()
-				if noPeer {
+				if noTarget {
 					bg = colors.Inset()
 				}
 				return core.Style{Background: bg}
@@ -686,7 +732,7 @@ func (a *airApp) renderMobileActions(cx *core.Scope, m uiMetrics) core.Node {
 					if primary {
 						return core.RGB(0xffffff)
 					}
-					if noPeer {
+					if noTarget {
 						return colors.Muted()
 					}
 					return colors.Accent()
@@ -699,7 +745,7 @@ func (a *airApp) renderMobileActions(cx *core.Scope, m uiMetrics) core.Node {
 						if primary {
 							return core.Style{Color: core.RGB(0xffffff)}
 						}
-						if noPeer {
+						if noTarget {
 							return core.Style{Color: colors.Muted()}
 						}
 						return core.Style{Color: colors.Text()}
@@ -727,6 +773,13 @@ func (a *airApp) renderMobileActions(cx *core.Scope, m uiMetrics) core.Node {
 			Style:       core.Style{FontSize: 12, TextAlign: core.TextAlignCenter},
 			StyleFunc:   ui.Colored(colors.Muted),
 		})
+	} else if noTarget {
+		children = append(children, core.Text{
+			ContentFunc: func() string { return locales.SelectTargetSub(cx) },
+			MaxLines:    1,
+			Style:       core.Style{FontSize: 12, TextAlign: core.TextAlignCenter},
+			StyleFunc:   ui.Colored(func() core.Color { return core.RGB(0xff9f0a) }),
+		})
 	}
 	return core.View{
 		Style:    core.Style{Gap: 6},
@@ -736,6 +789,20 @@ func (a *airApp) renderMobileActions(cx *core.Scope, m uiMetrics) core.Node {
 
 func (a *airApp) renderTransferProgress(cx *core.Scope, m uiMetrics, pr *activeProgress) core.Node {
 	colors := ui.ColorsOf(cx)
+	if pr.Preparing {
+		return core.View{
+			TestID: "transfer-progress",
+			Style:  core.Style{Width: core.Pct(100), AlignItems: core.AlignCenter, Padding: core.Symmetric(10, 0)},
+			Children: []core.Node{
+				core.Text{
+					Content:   locales.PreparingMedia(cx),
+					MaxLines:  1,
+					Style:     core.Style{FontSize: m.bodySize, FontWeight: core.FontWeightSemibold, TextAlign: core.TextAlignCenter},
+					StyleFunc: ui.Colored(colors.Text),
+				},
+			},
+		}
+	}
 	label := locales.SendingProgress(cx, pr.Name, fmt.Sprintf("%d", pr.Percent))
 	if pr.Total > 1 {
 		label = locales.SendingMultiProgress(cx, fmt.Sprintf("%d", pr.Index), fmt.Sprintf("%d", pr.Total), pr.Name, fmt.Sprintf("%d", pr.Percent))
@@ -775,7 +842,7 @@ func (a *airApp) renderTransferProgress(cx *core.Scope, m uiMetrics, pr *activeP
 
 func (a *airApp) renderHeroIdle(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
-	noPeer := func() bool { return len(a.peers.Get()) == 0 }
+	noTarget := func() bool { return !a.hasReadyTargetTracked() }
 
 	titleFn := func() string { return locales.DropHereTitle(cx) }
 	if m.touch {
@@ -790,7 +857,7 @@ func (a *airApp) renderHeroIdle(cx *core.Scope, m uiMetrics) core.Node {
 				Variant:  ui.ButtonPrimary,
 				Icon:     lucide.Images,
 				TextFunc: func() string { return locales.SendPhotos(cx) },
-				Disabled: noPeer,
+				Disabled: noTarget,
 				OnPress:  a.pickAndSendPhotos,
 			},
 			ui.Button{
@@ -798,7 +865,7 @@ func (a *airApp) renderHeroIdle(cx *core.Scope, m uiMetrics) core.Node {
 				Variant:  ui.ButtonSecondary,
 				Icon:     lucide.FolderOpen,
 				TextFunc: func() string { return locales.SendFiles(cx) },
-				Disabled: noPeer,
+				Disabled: noTarget,
 				OnPress:  a.pickAndSendFiles,
 			},
 			ui.Button{
@@ -806,7 +873,7 @@ func (a *airApp) renderHeroIdle(cx *core.Scope, m uiMetrics) core.Node {
 				Variant:  ui.ButtonSecondary,
 				Icon:     lucide.ClipboardPaste,
 				TextFunc: func() string { return locales.PasteSend(cx) },
-				Disabled: noPeer,
+				Disabled: noTarget,
 				OnPress:  a.manualPushClipboard,
 			},
 		}
@@ -816,7 +883,7 @@ func (a *airApp) renderHeroIdle(cx *core.Scope, m uiMetrics) core.Node {
 			Variant:  ui.ButtonPrimary,
 			Icon:     lucide.Plus,
 			TextFunc: func() string { return locales.SendFiles(cx) },
-			Disabled: noPeer,
+			Disabled: noTarget,
 			OnPress:  a.pickAndSendFiles,
 		})
 		if !a.prefs.Get().AutoClipboard {
@@ -825,7 +892,7 @@ func (a *airApp) renderHeroIdle(cx *core.Scope, m uiMetrics) core.Node {
 				Variant:  ui.ButtonSecondary,
 				Icon:     lucide.ClipboardPaste,
 				TextFunc: func() string { return locales.PasteSend(cx) },
-				Disabled: noPeer,
+				Disabled: noTarget,
 				OnPress:  a.manualPushClipboard,
 			})
 		}
@@ -855,14 +922,22 @@ func (a *airApp) renderHeroIdle(cx *core.Scope, m uiMetrics) core.Node {
 							return locales.SendingToSub(cx, p.Alias)
 						}
 					}
+					if a.prefs.Get().ManualSingleTarget {
+						return locales.SelectTargetSub(cx)
+					}
 					if len(list) == 1 {
 						return locales.SendingToSub(cx, list[0].Alias)
 					}
 					return locales.SendingToSub(cx, locales.AllPeersChip(cx, fmt.Sprintf("%d", len(list))))
 				},
-				MaxLines:  1,
-				Style:     core.Style{FontSize: m.subSize, TextAlign: core.TextAlignCenter},
-				StyleFunc: ui.Colored(colors.Muted),
+				MaxLines: 1,
+				Style:    core.Style{FontSize: m.subSize, TextAlign: core.TextAlignCenter},
+				StyleFunc: func() core.Style {
+					if len(a.peers.Get()) > 0 && a.prefs.Get().ManualSingleTarget && !a.hasReadyTargetTracked() {
+						return core.Style{Color: core.RGB(0xff9f0a)}
+					}
+					return core.Style{Color: colors.Muted()}
+				},
 			},
 			core.View{
 				Style: core.Style{
@@ -884,7 +959,7 @@ func (a *airApp) renderQuickComposer(cx *core.Scope, m uiMetrics) core.Node {
 		placeholderFn = func() string { return locales.QuickTextPlaceholderMobile(cx) }
 	}
 	sendDisabled := func() bool {
-		return strings.TrimSpace(a.draftText.Get()) == "" || len(a.peers.Get()) == 0
+		return strings.TrimSpace(a.draftText.Get()) == "" || !a.hasReadyTargetTracked()
 	}
 	var sendBtn core.Node
 	if m.touch {
@@ -1035,6 +1110,8 @@ func (a *airApp) renderFeedRow(cx *core.Scope, m uiMetrics, item feedItem) core.
 		iconFn = lucide.ClipboardCheck
 	case isImageFeedItem(item):
 		iconFn = lucide.Image
+	case isVideoFeedItem(item):
+		iconFn = lucide.Video
 	}
 
 	dirIcon := lucide.ArrowDownLeft
@@ -1146,6 +1223,16 @@ func (a *airApp) renderFeedRow(cx *core.Scope, m uiMetrics, item feedItem) core.
 				},
 			)
 		} else {
+			if isVideoFeedItem(item) {
+				actions = append(actions, ui.IconButton{
+					TestID:    "act-save-photo-" + item.ID,
+					Icon:      lucide.Download,
+					Size:      32,
+					IconSize:  16,
+					LabelFunc: func() string { return locales.SavePhotoBtn(cx) },
+					OnPress:   func() { a.saveFeedImageToPhotos(item) },
+				})
+			}
 			actions = append(actions,
 				ui.IconButton{
 					TestID:    "act-share-" + item.ID,
@@ -1267,16 +1354,17 @@ func (a *airApp) renderSettingsSheet(cx *core.Scope, m uiMetrics) core.Node {
 		TestID:       "settings-sheet",
 		Open:         a.settingsOpen.Get,
 		OnClose:      func() { a.settingsOpen.Set(false) },
-		CloseOnSwipe: true,
+		CloseOnSwipe: m.touch,
 		LabelFunc:    func() string { return locales.SettingsTitle(cx) },
 		Style: core.Style{
+			MaxHeight:  core.Pct(88),
 			Padding:    core.All(16),
 			PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea},
-			Gap:        14,
+			Gap:        12,
 		},
 		Children: []core.Node{
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					core.Text{
 						ContentFunc: func() string { return locales.SettingsTitle(cx) },
@@ -1292,10 +1380,21 @@ func (a *airApp) renderSettingsSheet(cx *core.Scope, m uiMetrics) core.Node {
 					},
 				},
 			},
-			a.renderSettingsTransferSection(cx, m),
-			a.renderSettingsAgentSection(cx, m),
-			a.renderSettingsSystemSection(cx, m),
-			a.renderSettingsNetworkSection(cx, m),
+			core.Scroll{
+				TestID: "settings-scroll",
+				Style:  core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
+				Children: []core.Node{
+					core.View{
+						Style: core.Style{Gap: 14},
+						Children: []core.Node{
+							a.renderSettingsTransferSection(cx, m),
+							a.renderSettingsAgentSection(cx, m),
+							a.renderSettingsSystemSection(cx, m),
+							a.renderSettingsNetworkSection(cx, m),
+						},
+					},
+				},
+			},
 		},
 	}
 }
@@ -1313,11 +1412,49 @@ func (a *airApp) renderSettingsTransferSection(cx *core.Scope, m uiMetrics) core
 	}
 
 	rows = append(rows,
+		a.settingsToggleRow(cx, m, "switch-manual-single-target",
+			func() string { return locales.ManualSingleTargetLabel(cx) },
+			func() bool { return a.prefs.Get().ManualSingleTarget },
+			func(on bool) {
+				a.prefs.Update(func(p prefs) prefs { p.ManualSingleTarget = on; return p })
+				if on {
+					// Clear any implicit broadcast state so user explicitly chooses the single target device.
+					sel := a.selectedHex.GetUntracked()
+					valid := false
+					for _, p := range a.peers.GetUntracked() {
+						if p.ID.Hex() == sel && sel != "" {
+							valid = true
+							break
+						}
+					}
+					if !valid {
+						a.selectedHex.Set("")
+					}
+				}
+			},
+		),
 		a.settingsToggleRow(cx, m, "switch-auto-accept",
 			func() string { return locales.AutoAcceptLabel(cx) },
 			func() bool { return a.prefs.Get().AutoAccept },
 			func(on bool) { a.prefs.Update(func(p prefs) prefs { p.AutoAccept = on; return p }) },
 		),
+	)
+
+	if mobile.IsAvailable(cx) {
+		rows = append(rows, a.settingsToggleRow(cx, m, "switch-save-gallery",
+			func() string { return locales.SaveMediaGalleryLabel(cx) },
+			func() bool { return a.prefs.Get().saveMediaToGalleryEnabled() },
+			func(on bool) {
+				a.prefs.Update(func(p prefs) prefs {
+					v := on
+					p.SaveMediaToGallery = &v
+					return p
+				})
+			},
+		))
+	}
+
+	rows = append(rows,
 		a.settingsToggleRow(cx, m, "switch-save-clip-img",
 			func() string { return locales.SaveClipImgLabel(cx) },
 			func() bool { return a.prefs.Get().SaveClipImageToDownloads },
@@ -1486,13 +1623,24 @@ func (a *airApp) renderSettingsNetworkSection(cx *core.Scope, m uiMetrics) core.
 
 func (a *airApp) settingsToggleRow(cx *core.Scope, m uiMetrics, testID string, label func() string, checked func() bool, onChange func(bool)) core.Node {
 	colors := ui.ColorsOf(cx)
+	toggle := func() {
+		a.haptic(core.HapticSelection)
+		onChange(!core.Untracked(cx, checked))
+	}
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
 		Children: []core.Node{
-			core.Text{
-				ContentFunc: label,
-				Style:       core.Style{FontSize: m.bodySize, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-				StyleFunc:   ui.Colored(colors.Text),
+			core.View{
+				Style:   core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Cursor: core.CursorPointer},
+				OnPress: func(core.PressEvent) { toggle() },
+				NoFocus: true,
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: label,
+						Style:       core.Style{FontSize: m.bodySize},
+						StyleFunc:   ui.Colored(colors.Text),
+					},
+				},
 			},
 			ui.Switch{
 				TestID:    testID,

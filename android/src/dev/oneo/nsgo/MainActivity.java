@@ -14,6 +14,7 @@ import android.view.WindowManager;
 /** Hosts the AirSend NSGo app and registers the accessibility fill handler. */
 public final class MainActivity extends Activity {
     private NsgoView app;
+    private MediaHost mediaHost;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -32,7 +33,10 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false);
         app = new NsgoView(this);
         app.setErrorListener(message -> Log.w("AirSendHost", "app failure: " + message));
+        mediaHost = new MediaHost(this);
         app.handle("publish.fill", new FillHost(this));
+        app.handle("media.pick", mediaHost.pickHandler());
+        app.handle("media.save", mediaHost.saveHandler());
         app.attachToEngine(((AirSendApp) getApplication()).engine());
         FillBridge.setView(app);
         setContentView(app, new ViewGroup.LayoutParams(
@@ -61,6 +65,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (mediaHost != null && mediaHost.onActivityResult(request, result, data)) {
+            return;
+        }
         if (app != null) app.activityResult(request, result, data);
     }
 
