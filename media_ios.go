@@ -20,6 +20,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/apple"
 	"github.com/nsgo-dev/nsgo/core"
+	"golang.org/x/sys/unix"
 
 	"work.onecat.airsend/internal/airpipe"
 )
@@ -317,14 +318,23 @@ func pickIOSLibraryMediaStream(_ *core.Scope, onPicked func(totalAssets int, sta
 }
 
 func streamPickedProviders(ctx context.Context, providers []objc.ID) <-chan pickedMediaFile {
-	outCh := make(chan pickedMediaFile, 8)
-	// diskSlots bounds total staged assets currently occupying flash storage to at most 8:
-	// enough lookahead to coalesce 3-6 HEIC/Live Photo assets into high-speed FrameMediaBatch packets
-	// while still bounding temporary flash usage to <80 MB even when 500 assets are selected.
-	diskSlots := make(chan struct{}, 8)
+	const (
+		exportWorkers   = 3
+		maxStagedAssets = 8
+		headOrderGrace  = 120 * time.Millisecond
+	)
+	outCh := make(chan pickedMediaFile, maxStagedAssets)
+	// diskSlots bounds total staged assets occupying flash storage to at most 8 across all workers:
+	// enough lookahead to keep 3 pipelined 4K video streams or FrameMediaBatch packets continuously saturated
+	// while bounding temporary flash usage even when 500 assets are selected.
+	diskSlots := make(chan struct{}, maxStagedAssets)
 
 	go func() {
 		defer close(outCh)
+		n := len(providers)
+		if n == 0 {
+			return
+		}
 		stageRoot, err := os.MkdirTemp("", "airsend-ios-pick-*")
 		if err != nil {
 			for _, p := range providers {
@@ -333,7 +343,7 @@ func streamPickedProviders(ctx context.Context, providers []objc.ID) <-chan pick
 			return
 		}
 		var activeFiles atomic.Int32
-		activeFiles.Store(1) // +1 sentinel for the producer loop itself
+		activeFiles.Store(1) // +1 sentinel for the coordinator + worker pool
 		releaseStageRootIfDone := func() {
 			if activeFiles.Add(-1) <= 0 {
 				_ = os.RemoveAll(stageRoot)
@@ -341,78 +351,214 @@ func streamPickedProviders(ctx context.Context, providers []objc.ID) <-chan pick
 		}
 		defer releaseStageRootIfDone()
 
-		for i, p := range providers {
-			if ctx.Err() != nil {
-				for _, rem := range providers[i:] {
-					rem.Send(objc.RegisterName("release"))
-				}
-				return
-			}
+		type exportedSlot struct {
+			ready bool
+			items []pickedMediaFile
+		}
+		results := make([]exportedSlot, n)
+		emitted := make([]bool, n)
+		var resMu sync.Mutex
+		notifyCh := make(chan struct{}, 1)
+		pingReady := func() {
 			select {
-			case <-ctx.Done():
-				for _, rem := range providers[i:] {
-					rem.Send(objc.RegisterName("release"))
+			case notifyCh <- struct{}{}:
+			default:
+			}
+		}
+
+		workers := min(exportWorkers, n)
+		var nextIdx atomic.Int64
+		var wg sync.WaitGroup
+
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for {
+					i := int(nextIdx.Add(1) - 1)
+					if i >= n {
+						return
+					}
+					p := providers[i]
+					if ctx.Err() != nil {
+						p.Send(objc.RegisterName("release"))
+						resMu.Lock()
+						results[i].ready = true
+						resMu.Unlock()
+						pingReady()
+						continue
+					}
+					select {
+					case <-ctx.Done():
+						p.Send(objc.RegisterName("release"))
+						resMu.Lock()
+						results[i].ready = true
+						resMu.Unlock()
+						pingReady()
+						continue
+					case diskSlots <- struct{}{}:
+					}
+
+					itemDir := filepath.Join(stageRoot, fmt.Sprintf("item-%04d", i))
+					_ = os.MkdirAll(itemDir, 0o700)
+					var exported []pickedMediaFile
+					apple.WithAutoreleasePool(func() {
+						exported = exportSingleProvider(p, itemDir, i)
+					})
+					p.Send(objc.RegisterName("release"))
+
+					if len(exported) == 0 {
+						_ = os.RemoveAll(itemDir)
+						<-diskSlots
+						resMu.Lock()
+						results[i].ready = true
+						resMu.Unlock()
+						pingReady()
+						continue
+					}
+
+					var assetRemaining atomic.Int32
+					assetRemaining.Store(int32(len(exported)))
+					activeFiles.Add(int32(len(exported)))
+					var slotOnce sync.Once
+					releaseAssetSlot := func() {
+						slotOnce.Do(func() {
+							_ = os.RemoveAll(itemDir)
+							<-diskSlots
+						})
+					}
+
+					for idx := range exported {
+						fp := exported[idx].Path
+						var fileOnce sync.Once
+						exported[idx].Cleanup = func() {
+							fileOnce.Do(func() {
+								if isSubpathOf(stageRoot, fp) {
+									_ = os.Remove(fp)
+								}
+								if assetRemaining.Add(-1) <= 0 {
+									releaseAssetSlot()
+								}
+								releaseStageRootIfDone()
+							})
+						}
+					}
+
+					resMu.Lock()
+					results[i] = exportedSlot{ready: true, items: exported}
+					resMu.Unlock()
+					pingReady()
 				}
+			}()
+		}
+
+		cleanupRemaining := func() {
+			wg.Wait()
+			resMu.Lock()
+			defer resMu.Unlock()
+			for k := 0; k < n; k++ {
+				if emitted[k] {
+					continue
+				}
+				emitted[k] = true
+				for _, it := range results[k].items {
+					if it.Cleanup != nil {
+						it.Cleanup()
+					}
+				}
+				results[k].items = nil
+			}
+		}
+		defer cleanupRemaining()
+
+		emitSlot := func(slotIdx int, items []pickedMediaFile) bool {
+			for idx := range items {
+				select {
+				case <-ctx.Done():
+					for k := idx; k < len(items); k++ {
+						if items[k].Cleanup != nil {
+							items[k].Cleanup()
+						}
+					}
+					return false
+				case outCh <- items[idx]:
+				}
+			}
+			return true
+		}
+
+		head := 0
+		doneCount := 0
+		var headWaitSince time.Time
+
+		for doneCount < n {
+			if ctx.Err() != nil {
 				return
-			case diskSlots <- struct{}{}:
 			}
 
-			itemDir := filepath.Join(stageRoot, fmt.Sprintf("item-%04d", i))
-			_ = os.MkdirAll(itemDir, 0o700)
-			var exported []pickedMediaFile
-			apple.WithAutoreleasePool(func() {
-				exported = exportSingleProvider(p, itemDir, i)
-			})
-			p.Send(objc.RegisterName("release"))
+			var toSend []pickedMediaFile
+			sendIdx := -1
+			laterReady := false
 
-			if len(exported) == 0 {
-				_ = os.RemoveAll(itemDir)
-				<-diskSlots
+			resMu.Lock()
+			for head < n && emitted[head] {
+				head++
+			}
+			if head < n && results[head].ready {
+				sendIdx = head
+				toSend = results[head].items
+				results[head].items = nil
+				emitted[head] = true
+				head++
+				doneCount++
+				headWaitSince = time.Time{}
+			} else if head < n {
+				for j := head + 1; j < n; j++ {
+					if results[j].ready && !emitted[j] {
+						laterReady = true
+						if !headWaitSince.IsZero() && time.Since(headWaitSince) >= headOrderGrace {
+							// Head asset is slow (e.g. downloading from iCloud Photos); let already-staged
+							// local assets overtake so the Wi-Fi link never stalls waiting on iCloud!
+							sendIdx = j
+							toSend = results[j].items
+							results[j].items = nil
+							emitted[j] = true
+							doneCount++
+						}
+						break
+					}
+				}
+			}
+			resMu.Unlock()
+
+			if sendIdx >= 0 {
+				if len(toSend) > 0 && !emitSlot(sendIdx, toSend) {
+					return
+				}
 				continue
 			}
 
-			var assetRemaining atomic.Int32
-			assetRemaining.Store(int32(len(exported)))
-			activeFiles.Add(int32(len(exported)))
-			var slotOnce sync.Once
-			releaseAssetSlot := func() {
-				slotOnce.Do(func() {
-					_ = os.RemoveAll(itemDir)
-					<-diskSlots
-				})
-			}
-
-			for idx := range exported {
-				fp := exported[idx].Path
-				var fileOnce sync.Once
-				exported[idx].Cleanup = func() {
-					fileOnce.Do(func() {
-						// Safety guard: ONLY ever unlink temporary staged copies inside our private stageRoot!
-						if isSubpathOf(stageRoot, fp) {
-							_ = os.Remove(fp)
-						}
-						if assetRemaining.Add(-1) <= 0 {
-							releaseAssetSlot()
-						}
-						releaseStageRootIfDone()
-					})
+			if laterReady {
+				if headWaitSince.IsZero() {
+					headWaitSince = time.Now()
 				}
-			}
-
-			for idx := range exported {
+				wait := max(headOrderGrace-time.Since(headWaitSince), time.Millisecond)
+				timer := time.NewTimer(wait)
 				select {
 				case <-ctx.Done():
-					for k := idx; k < len(exported); k++ {
-						if exported[k].Cleanup != nil {
-							exported[k].Cleanup()
-						}
-					}
-					for _, rem := range providers[i+1:] {
-						rem.Send(objc.RegisterName("release"))
-					}
+					timer.Stop()
 					return
-				case outCh <- exported[idx]:
+				case <-notifyCh:
+					timer.Stop()
+				case <-timer.C:
 				}
+				continue
+			}
+
+			select {
+			case <-ctx.Done():
+				return
+			case <-notifyCh:
 			}
 		}
 	}()
@@ -682,6 +828,10 @@ type pickResult struct {
 
 func moveOrCopyTempFile(src, dst string) error {
 	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	// APFS zero-byte copy-on-write clone avoids NAND flash double-write when src sits in a read-only system provider dir.
+	if err := unix.Clonefile(src, dst, 0); err == nil {
 		return nil
 	}
 	in, err := os.Open(src)

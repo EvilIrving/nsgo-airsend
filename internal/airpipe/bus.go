@@ -20,42 +20,47 @@ import (
 )
 
 type OutgoingFile struct {
-	Name      string
-	Size      int64
-	ModUnix   int64
-	MIME      string
-	GroupID   string // optional: links Live Photo still+video or camera burst sequence
-	SubRole   string // optional: "live_still" | "live_video" | "motion_photo" | "burst"
-	Clipboard bool
-	Gallery   bool
-	Quiet     bool
-	Open      func() (io.ReadCloser, error)
+	Name       string
+	Size       int64
+	ModUnix    int64
+	MIME       string
+	GroupID    string // optional: links Live Photo still+video or camera burst sequence
+	SubRole    string // optional: "live_still" | "live_video" | "motion_photo" | "burst"
+	BatchID    string // optional: groups a multi-file user action into a single receiver batch folder
+	BatchTotal int    // optional: total loose top-level files in the sender's batch
+	Clipboard  bool
+	Gallery    bool
+	Quiet      bool
+	Open       func() (io.ReadCloser, error)
+	OnAck      func() // optional: invoked once the peer acknowledges committing this file to disk
 }
 
 type BusConfig struct {
-	Identity       *Identity
-	Alias          func() string
-	Model          string
-	Platform       string
-	Addr           string // ":53319" when empty; "127.0.0.1:0" in tests
-	ReceiveDir     func() string
-	PublishDir     func() string // private staging for draft media; falls back to ReceiveDir
-	AutoAccept     func() bool
-	DisableRadar   bool
-	KnownEndpoints []string // persisted "ip:port" hints for instant <5ms reconnect
+	Identity             *Identity
+	Alias                func() string
+	Model                string
+	Platform             string
+	Addr                 string // ":53319" when empty; "127.0.0.1:0" in tests
+	ReceiveDir           func() string
+	PublishDir           func() string // private staging for draft media; falls back to ReceiveDir
+	AutoAccept           func() bool
+	BatchSubdirThreshold int // when > 1, auto-groups >= N loose top-level incoming files into "<Peer> YYYY-MM-DD HH.MM.SS/"
+	DisableRadar         bool
+	KnownEndpoints       []string // persisted "ip:port" hints for instant <5ms reconnect
 
 	// Optional protocol capability override (primarily for benchmarks)
 	AdvertiseCaps *uint32
 
-	OnPeersChanged func([]PeerInfo)
-	OnEndpointSeen func(addr string)
-	OnClipText     func(PeerInfo, string)
-	OnClipTextReq  func(PeerInfo, ClipTextRequest)
-	OnClipImage    func(PeerInfo, []byte)
-	OnProgress      func(TransferProgress)
-	OnFileReceived  func(PeerInfo, ReceivedFile)
-	OnBatchReceived func(PeerInfo, []ReceivedFile) // optional coalesced callback for FrameSmallBatch; falls back to OnFileReceived per file
-	OnPublish       func(PeerInfo, PublishRequest)
+	OnPeersChanged   func([]PeerInfo)
+	OnEndpointSeen   func(addr string)
+	OnFilesRelocated func(moves map[string]string)
+	OnClipText       func(PeerInfo, string)
+	OnClipTextReq    func(PeerInfo, ClipTextRequest)
+	OnClipImage      func(PeerInfo, []byte)
+	OnProgress       func(TransferProgress)
+	OnFileReceived   func(PeerInfo, ReceivedFile)
+	OnBatchReceived  func(PeerInfo, []ReceivedFile) // optional coalesced callback for FrameSmallBatch; falls back to OnFileReceived per file
+	OnPublish        func(PeerInfo, PublishRequest)
 }
 
 type Bus struct {
@@ -64,6 +69,7 @@ type Bus struct {
 	ln    net.Listener
 	port  atomic.Int64
 	radar *radar
+	p2p   *p2pBridge
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -144,6 +150,7 @@ func StartBus(cfg BusConfig) (*Bus, error) {
 			}
 		}
 		_ = b.radar.Start()
+		b.p2p = startPlatformP2P(b)
 		go b.meshWatchdog()
 	}
 	return b, nil
@@ -167,6 +174,9 @@ func (b *Bus) Stop() {
 	b.mu.Unlock()
 
 	b.cancel()
+	if b.p2p != nil {
+		b.p2p.Stop()
+	}
 	if b.radar != nil {
 		b.radar.Stop()
 	}
@@ -194,6 +204,9 @@ func (b *Bus) SuspendSessions() {
 // RoamNow rotates the privacy beacon salt and fires an immediate beacon burst + 320ms subnet sweep
 // on network switch or system wake.
 func (b *Bus) RoamNow() {
+	if b.p2p != nil {
+		b.p2p.RoamNow()
+	}
 	if b.radar == nil {
 		return
 	}
@@ -271,6 +284,42 @@ func (b *Bus) acceptLoop() {
 	}
 }
 
+func (b *Bus) hasHighTierSession() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, s := range b.sessions {
+		if s.SinceLastRecv() < 10*time.Second && EndpointTier(s.ip) >= 3 {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *Bus) admitExternalConn(rawConn net.Conn, outbound bool, serverName string) {
+	if rawConn == nil {
+		return
+	}
+	b.mu.Lock()
+	closed := b.closed
+	b.mu.Unlock()
+	if closed {
+		_ = rawConn.Close()
+		return
+	}
+	tuneTCPConn(rawConn)
+	if outbound {
+		cfg := b.id.ClientTLSConfig()
+		if serverName != "" {
+			cfg.ServerName = serverName
+		}
+		tlsConn := tls.Client(rawConn, cfg)
+		b.handshakeAndAdmit(tlsConn, true)
+		return
+	}
+	tlsConn := tls.Server(rawConn, b.id.ServerTLSConfig())
+	b.handshakeAndAdmit(tlsConn, false)
+}
+
 func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 	hctx, cancel := context.WithTimeout(b.ctx, 4*time.Second)
 	err := tlsConn.HandshakeContext(hctx)
@@ -332,11 +381,13 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 	b.ingestPeerEndpoints(ip, peerHello.ListenPort, peerHello.Endpoints)
 
 	sess := newPeerSession(b.id.ID, peerID, uint8(wireVer), peerHello, ip, tlsConn, outbound, sessionCallbacks{
-		receiveDir: b.cfg.ReceiveDir,
-		publishDir: b.cfg.PublishDir,
-		autoAccept: b.cfg.AutoAccept,
-		onPublish:  b.cfg.OnPublish,
-		onRTT:      b.emitPeers,
+		receiveDir:       b.cfg.ReceiveDir,
+		publishDir:       b.cfg.PublishDir,
+		autoAccept:       b.cfg.AutoAccept,
+		batchThreshold:   func() int { return b.cfg.BatchSubdirThreshold },
+		onFilesRelocated: b.cfg.OnFilesRelocated,
+		onPublish:        b.cfg.OnPublish,
+		onRTT:            b.emitPeers,
 		onHelloUpdate: func(ps *PeerSession, upd HelloUpdatePayload) {
 			b.ingestPeerEndpoints(ps.ip, ps.Info().ListenPort, upd.Endpoints)
 			b.emitPeers()
@@ -1025,6 +1076,19 @@ func (b *Bus) sendOneFileWithResume(
 	flags uint16,
 	onFileProgress func(peerAlias string, sent int64),
 ) (*PeerSession, StreamAck, error) {
+	return b.sendOneFileWithResumeAt(ctx, s, peerID, f, meta, flags, false, onFileProgress)
+}
+
+func (b *Bus) sendOneFileWithResumeAt(
+	ctx context.Context,
+	s *PeerSession,
+	peerID NodeID,
+	f OutgoingFile,
+	meta StreamMeta,
+	flags uint16,
+	startWithResume bool,
+	onFileProgress func(peerAlias string, sent int64),
+) (*PeerSession, StreamAck, error) {
 	const maxResumeRetries = 3
 	for attempt := 0; attempt <= maxResumeRetries; attempt++ {
 		if s == nil {
@@ -1038,11 +1102,17 @@ func (b *Bus) sendOneFileWithResume(
 			return s, StreamAck{}, err
 		}
 		alias := s.peerAlias()
-		ack, err := s.SendStream(ctx, meta, flags, rc, func(fileSent int64) {
+		progressFn := func(fileSent int64) {
 			if onFileProgress != nil {
 				onFileProgress(alias, fileSent)
 			}
-		})
+		}
+		var ack StreamAck
+		if attempt > 0 || startWithResume {
+			ack, err = s.SendStreamResume(ctx, meta, flags, rc, progressFn)
+		} else {
+			ack, err = s.SendStream(ctx, meta, flags, rc, progressFn)
+		}
 		_ = rc.Close()
 		if err == nil {
 			return s, ack, nil
@@ -1182,14 +1252,24 @@ func fileMetaAndFlags(f OutgoingFile) (StreamMeta, uint16) {
 		flags |= FlagQuiet
 	}
 	return StreamMeta{
-		Kind:    kind,
-		Name:    f.Name,
-		Size:    f.Size,
-		ModUnix: f.ModUnix,
-		MIME:    f.MIME,
-		GroupID: f.GroupID,
-		SubRole: f.SubRole,
+		Kind:       kind,
+		Name:       f.Name,
+		Size:       f.Size,
+		ModUnix:    f.ModUnix,
+		MIME:       f.MIME,
+		GroupID:    f.GroupID,
+		SubRole:    f.SubRole,
+		BatchID:    f.BatchID,
+		BatchTotal: f.BatchTotal,
 	}, flags
+}
+
+func fireOutgoingAcks(files []OutgoingFile) {
+	for i := range files {
+		if files[i].OnAck != nil {
+			files[i].OnAck()
+		}
+	}
 }
 
 // SendFilesAck transfers files to target:
@@ -1216,6 +1296,15 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 		lastFile  string
 		anyLoud   bool
 		isBatched bool
+		ackHooks  []func()
+	}
+
+	type inflightLarge struct {
+		ticket *smallFileTicket
+		file   OutgoingFile
+		meta   StreamMeta
+		flags  uint16
+		base   int64
 	}
 
 	for _, initialSess := range targets {
@@ -1264,6 +1353,11 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 				} else {
 					saved = append(saved, ack.SavedName)
 				}
+				for _, fn := range head.ackHooks {
+					if fn != nil {
+						fn()
+					}
+				}
 				grandDone += head.ticket.size
 				if onProgress != nil {
 					onProgress(grandDone, grandTotal)
@@ -1286,6 +1380,72 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 			return nil
 		}
 
+		var pendingLarge []inflightLarge
+
+		recoverLargeFrom := func(failed inflightLarge, rest []inflightLarge) error {
+			toRecover := make([]inflightLarge, 0, 1+len(rest))
+			toRecover = append(toRecover, failed)
+			toRecover = append(toRecover, rest...)
+			s = nil
+			for _, item := range toRecover {
+				nextSess, ack, rerr := b.sendOneFileWithResumeAt(ctx, s, peerID, item.file, item.meta, item.flags, true, func(peerAlias string, fileSent int64) {
+					if onProgress != nil {
+						onProgress(item.base+fileSent, grandTotal)
+					}
+					if b.cfg.OnProgress != nil && !item.file.Quiet {
+						b.cfg.OnProgress(TransferProgress{
+							PeerAlias: peerAlias,
+							FileName:  item.file.Name,
+							Direction: "out",
+							Bytes:     fileSent,
+							Total:     item.file.Size,
+							Done:      fileSent == item.file.Size,
+						})
+					}
+				})
+				if nextSess != nil {
+					s = nextSess
+				}
+				if rerr != nil {
+					return rerr
+				}
+				if item.file.OnAck != nil {
+					item.file.OnAck()
+				}
+				saved = append(saved, ack.SavedName)
+				grandDone += item.file.Size
+				if onProgress != nil {
+					onProgress(grandDone, grandTotal)
+				}
+			}
+			return nil
+		}
+
+		drainLarge := func(limit int) error {
+			for len(pendingLarge) > limit {
+				head := pendingLarge[0]
+				pendingLarge = pendingLarge[1:]
+				ack, err := s.waitSmallFile(ctx, head.ticket)
+				if err != nil {
+					if head.file.Size > SmallFileMaxBytes && isTransientSessionErr(err, ctx) {
+						rest := pendingLarge
+						pendingLarge = nil
+						return recoverLargeFrom(head, rest)
+					}
+					return err
+				}
+				if head.file.OnAck != nil {
+					head.file.OnAck()
+				}
+				saved = append(saved, ack.SavedName)
+				grandDone += head.file.Size
+				if onProgress != nil {
+					onProgress(grandDone, grandTotal)
+				}
+			}
+			return nil
+		}
+
 		runArchiveSpan := func(runSlice []OutgoingFile, useMediaTier bool) error {
 			maxBatchBytes := SmallBatchMaxBytes
 			maxBatchFiles := SmallBatchMaxFiles
@@ -1303,10 +1463,11 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 			}
 
 			type packedJob struct {
-				entries []SmallBatchEntry
-				single  *SmallBatchEntry
-				anyLoud bool
-				err     error
+				entries  []SmallBatchEntry
+				single   *SmallBatchEntry
+				anyLoud  bool
+				ackHooks []func()
+				err      error
 			}
 			releaseJob := func(job packedJob) {
 				if job.single != nil {
@@ -1350,7 +1511,8 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 					if wend == pos {
 						wend = pos + 1
 					}
-					entries, rerr := readSmallSpanParallel(runSlice[pos:wend])
+					spanSlice := runSlice[pos:wend]
+					entries, rerr := readSmallSpanParallel(spanSlice)
 					pos = wend
 					if rerr != nil {
 						select {
@@ -1386,12 +1548,22 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 						if !useMediaTier && j == cur+1 && len(entries[cur].Data) <= SmallFileMaxBytes && entries[cur].Kind != StreamGalleryPhoto {
 							one := entries[cur]
 							entries[cur] = SmallBatchEntry{}
-							job = packedJob{single: &one, anyLoud: !one.Quiet}
+							var hooks []func()
+							if spanSlice[cur].OnAck != nil {
+								hooks = []func(){spanSlice[cur].OnAck}
+							}
+							job = packedJob{single: &one, anyLoud: !one.Quiet, ackHooks: hooks}
 						} else {
 							if j == cur {
 								j = cur + 1
 							}
-							job = packedJob{entries: entries[cur:j:j], anyLoud: anyLoud}
+							var hooks []func()
+							for k := cur; k < j; k++ {
+								if spanSlice[k].OnAck != nil {
+									hooks = append(hooks, spanSlice[k].OnAck)
+								}
+							}
+							job = packedJob{entries: entries[cur:j:j], anyLoud: anyLoud, ackHooks: hooks}
 						}
 						select {
 						case jobCh <- job:
@@ -1437,6 +1609,7 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 						ticket:   ticket,
 						lastFile: e.Name,
 						anyLoud:  !e.Quiet,
+						ackHooks: job.ackHooks,
 					})
 				} else {
 					chunkEntries := job.entries
@@ -1458,6 +1631,7 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 						lastFile:  lastName,
 						anyLoud:   job.anyLoud,
 						isBatched: true,
+						ackHooks:  job.ackHooks,
 					})
 				}
 			}
@@ -1469,6 +1643,9 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 
 			// Tier A: Contiguous small-file archive (<= 256 KiB each) over fastCh
 			if canPipelineSmallFile(s, f) && s.supportsSmallBatch() && i+1 < len(classified) && canPipelineSmallFile(s, classified[i+1]) {
+				if err := drainLarge(0); err != nil {
+					return saved, err
+				}
 				runEnd := i
 				for runEnd < len(classified) && canPipelineSmallFile(s, classified[runEnd]) {
 					runEnd++
@@ -1483,6 +1660,9 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 
 			// Tier B: Mixed Photo / Live Photo / Motion Photo / Burst Media Archive (<= 8 MiB each) over dataCh
 			if canBatchMediaFile(s, f) && !legacyGallerySleep && i+1 < len(classified) && canBatchMediaFile(s, classified[i+1]) {
+				if err := drainLarge(0); err != nil {
+					return saved, err
+				}
 				if err := drainFast(0); err != nil {
 					return saved, err
 				}
@@ -1518,21 +1698,32 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 					_ = drainFast(0)
 					return saved, err
 				}
+				var hooks []func()
+				if f.OnAck != nil {
+					hooks = []func(){f.OnAck}
+				}
 				pending = append(pending, inflightFast{
 					ticket:   ticket,
 					lastFile: f.Name,
 					anyLoud:  !f.Quiet,
+					ackHooks: hooks,
 				})
 				i++
 				continue
 			}
 
-			// Tier D: Large videos (> 8 MiB) or legacy v1 peers -> resumable 512 KiB streaming
+			// Tier D: Large videos (> 8 MiB) -> 0-RTT back-to-back pipelined 512 KiB streaming (up to 3 videos in-flight)
 			if err := drainFast(0); err != nil {
+				return saved, err
+			}
+			if err := drainLarge(largeStreamsPipeline - 1); err != nil {
 				return saved, err
 			}
 
 			if f.Gallery && legacyGallerySleep && i > 0 {
+				if err := drainLarge(0); err != nil {
+					return saved, err
+				}
 				timer := time.NewTimer(1100 * time.Millisecond)
 				select {
 				case <-ctx.Done():
@@ -1543,8 +1734,68 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 			}
 
 			meta, flags := fileMetaAndFlags(f)
-			base := grandDone
-			nextSess, ack, err := b.sendOneFileWithResume(ctx, s, peerID, f, meta, flags, func(peerAlias string, fileSent int64) {
+			var queuedBytes int64
+			for _, pl := range pendingLarge {
+				queuedBytes += pl.file.Size
+			}
+			base := grandDone + queuedBytes
+
+			// Pipeline back-to-back when more files follow and this isn't an ordered legacy gallery push
+			if !f.Gallery && s != nil && f.Size > SmallFileMaxBytes && i+1 < len(classified) {
+				rc, oerr := f.Open()
+				if oerr != nil {
+					_ = drainLarge(0)
+					return saved, oerr
+				}
+				alias := s.peerAlias()
+				ticket, serr := s.beginLargeStreamZeroRTT(ctx, meta, flags, rc, func(fileSent int64) {
+					if onProgress != nil {
+						onProgress(base+fileSent, grandTotal)
+					}
+					if b.cfg.OnProgress != nil && !f.Quiet {
+						b.cfg.OnProgress(TransferProgress{
+							PeerAlias: alias,
+							FileName:  f.Name,
+							Direction: "out",
+							Bytes:     fileSent,
+							Total:     f.Size,
+							Done:      fileSent == f.Size,
+						})
+					}
+				})
+				_ = rc.Close()
+				if serr == nil {
+					pendingLarge = append(pendingLarge, inflightLarge{
+						ticket: ticket,
+						file:   f,
+						meta:   meta,
+						flags:  flags,
+						base:   base,
+					})
+					i++
+					continue
+				}
+				if !isTransientSessionErr(serr, ctx) {
+					_ = drainLarge(0)
+					return saved, serr
+				}
+				// Socket dropped mid-enqueue: recover any earlier in-flight large streams first, then resume current file.
+				if len(pendingLarge) > 0 {
+					head := pendingLarge[0]
+					rest := pendingLarge[1:]
+					pendingLarge = nil
+					if rerr := recoverLargeFrom(head, rest); rerr != nil {
+						return saved, rerr
+					}
+				} else {
+					s = nil
+				}
+			} else if err := drainLarge(0); err != nil {
+				return saved, err
+			}
+
+			base = grandDone
+			nextSess, ack, err := b.sendOneFileWithResumeAt(ctx, s, peerID, f, meta, flags, s == nil, func(peerAlias string, fileSent int64) {
 				if onProgress != nil {
 					onProgress(base+fileSent, grandTotal)
 				}
@@ -1565,6 +1816,9 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 			if err != nil {
 				return saved, err
 			}
+			if f.OnAck != nil {
+				f.OnAck()
+			}
 			saved = append(saved, ack.SavedName)
 			grandDone += f.Size
 			if onProgress != nil {
@@ -1576,6 +1830,309 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 		if err := drainFast(0); err != nil {
 			return saved, err
 		}
+		if err := drainLarge(0); err != nil {
+			return saved, err
+		}
 	}
 	return saved, nil
+}
+
+// SendFileChannel streams dynamically exported media/files (such as 70+ 4K videos from iOS PHPicker)
+// over a continuous end-to-end pipeline: small photos & Live Photo pairs coalesce into FrameMediaBatch
+// packets while > 8 MiB videos stream back-to-back at 0-RTT (up to 3 videos in-flight simultaneously),
+// invoking each file's OnAck callback immediately upon its ACK so staged flash copies are reclaimed on the fly.
+func (b *Bus) SendFileChannel(
+	ctx context.Context,
+	target NodeID,
+	stream <-chan OutgoingFile,
+	onItemActive func(index int, file OutgoingFile),
+) error {
+	targets := b.targetSessions(target)
+	if len(targets) == 0 {
+		return errors.New("airpipe: no connected peers")
+	}
+
+	// Multi-target broadcast fallback: drain micro-batches through SendFiles
+	if len(targets) > 1 {
+		idx := 0
+		for f := range stream {
+			idx++
+			if onItemActive != nil {
+				onItemActive(idx, f)
+			}
+			if err := b.SendFiles(ctx, target, []OutgoingFile{f}, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	s := targets[0]
+	peerID := s.id
+
+	type inflightLarge struct {
+		ticket *smallFileTicket
+		file   OutgoingFile
+		meta   StreamMeta
+		flags  uint16
+	}
+	var pendingLarge []inflightLarge
+
+	recoverLarge := func(failed inflightLarge, rest []inflightLarge) error {
+		all := make([]inflightLarge, 0, 1+len(rest))
+		all = append(all, failed)
+		all = append(all, rest...)
+		s = nil
+		for _, item := range all {
+			nextSess, _, rerr := b.sendOneFileWithResumeAt(ctx, s, peerID, item.file, item.meta, item.flags, true, func(peerAlias string, fileSent int64) {
+				if b.cfg.OnProgress != nil && !item.file.Quiet {
+					b.cfg.OnProgress(TransferProgress{
+						PeerAlias: peerAlias,
+						FileName:  item.file.Name,
+						Direction: "out",
+						Bytes:     fileSent,
+						Total:     item.file.Size,
+						Done:      fileSent == item.file.Size,
+					})
+				}
+			})
+			if nextSess != nil {
+				s = nextSess
+			}
+			if rerr != nil {
+				return rerr
+			}
+			if item.file.OnAck != nil {
+				item.file.OnAck()
+			}
+		}
+		return nil
+	}
+
+	drainLarge := func(limit int) error {
+		// Opportunistically reap any already-acknowledged leading streams without blocking
+		for len(pendingLarge) > 0 {
+			select {
+			case ack, ok := <-pendingLarge[0].ticket.ackCh:
+				head := pendingLarge[0]
+				pendingLarge = pendingLarge[1:]
+				s.mu.Lock()
+				delete(s.ackWait, head.ticket.sid)
+				s.mu.Unlock()
+				if !ok {
+					if head.file.Size > SmallFileMaxBytes && isTransientSessionErr(net.ErrClosed, ctx) {
+						rest := pendingLarge
+						pendingLarge = nil
+						return recoverLarge(head, rest)
+					}
+					return net.ErrClosed
+				}
+				if !ack.OK {
+					return fmt.Errorf("airpipe: peer rejected stream: %s", ack.Error)
+				}
+				if head.file.OnAck != nil {
+					head.file.OnAck()
+				}
+			default:
+				goto waitBound
+			}
+		}
+	waitBound:
+		for len(pendingLarge) > limit {
+			head := pendingLarge[0]
+			pendingLarge = pendingLarge[1:]
+			_, err := s.waitSmallFile(ctx, head.ticket)
+			if err != nil {
+				if head.file.Size > SmallFileMaxBytes && isTransientSessionErr(err, ctx) {
+					rest := pendingLarge
+					pendingLarge = nil
+					return recoverLarge(head, rest)
+				}
+				return err
+			}
+			if head.file.OnAck != nil {
+				head.file.OnAck()
+			}
+		}
+		return nil
+	}
+
+	flushSmallMicro := func(batch []OutgoingFile) error {
+		if len(batch) == 0 {
+			return nil
+		}
+		if err := drainLarge(0); err != nil {
+			return err
+		}
+		_, err := b.SendFilesAck(ctx, peerID, batch, nil)
+		return err
+	}
+
+	var micro []OutgoingFile
+	var microBytes int64
+	idx := 0
+
+	pushOneLarge := func(f OutgoingFile) error {
+		if err := flushSmallMicro(micro); err != nil {
+			return err
+		}
+		micro = micro[:0]
+		microBytes = 0
+
+		if err := drainLarge(largeStreamsPipeline - 1); err != nil {
+			return err
+		}
+		meta, flags := fileMetaAndFlags(f)
+		if s != nil {
+			rc, oerr := f.Open()
+			if oerr != nil {
+				_ = drainLarge(0)
+				return oerr
+			}
+			alias := s.peerAlias()
+			ticket, serr := s.beginLargeStreamZeroRTT(ctx, meta, flags, rc, func(fileSent int64) {
+				if b.cfg.OnProgress != nil && !f.Quiet {
+					b.cfg.OnProgress(TransferProgress{
+						PeerAlias: alias,
+						FileName:  f.Name,
+						Direction: "out",
+						Bytes:     fileSent,
+						Total:     f.Size,
+						Done:      fileSent == f.Size,
+					})
+				}
+			})
+			_ = rc.Close()
+			if serr == nil {
+				pendingLarge = append(pendingLarge, inflightLarge{
+					ticket: ticket,
+					file:   f,
+					meta:   meta,
+					flags:  flags,
+				})
+				return nil
+			}
+			if !isTransientSessionErr(serr, ctx) {
+				_ = drainLarge(0)
+				return serr
+			}
+			if len(pendingLarge) > 0 {
+				head := pendingLarge[0]
+				rest := pendingLarge[1:]
+				pendingLarge = nil
+				if rerr := recoverLarge(head, rest); rerr != nil {
+					return rerr
+				}
+			} else {
+				s = nil
+			}
+		}
+
+		nextSess, _, err := b.sendOneFileWithResumeAt(ctx, s, peerID, f, meta, flags, true, func(peerAlias string, fileSent int64) {
+			if b.cfg.OnProgress != nil && !f.Quiet {
+				b.cfg.OnProgress(TransferProgress{
+					PeerAlias: peerAlias,
+					FileName:  f.Name,
+					Direction: "out",
+					Bytes:     fileSent,
+					Total:     f.Size,
+					Done:      fileSent == f.Size,
+				})
+			}
+		})
+		if nextSess != nil {
+			s = nextSess
+		}
+		if err != nil {
+			return err
+		}
+		if f.OnAck != nil {
+			f.OnAck()
+		}
+		return nil
+	}
+
+	for {
+		if len(micro) == 0 {
+			item, ok := <-stream
+			if !ok {
+				break
+			}
+			idx++
+			if onItemActive != nil {
+				onItemActive(idx, item)
+			}
+			if item.Size > MediaFileMaxBytes {
+				if err := pushOneLarge(item); err != nil {
+					return err
+				}
+				continue
+			}
+			micro = append(micro, item)
+			microBytes = item.Size
+		}
+
+		drained := false
+		for len(micro) < 6 && microBytes < MediaBatchMaxBytes {
+			last := micro[len(micro)-1]
+			if last.SubRole == MediaRoleLiveStill {
+				timer := time.NewTimer(40 * time.Millisecond)
+				select {
+				case next, ok := <-stream:
+					timer.Stop()
+					if !ok {
+						drained = true
+					} else {
+						idx++
+						if onItemActive != nil {
+							onItemActive(idx, next)
+						}
+						micro = append(micro, next)
+						microBytes += next.Size
+					}
+				case <-timer.C:
+				}
+				if drained || micro[len(micro)-1].SubRole == MediaRoleLiveStill {
+					break
+				}
+				continue
+			}
+
+			select {
+			case next, ok := <-stream:
+				if !ok {
+					drained = true
+				} else {
+					idx++
+					if onItemActive != nil {
+						onItemActive(idx, next)
+					}
+					if next.Size > MediaFileMaxBytes {
+						if err := pushOneLarge(next); err != nil {
+							return err
+						}
+						drained = true
+					} else {
+						micro = append(micro, next)
+						microBytes += next.Size
+					}
+				}
+			default:
+				drained = true
+			}
+			if drained {
+				break
+			}
+		}
+
+		if len(micro) > 0 {
+			if err := flushSmallMicro(micro); err != nil {
+				return err
+			}
+			micro = micro[:0]
+			microBytes = 0
+		}
+	}
+
+	return drainLarge(0)
 }

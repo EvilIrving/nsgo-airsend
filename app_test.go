@@ -291,10 +291,12 @@ func TestBidirectionalClipboardSyncZeroEcho(t *testing.T) {
 
 	// Pre-populate pre-connection clipboard on A and B; passive startup sync must prevent stale blast on connect!
 	appA.Post(func() {
+		instA.prefs.Update(func(p prefs) prefs { p.ShowRecent = true; return p })
 		instA.cx.SetClipboard("连接前的旧密码")
 		instA.pollClipboardOnce()
 	})
 	appB.Post(func() {
+		instB.prefs.Update(func(p prefs) prefs { p.ShowRecent = true; return p })
 		instB.cx.SetClipboard("B端旧剪贴板")
 		instB.pollClipboardOnce()
 	})

@@ -12,15 +12,20 @@ import (
 	"hash"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
 
 const (
-	maxClipImageBytes  = 32 << 20 // 32 MiB max inline clipboard image
-	sessionNetBufBytes = 256 << 10
-	smallFilesPipeline = 8 // concurrent in-flight small-file fast frames
+	maxClipImageBytes    = 32 << 20 // 32 MiB max inline clipboard image
+	sessionNetBufBytes   = 256 << 10
+	smallFilesPipeline   = 8 // concurrent in-flight small-file fast frames
+	largeStreamsPipeline = 3 // concurrent in-flight 0-RTT large video streams on dataCh
+	inboundBatchWindow   = 10 * time.Second
 )
 
 type PeerInfo struct {
@@ -66,29 +71,47 @@ type TransferProgress struct {
 }
 
 type sessionCallbacks struct {
-	receiveDir    func() string
-	publishDir    func() string
-	autoAccept    func() bool
-	onRTT         func()
-	onHelloUpdate func(*PeerSession, HelloUpdatePayload)
-	onPeerMesh    func(*PeerSession, PeerMeshPayload)
-	onClipText    func(PeerInfo, ClipTextRequest)
-	onClipImg     func(PeerInfo, []byte)
-	onProgress    func(TransferProgress)
-	onFileDone    func(PeerInfo, ReceivedFile)
-	onBatchDone   func(PeerInfo, []ReceivedFile)
-	onPublish     func(PeerInfo, PublishRequest)
-	onClosed      func(*PeerSession)
+	receiveDir       func() string
+	publishDir       func() string
+	autoAccept       func() bool
+	batchThreshold   func() int
+	onFilesRelocated func(map[string]string)
+	onRTT            func()
+	onHelloUpdate    func(*PeerSession, HelloUpdatePayload)
+	onPeerMesh       func(*PeerSession, PeerMeshPayload)
+	onClipText       func(PeerInfo, ClipTextRequest)
+	onClipImg        func(PeerInfo, []byte)
+	onProgress       func(TransferProgress)
+	onFileDone       func(PeerInfo, ReceivedFile)
+	onBatchDone      func(PeerInfo, []ReceivedFile)
+	onPublish        func(PeerInfo, PublishRequest)
+	onClosed         func(*PeerSession)
+}
+
+type earlyLooseItem struct {
+	part *partWriter
+	path string
+}
+
+type inboundBatchTracker struct {
+	baseDir    string
+	batchID    string
+	subdir     string
+	startedAt  time.Time
+	lastSeenAt time.Time
+	count      int
+	early      []*earlyLooseItem
 }
 
 type inboundStream struct {
-	meta     StreamMeta
-	quiet    bool
-	part     *partWriter
-	relSlash string
-	memBuf   *bytes.Buffer
-	memHash  hash.Hash
-	lastTick time.Time
+	meta      StreamMeta
+	quiet     bool
+	part      *partWriter
+	relSlash  string
+	earlySlot *earlyLooseItem
+	memBuf    *bytes.Buffer
+	memHash   hash.Hash
+	lastTick  time.Time
 }
 
 type PeerSession struct {
@@ -102,20 +125,25 @@ type PeerSession struct {
 	connected time.Time
 	cb        sessionCallbacks
 
-	rttMicros    atomic.Int64
-	lastRecvNano atomic.Int64
-	nextStreamID atomic.Uint32
-	retiring     atomic.Bool
+	rttMicros      atomic.Int64
+	lastRecvNano   atomic.Int64
+	nextStreamID   atomic.Uint32
+	retiring       atomic.Bool
+	pendingCommits atomic.Int32
 
 	// Three-tier priority queues:
 	// 1. ctrlCh (PING/PONG, CLIP_TEXT, ACK, ABORT, RESUME, PUBLISH) — immediate preemption
 	// 2. fastCh (FrameSmallFile <= 256 KiB single-frame quick files & small clipboard images) — preempts bulk video chunks
 	// 3. dataCh (512 KiB bulk file/video chunks)
-	ctrlCh chan Frame
-	fastCh chan Frame
-	dataCh chan Frame
-	done   chan struct{}
-	once   sync.Once
+	ctrlCh   chan Frame
+	fastCh   chan Frame
+	dataCh   chan Frame
+	commitCh chan func()
+	done     chan struct{}
+	once     sync.Once
+
+	rxBatchMu sync.Mutex
+	rxBatch   inboundBatchTracker
 
 	mu         sync.Mutex
 	inStreams  map[uint32]*inboundStream
@@ -142,7 +170,8 @@ func newPeerSession(selfID, id NodeID, wireVer uint8, hello HelloPayload, ip str
 		cb:         cb,
 		ctrlCh:     make(chan Frame, 64),
 		fastCh:     make(chan Frame, 32),
-		dataCh:     make(chan Frame, 16),
+		dataCh:     make(chan Frame, 24),
+		commitCh:   make(chan func(), 32),
 		done:       make(chan struct{}),
 		inStreams:  map[uint32]*inboundStream{},
 		ackWait:    map[uint32]chan StreamAck{},
@@ -190,9 +219,28 @@ func (s *PeerSession) chunkSize() int {
 }
 
 func (s *PeerSession) start() {
+	go s.commitLoop()
 	go s.writeLoop()
 	go s.readLoop()
 	go s.pingLoop()
+}
+
+func (s *PeerSession) commitLoop() {
+	for {
+		select {
+		case fn := <-s.commitCh:
+			fn()
+		case <-s.done:
+			for {
+				select {
+				case fn := <-s.commitCh:
+					fn()
+				default:
+					return
+				}
+			}
+		}
+	}
 }
 
 func (s *PeerSession) Info() PeerInfo {
@@ -235,6 +283,9 @@ func (s *PeerSession) SinceLastRecv() time.Duration {
 }
 
 func (s *PeerSession) HasActiveTransfers() bool {
+	if s.pendingCommits.Load() > 0 {
+		return true
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.inStreams) > 0 || len(s.ackWait) > 0 || len(s.resumeWait) > 0 || len(s.pubAckWait) > 0 || len(s.pubMedia) > 0
@@ -630,6 +681,159 @@ func (s *PeerSession) dispatchFrame(f Frame) {
 	}
 }
 
+func isLooseStandardFile(kind StreamKind, rawName string) bool {
+	if kind != StreamFile {
+		return false
+	}
+	rel, err := SafeRelativePath(rawName)
+	return err == nil && !strings.Contains(rel, "/")
+}
+
+func (s *PeerSession) batchSubdirThreshold() int {
+	if s.cb.batchThreshold == nil {
+		return 0
+	}
+	return s.cb.batchThreshold()
+}
+
+func (s *PeerSession) resetBatchIfNeededLocked(baseDir, batchID string, now time.Time) {
+	t := &s.rxBatch
+	if t.baseDir != baseDir {
+		*t = inboundBatchTracker{baseDir: baseDir, batchID: batchID, startedAt: now}
+		return
+	}
+	if batchID != "" {
+		if t.batchID != batchID {
+			*t = inboundBatchTracker{baseDir: baseDir, batchID: batchID, startedAt: now}
+		}
+		return
+	}
+	if t.batchID != "" || t.count == 0 || now.Sub(t.lastSeenAt) > inboundBatchWindow {
+		*t = inboundBatchTracker{baseDir: baseDir, startedAt: now}
+	}
+}
+
+func (s *PeerSession) promoteEarlyBatchLocked(baseDir string, now time.Time) (map[string]string, error) {
+	t := &s.rxBatch
+	if t.subdir != "" {
+		return nil, nil
+	}
+	startAt := t.startedAt
+	if startAt.IsZero() {
+		startAt = now
+	}
+	subdir, err := AllocateBatchSubdir(baseDir, s.peerAlias(), startAt)
+	if err != nil {
+		return nil, err
+	}
+	t.subdir = subdir
+	moves := map[string]string{}
+	for _, it := range t.early {
+		if it == nil {
+			continue
+		}
+		if it.part != nil {
+			if ok, _ := it.part.TryRelocateSubdir(baseDir, subdir); ok {
+				continue
+			}
+			fp, _ := it.part.destination()
+			it.path = fp
+		}
+		if it.path == "" {
+			continue
+		}
+		newFinal, _, relFn, rerr := ReserveDestination(baseDir, subdir+"/"+filepath.Base(it.path))
+		if rerr != nil {
+			continue
+		}
+		if err := os.Rename(it.path, newFinal); err == nil {
+			moves[it.path] = newFinal
+			it.path = newFinal
+		}
+		relFn()
+	}
+	t.early = nil
+	return moves, nil
+}
+
+func (s *PeerSession) routeSingleInboundName(baseDir string, meta StreamMeta) (targetName string, slot *earlyLooseItem) {
+	thresh := s.batchSubdirThreshold()
+	if thresh <= 1 || baseDir == "" || !isLooseStandardFile(meta.Kind, meta.Name) {
+		return meta.Name, nil
+	}
+	now := time.Now()
+	s.rxBatchMu.Lock()
+	s.resetBatchIfNeededLocked(baseDir, meta.BatchID, now)
+	s.rxBatch.count++
+	s.rxBatch.lastSeenAt = now
+
+	var moves map[string]string
+	if s.rxBatch.subdir == "" && (meta.BatchTotal >= thresh || s.rxBatch.count >= thresh) {
+		moves, _ = s.promoteEarlyBatchLocked(baseDir, now)
+	}
+	if s.rxBatch.subdir != "" {
+		sub := s.rxBatch.subdir
+		s.rxBatchMu.Unlock()
+		if len(moves) > 0 && s.cb.onFilesRelocated != nil {
+			s.cb.onFilesRelocated(moves)
+		}
+		return sub + "/" + meta.Name, nil
+	}
+	item := &earlyLooseItem{}
+	s.rxBatch.early = append(s.rxBatch.early, item)
+	s.rxBatchMu.Unlock()
+	return meta.Name, item
+}
+
+func (s *PeerSession) routeBatchInboundEntries(baseDir string, entries []SmallBatchEntry) []*earlyLooseItem {
+	thresh := s.batchSubdirThreshold()
+	if thresh <= 1 || baseDir == "" || len(entries) == 0 {
+		return nil
+	}
+	looseCount := 0
+	for i := range entries {
+		if isLooseStandardFile(entries[i].Kind, entries[i].Name) {
+			looseCount++
+		}
+	}
+	if looseCount == 0 {
+		return nil
+	}
+	now := time.Now()
+	s.rxBatchMu.Lock()
+	s.resetBatchIfNeededLocked(baseDir, "", now)
+	s.rxBatch.count += looseCount
+	s.rxBatch.lastSeenAt = now
+
+	var moves map[string]string
+	if s.rxBatch.subdir == "" && s.rxBatch.count >= thresh {
+		moves, _ = s.promoteEarlyBatchLocked(baseDir, now)
+	}
+	if s.rxBatch.subdir != "" {
+		sub := s.rxBatch.subdir
+		s.rxBatchMu.Unlock()
+		for i := range entries {
+			if isLooseStandardFile(entries[i].Kind, entries[i].Name) {
+				entries[i].Name = sub + "/" + entries[i].Name
+			}
+		}
+		if len(moves) > 0 && s.cb.onFilesRelocated != nil {
+			s.cb.onFilesRelocated(moves)
+		}
+		return nil
+	}
+	slots := make([]*earlyLooseItem, len(entries))
+	for i := range entries {
+		if isLooseStandardFile(entries[i].Kind, entries[i].Name) {
+			it := &earlyLooseItem{}
+			slots[i] = it
+			s.rxBatch.early = append(s.rxBatch.early, it)
+		}
+	}
+	s.rxBatchMu.Unlock()
+	return slots
+}
+
 func (s *PeerSession) handleSmallFile(f Frame) {
 	if f.StreamID == 0 {
 		return
@@ -664,6 +868,8 @@ func (s *PeerSession) handleSmallFile(f Frame) {
 	}
 
 	dir := ""
+	targetName := meta.Name
+	var earlySlot *earlyLooseItem
 	if meta.Kind == StreamPublishMedia {
 		if meta.Ref == "" || len(meta.Ref) > 64 {
 			s.replyAck(f.StreamID, StreamAck{OK: false, Error: "invalid publish media ref"})
@@ -674,13 +880,21 @@ func (s *PeerSession) handleSmallFile(f Frame) {
 		}
 	} else if s.cb.receiveDir != nil {
 		dir = s.cb.receiveDir()
+		targetName, earlySlot = s.routeSingleInboundName(dir, meta)
 	}
-	finalPath, relSlash, err := PlanDestination(dir, meta.Name)
+	finalPath, relSlash, releaseDest, err := ReserveDestination(dir, targetName)
 	if err != nil {
 		s.replyAck(f.StreamID, StreamAck{OK: false, Error: err.Error()})
 		return
 	}
-	if err := WriteAtomicSmallFile(finalPath, data, shaSum, meta.ModUnix); err != nil {
+	err = WriteAtomicSmallFile(finalPath, data, shaSum, meta.ModUnix)
+	if earlySlot != nil && err == nil {
+		s.rxBatchMu.Lock()
+		earlySlot.path = finalPath
+		s.rxBatchMu.Unlock()
+	}
+	releaseDest()
+	if err != nil {
 		s.replyAck(f.StreamID, StreamAck{OK: false, Error: err.Error()})
 		return
 	}
@@ -704,10 +918,20 @@ func (s *PeerSession) handleSmallBatch(f Frame) {
 	if s.cb.receiveDir != nil {
 		dir = s.cb.receiveDir()
 	}
+	earlySlots := s.routeBatchInboundEntries(dir, entries)
 	prepared, err := CommitSmallBatch(dir, entries)
 	if err != nil {
 		s.replyAck(f.StreamID, StreamAck{OK: false, Error: err.Error()})
 		return
+	}
+	if len(earlySlots) == len(prepared) {
+		s.rxBatchMu.Lock()
+		for i, slot := range earlySlots {
+			if slot != nil {
+				slot.path = prepared[i].FullPath
+			}
+		}
+		s.rxBatchMu.Unlock()
 	}
 	savedNames := make([]string, len(prepared))
 	received := make([]ReceivedFile, 0, len(prepared))
@@ -849,6 +1073,8 @@ func (s *PeerSession) handleStreamOpen(f Frame) {
 	}
 
 	dir := ""
+	targetName := meta.Name
+	var earlySlot *earlyLooseItem
 	if meta.Kind == StreamPublishMedia {
 		if meta.Ref == "" || len(meta.Ref) > 64 {
 			s.replyAck(f.StreamID, StreamAck{OK: false, Error: "invalid publish media ref"})
@@ -859,18 +1085,24 @@ func (s *PeerSession) handleStreamOpen(f Frame) {
 		}
 	} else if s.cb.receiveDir != nil {
 		dir = s.cb.receiveDir()
+		targetName, earlySlot = s.routeSingleInboundName(dir, meta)
 	}
-	finalPath, relSlash, err := PlanDestination(dir, meta.Name)
+	finalPath, relSlash, releaseDest, err := ReserveDestination(dir, targetName)
 	if err != nil {
 		s.replyAck(f.StreamID, StreamAck{OK: false, Error: err.Error()})
 		return
 	}
 
 	wantResume := f.Flags&FlagCanResume != 0 && meta.TransferID != ""
-	pw, err := openPartWriter(dir, meta.Name, finalPath, meta.Size, meta.TransferID, wantResume)
+	pw, err := openPartWriter(dir, targetName, finalPath, relSlash, releaseDest, meta.Size, meta.TransferID, wantResume)
 	if err != nil {
 		s.replyAck(f.StreamID, StreamAck{OK: false, Error: err.Error()})
 		return
+	}
+	if earlySlot != nil {
+		s.rxBatchMu.Lock()
+		earlySlot.part = pw
+		s.rxBatchMu.Unlock()
 	}
 
 	if wantResume {
@@ -881,17 +1113,21 @@ func (s *PeerSession) handleStreamOpen(f Frame) {
 				return
 			}
 		}
-		s.replyResume(f.StreamID, StreamResume{
-			Offset:     pw.resumeOffset,
-			HeadSHA256: pw.resumeHeadHash,
-		})
+		// Only emit FrameStreamResume when the sender did not declare 0-RTT fresh start (Offset == -1).
+		if meta.Offset != -1 {
+			s.replyResume(f.StreamID, StreamResume{
+				Offset:     pw.resumeOffset,
+				HeadSHA256: pw.resumeHeadHash,
+			})
+		}
 	}
 
 	st := &inboundStream{
-		meta:     meta,
-		quiet:    f.Flags&FlagQuiet != 0,
-		part:     pw,
-		relSlash: relSlash,
+		meta:      meta,
+		quiet:     f.Flags&FlagQuiet != 0,
+		part:      pw,
+		relSlash:  relSlash,
+		earlySlot: earlySlot,
 	}
 	s.mu.Lock()
 	if old := s.inStreams[f.StreamID]; old != nil && old.part != nil {
@@ -964,13 +1200,32 @@ func (s *PeerSession) handleStreamClose(f Frame) {
 		return
 	}
 
+	expectedSHA := append([]byte(nil), f.Payload...)
+	sid := f.StreamID
 	written := st.part.written
-	finalPath := st.part.finalPath
-	if err := st.part.Commit(f.Payload, st.meta.ModUnix); err != nil {
-		s.replyAck(f.StreamID, StreamAck{OK: false, Error: err.Error()})
-		return
+	s.pendingCommits.Add(1)
+
+	commitTask := func() {
+		defer s.pendingCommits.Add(-1)
+		if err := st.part.Commit(expectedSHA, st.meta.ModUnix); err != nil {
+			s.replyAck(sid, StreamAck{OK: false, Error: err.Error()})
+			return
+		}
+		finalPath, relSlash := st.part.destination()
+		if st.earlySlot != nil {
+			s.rxBatchMu.Lock()
+			st.earlySlot.path = finalPath
+			st.earlySlot.part = nil
+			s.rxBatchMu.Unlock()
+		}
+		s.deliverCommittedFile(sid, st.meta, st.quiet, finalPath, relSlash, written)
 	}
-	s.deliverCommittedFile(f.StreamID, st.meta, st.quiet, finalPath, st.relSlash, written)
+
+	select {
+	case s.commitCh <- commitTask:
+	case <-s.done:
+		commitTask()
+	}
 }
 
 func (s *PeerSession) deliverCommittedFile(streamID uint32, meta StreamMeta, quiet bool, finalPath, relSlash string, written int64) {
@@ -1349,6 +1604,32 @@ func ackChOrNil(t *smallFileTicket) chan StreamAck {
 }
 
 func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, flags uint16, r io.Reader, onProgress func(sent int64)) (StreamAck, error) {
+	_, ack, err := s.sendStreamInternal(ctx, meta, flags, r, false, true, onProgress)
+	return ack, err
+}
+
+func (s *PeerSession) SendStreamResume(ctx context.Context, meta StreamMeta, flags uint16, r io.Reader, onProgress func(sent int64)) (StreamAck, error) {
+	_, ack, err := s.sendStreamInternal(ctx, meta, flags, r, true, true, onProgress)
+	return ack, err
+}
+
+// beginLargeStreamZeroRTT pushes a large video's Open + Data + Close frames at 0-RTT without
+// stalling between files for the receiver's disk fsync ACK, returning a ticket whose ACK is
+// collected asynchronously in pipeline order while retaining full deterministic `.part.<tid>` resumability.
+func (s *PeerSession) beginLargeStreamZeroRTT(ctx context.Context, meta StreamMeta, flags uint16, r io.Reader, onProgress func(sent int64)) (*smallFileTicket, error) {
+	ticket, _, err := s.sendStreamInternal(ctx, meta, flags, r, false, false, onProgress)
+	return ticket, err
+}
+
+func (s *PeerSession) sendStreamInternal(
+	ctx context.Context,
+	meta StreamMeta,
+	flags uint16,
+	r io.Reader,
+	negotiateResume bool,
+	waitAck bool,
+	onProgress func(sent int64),
+) (*smallFileTicket, StreamAck, error) {
 	// Fast path: <= 256 KiB small files & clipboard images travel in a single atomic FrameSmallFile
 	// over Tier-2 fastCh, bypassing 3-frame open/data/close setup and preempting bulk video chunks.
 	if s.supportsSmallFile() && meta.Size >= 0 && meta.Size <= SmallFileMaxBytes {
@@ -1356,41 +1637,47 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, flags uin
 		n, rerr := io.ReadFull(r, data)
 		if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
 			releaseSizedBuf(pooled)
-			return StreamAck{}, rerr
+			return nil, StreamAck{}, rerr
 		}
 		data = data[:n]
 		ticket, err := s.beginSmallFile(ctx, meta, flags, data)
 		releaseSizedBuf(pooled)
 		if err != nil {
-			return StreamAck{}, err
+			return nil, StreamAck{}, err
 		}
 		if onProgress != nil {
 			onProgress(int64(n))
 		}
-		return s.waitSmallFile(ctx, ticket)
+		if !waitAck {
+			return ticket, StreamAck{}, nil
+		}
+		ack, err := s.waitSmallFile(ctx, ticket)
+		return nil, ack, err
 	}
 
 	sid := s.allocStreamID()
 	ackCh := make(chan StreamAck, 1)
 
-	// Negotiate resumable checkpoint on large seekable files (> 256 KiB) when peer supports AirPipe v2 CapResume.
-	// If no partial `.part.<tid>` exists on the receiver (99.9% of fresh transfers), streaming proceeds immediately
-	// at 0-RTT without waiting for an extra handshake round-trip! If the receiver has a saved checkpoint,
-	// it sends FrameStreamResume on ctrlCh and the sender either fast-forwards if still behind Offset,
-	// or overlaps cleanly without data corruption.
-	// For deterministic byte-offset resume without ever re-sending bytes, wait up to 1 RTT only when negotiating resume:
+	// Fresh transfers (negotiateResume == false) attach FlagCanResume + TransferID + Offset=-1 and stream
+	// immediately at 0-RTT on dataCh so the receiver maintains a deterministic `.part.<tid>` checkpoint on disk
+	// without burning 1 wireless RTT per file; reconnect retries (negotiateResume == true) query the saved offset first.
 	_, canSeek := r.(io.ReadSeeker)
-	useResume := canSeek && s.supportsResume() && meta.Kind != StreamClipImage && meta.Size > SmallFileMaxBytes
+	canCheckpoint := canSeek && s.supportsResume() && meta.Kind != StreamClipImage && meta.Size > SmallFileMaxBytes
+	useResumeHandshake := false
 	var resumeCh chan StreamResume
-	if useResume {
+	if canCheckpoint {
 		if meta.TransferID == "" {
 			meta.TransferID = ComputeTransferID(s.selfID, meta.Name, meta.Size, meta.ModUnix)
 		}
 		if meta.TransferID != "" {
 			flags |= FlagCanResume
-			resumeCh = make(chan StreamResume, 1)
-		} else {
-			useResume = false
+			if negotiateResume {
+				useResumeHandshake = true
+				meta.Offset = 0
+				resumeCh = make(chan StreamResume, 1)
+			} else {
+				meta.Offset = -1
+			}
 		}
 	}
 
@@ -1400,14 +1687,15 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, flags uin
 		s.resumeWait[sid] = resumeCh
 	}
 	s.mu.Unlock()
-	defer func() {
+
+	cleanupWaiters := func() {
 		s.mu.Lock()
 		delete(s.ackWait, sid)
 		if resumeCh != nil {
 			delete(s.resumeWait, sid)
 		}
 		s.mu.Unlock()
-	}()
+	}
 
 	openFrame := Frame{
 		Type:     FrameStreamOpen,
@@ -1415,16 +1703,15 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, flags uin
 		StreamID: sid,
 		Payload:  s.jsonPayload(meta),
 	}
-	// When negotiating resume, send StreamOpen on ctrlCh (which writeLoop flushes immediately)
-	// so the receiver replies with FrameStreamResume right away; for non-resumable 0-RTT streams,
-	// keep StreamOpen strictly ordered on dataCh ahead of StreamData.
-	if useResume {
+	if useResumeHandshake {
 		if err := s.enqueueCtrl(ctx, openFrame); err != nil {
-			return StreamAck{}, err
+			cleanupWaiters()
+			return nil, StreamAck{}, err
 		}
 	} else {
 		if err := s.enqueueData(ctx, openFrame); err != nil {
-			return StreamAck{}, err
+			cleanupWaiters()
+			return nil, StreamAck{}, err
 		}
 	}
 
@@ -1432,19 +1719,27 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, flags uin
 	var sent int64
 	var resetFirstChunk bool
 
-	if useResume {
+	if useResumeHandshake {
 		var res StreamResume
 		select {
 		case <-s.done:
-			return StreamAck{}, net.ErrClosed
+			cleanupWaiters()
+			return nil, StreamAck{}, net.ErrClosed
 		case <-ctx.Done():
-			return StreamAck{}, ctx.Err()
+			cleanupWaiters()
+			return nil, StreamAck{}, ctx.Err()
 		case got, ok := <-resumeCh:
 			if !ok {
-				return StreamAck{}, net.ErrClosed
+				cleanupWaiters()
+				return nil, StreamAck{}, net.ErrClosed
 			}
 			res = got
 		}
+		s.mu.Lock()
+		delete(s.resumeWait, sid)
+		s.mu.Unlock()
+		resumeCh = nil
+
 		if res.Offset > 0 && res.Offset < meta.Size && len(res.HeadSHA256) == sha256.Size {
 			rs := r.(io.ReadSeeker)
 			if _, serr := rs.Seek(0, io.SeekStart); serr == nil {
@@ -1455,7 +1750,6 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, flags uin
 						onProgress(sent)
 					}
 				} else {
-					// Local source file changed since partial transfer; rewind to 0 and instruct receiver to truncate.
 					h.Reset()
 					_, _ = rs.Seek(0, io.SeekStart)
 					resetFirstChunk = true
@@ -1488,7 +1782,8 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, flags uin
 				Payload:  chunk,
 				poolBuf:  pooled,
 			}); err != nil {
-				return StreamAck{}, err
+				cleanupWaiters()
+				return nil, StreamAck{}, err
 			}
 			sent += int64(n)
 			if onProgress != nil && (sent == meta.Size || time.Since(lastTick) >= 75*time.Millisecond) {
@@ -1503,7 +1798,8 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, flags uin
 		}
 		if rerr != nil {
 			_ = s.enqueueCtrl(context.Background(), Frame{Type: FrameStreamAbort, StreamID: sid})
-			return StreamAck{}, rerr
+			cleanupWaiters()
+			return nil, StreamAck{}, rerr
 		}
 	}
 
@@ -1513,7 +1809,8 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, flags uin
 			Flags:    FlagCanResume,
 			StreamID: sid,
 		}); err != nil {
-			return StreamAck{}, err
+			cleanupWaiters()
+			return nil, StreamAck{}, err
 		}
 	}
 
@@ -1522,21 +1819,14 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, flags uin
 		StreamID: sid,
 		Payload:  h.Sum(nil),
 	}); err != nil {
-		return StreamAck{}, err
+		cleanupWaiters()
+		return nil, StreamAck{}, err
 	}
 
-	select {
-	case <-s.done:
-		return StreamAck{}, net.ErrClosed
-	case <-ctx.Done():
-		return StreamAck{}, ctx.Err()
-	case ack, ok := <-ackCh:
-		if !ok {
-			return StreamAck{}, net.ErrClosed
-		}
-		if !ack.OK {
-			return ack, fmt.Errorf("airpipe: peer rejected stream: %s", ack.Error)
-		}
-		return ack, nil
+	ticket := &smallFileTicket{sid: sid, ackCh: ackCh, size: meta.Size, count: 1}
+	if !waitAck {
+		return ticket, StreamAck{}, nil
 	}
+	ack, err := s.waitSmallFile(ctx, ticket)
+	return nil, ack, err
 }
