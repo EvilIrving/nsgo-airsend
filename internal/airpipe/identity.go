@@ -18,8 +18,7 @@ import (
 )
 
 const (
-	ALPNV2 = "airpipe/2"
-	ALPNV1 = "airpipe/1"
+	ALPNV3 = "airpipe/3"
 )
 
 type NodeID [16]byte
@@ -145,7 +144,7 @@ func (id *Identity) initTLSConfigs() {
 			MinVersion:            tls.VersionTLS13,
 			MaxVersion:            tls.VersionTLS13,
 			CurvePreferences:      []tls.CurveID{tls.X25519, tls.CurveP256},
-			NextProtos:            []string{ALPNV2, ALPNV1},
+			NextProtos:            []string{ALPNV3},
 			VerifyPeerCertificate: verifyPeer,
 			VerifyConnection:      verifyConn,
 		}
@@ -155,7 +154,7 @@ func (id *Identity) initTLSConfigs() {
 			MinVersion:            tls.VersionTLS13,
 			MaxVersion:            tls.VersionTLS13,
 			CurvePreferences:      []tls.CurveID{tls.X25519, tls.CurveP256},
-			NextProtos:            []string{ALPNV2, ALPNV1},
+			NextProtos:            []string{ALPNV3},
 			ClientSessionCache:    tls.NewLRUClientSessionCache(32),
 			GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 				return &id.Certificate, nil
@@ -176,10 +175,7 @@ func (id *Identity) ClientTLSConfig() *tls.Config {
 	return id.clientCfg.Clone()
 }
 
-func NegotiatedWireVersion(state tls.ConnectionState) uint8 {
-	if state.NegotiatedProtocol == ALPNV1 {
-		return ProtocolVersionV1
-	}
+func NegotiatedWireVersion(_ tls.ConnectionState) uint8 {
 	return ProtocolVersion
 }
 

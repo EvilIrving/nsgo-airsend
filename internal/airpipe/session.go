@@ -66,17 +66,19 @@ type TransferProgress struct {
 }
 
 type sessionCallbacks struct {
-	receiveDir  func() string
-	publishDir  func() string
-	autoAccept  func() bool
-	onRTT       func()
-	onClipText  func(PeerInfo, ClipTextRequest)
-	onClipImg   func(PeerInfo, []byte)
-	onProgress  func(TransferProgress)
-	onFileDone  func(PeerInfo, ReceivedFile)
-	onBatchDone func(PeerInfo, []ReceivedFile)
-	onPublish   func(PeerInfo, PublishRequest)
-	onClosed    func(*PeerSession)
+	receiveDir    func() string
+	publishDir    func() string
+	autoAccept    func() bool
+	onRTT         func()
+	onHelloUpdate func(*PeerSession, HelloUpdatePayload)
+	onPeerMesh    func(*PeerSession, PeerMeshPayload)
+	onClipText    func(PeerInfo, ClipTextRequest)
+	onClipImg     func(PeerInfo, []byte)
+	onProgress    func(TransferProgress)
+	onFileDone    func(PeerInfo, ReceivedFile)
+	onBatchDone   func(PeerInfo, []ReceivedFile)
+	onPublish     func(PeerInfo, PublishRequest)
+	onClosed      func(*PeerSession)
 }
 
 type inboundStream struct {
@@ -153,32 +155,38 @@ func newPeerSession(selfID, id NodeID, wireVer uint8, hello HelloPayload, ip str
 }
 
 func (s *PeerSession) supportsSmallFile() bool {
-	return s.wireVer >= ProtocolVersion && s.hello.Caps&CapSmallFile != 0
+	return s.hello.Caps&CapSmallFile != 0
 }
 
 func (s *PeerSession) supportsSmallBatch() bool {
-	return s.wireVer >= ProtocolVersion && s.hello.Caps&CapSmallBatch != 0
+	return s.hello.Caps&CapSmallBatch != 0
 }
 
 func (s *PeerSession) supportsMediaBatch() bool {
-	return s.wireVer >= ProtocolVersion && s.hello.Caps&CapMediaBatch != 0
+	return s.hello.Caps&CapMediaBatch != 0
 }
 
 func (s *PeerSession) supportsResume() bool {
-	return s.wireVer >= ProtocolVersion && s.hello.Caps&CapResume != 0
+	return s.hello.Caps&CapResume != 0
+}
+
+func (s *PeerSession) supportsEndpointMap() bool {
+	return s.hello.Caps&CapEndpointMap != 0
+}
+
+func (s *PeerSession) supportsPeerMesh() bool {
+	return s.hello.Caps&CapPeerMesh != 0
+}
+
+func (s *PeerSession) supportsHelloUpdate() bool {
+	return s.hello.Caps&CapHelloUpdate != 0
 }
 
 func (s *PeerSession) chunkSize() int {
-	if s.wireVer == ProtocolVersionV1 {
-		return ChunkSizeV1
-	}
-	if s.hello.MaxChunk >= ChunkSizeV1 && s.hello.MaxChunk <= ChunkSize {
+	if s.hello.MaxChunk > 0 && s.hello.MaxChunk <= ChunkSize {
 		return s.hello.MaxChunk
 	}
-	if s.hello.Caps&CapLargeChunk != 0 {
-		return ChunkSize
-	}
-	return ChunkSizeV1
+	return ChunkSize
 }
 
 func (s *PeerSession) start() {
@@ -188,21 +196,38 @@ func (s *PeerSession) start() {
 }
 
 func (s *PeerSession) Info() PeerInfo {
+	s.mu.Lock()
+	h := s.hello
+	s.mu.Unlock()
 	proto := int(s.wireVer)
-	if s.hello.Proto > proto {
-		proto = s.hello.Proto
+	if h.Proto > proto {
+		proto = h.Proto
 	}
 	return PeerInfo{
 		ID:         s.id,
-		Alias:      s.hello.Alias,
-		Model:      s.hello.Model,
-		Platform:   s.hello.Platform,
+		Alias:      h.Alias,
+		Model:      h.Model,
+		Platform:   h.Platform,
 		IP:         s.ip,
-		ListenPort: s.hello.ListenPort,
+		ListenPort: h.ListenPort,
 		Proto:      proto,
 		RTT:        time.Duration(s.rttMicros.Load()) * time.Microsecond,
 		Connected:  s.connected,
 	}
+}
+
+func (s *PeerSession) peerAlias() string {
+	s.mu.Lock()
+	a := s.hello.Alias
+	s.mu.Unlock()
+	return a
+}
+
+func (s *PeerSession) peerEndpoints() []string {
+	s.mu.Lock()
+	eps := append([]string(nil), s.hello.Endpoints...)
+	s.mu.Unlock()
+	return eps
 }
 
 func (s *PeerSession) SinceLastRecv() time.Duration {
@@ -270,9 +295,11 @@ func (s *PeerSession) Close() {
 		}
 		s.mu.Unlock()
 
-		// Release any pooled buffers still queued in dataCh
+		// Release any pooled buffers still queued in fastCh or dataCh
 		for {
 			select {
+			case f := <-s.fastCh:
+				f.releasePool()
 			case f := <-s.dataCh:
 				f.releasePool()
 			default:
@@ -307,8 +334,10 @@ func (s *PeerSession) enqueueCtrl(ctx context.Context, f Frame) error {
 func (s *PeerSession) enqueueFast(ctx context.Context, f Frame) error {
 	select {
 	case <-s.done:
+		f.releasePool()
 		return net.ErrClosed
 	case <-ctx.Done():
+		f.releasePool()
 		return ctx.Err()
 	case s.fastCh <- f:
 		return nil
@@ -414,18 +443,27 @@ func (s *PeerSession) pingLoop() {
 	sendPing()
 	t := time.NewTicker(4 * time.Second)
 	defer t.Stop()
+	var silentTicks int
 	for {
 		select {
 		case <-s.done:
 			return
 		case <-t.C:
+			since := s.SinceLastRecv()
 			// During heavy multi-GB uploads the receiver's PONG stays fast via ctrlCh,
-			// but give 24s slack so momentary mobile radio power-save transitions do not drop active streams.
-			if s.SinceLastRecv() > 24*time.Second {
+			// while give 24s slack so momentary mobile radio power-save transitions do not drop active streams.
+			if since > 24*time.Second {
 				s.Close()
 				return
 			}
-			sendPing()
+			// AirPipe v3 Evidence-of-Life heartbeat:
+			// Active transfers or control frames arriving within the 4s window prove liveness with zero ping packets;
+			// while idle, probe once when silent >= 4s and refresh RTT every 16s (4 ticks), cutting idle radio wakeups by 75%.
+			silentTicks++
+			if since >= 3800*time.Millisecond || silentTicks >= 4 || s.rttMicros.Load() == 0 {
+				silentTicks = 0
+				sendPing()
+			}
 		}
 	}
 }
@@ -437,128 +475,156 @@ func (s *PeerSession) readLoop() {
 
 	for {
 		_ = s.conn.SetReadDeadline(time.Now().Add(28 * time.Second))
-		f, err := readFrameInto(br, scratch)
+		f, err := readFramePooled(br, scratch)
 		if err != nil {
 			return
 		}
 		s.lastRecvNano.Store(time.Now().UnixNano())
+		s.dispatchFrame(f)
+		f.releasePool()
+	}
+}
 
-		switch f.Type {
-		case FramePing:
-			if len(f.Payload) == 8 {
-				cp := append([]byte(nil), f.Payload...)
-				select {
-				case s.ctrlCh <- Frame{Type: FramePong, Payload: cp}:
-				default:
+func (s *PeerSession) dispatchFrame(f Frame) {
+	switch f.Type {
+	case FramePing:
+		if len(f.Payload) == 8 {
+			cp := append([]byte(nil), f.Payload...)
+			select {
+			case s.ctrlCh <- Frame{Type: FramePong, Payload: cp}:
+			default:
+			}
+		}
+	case FramePong:
+		if len(f.Payload) == 8 {
+			sentNano := int64(binary.BigEndian.Uint64(f.Payload))
+			rtt := time.Since(time.Unix(0, sentNano))
+			if rtt > 0 && rtt < 10*time.Second {
+				prev := s.rttMicros.Swap(rtt.Microseconds())
+				if prev == 0 && s.cb.onRTT != nil {
+					s.cb.onRTT()
 				}
 			}
-		case FramePong:
-			if len(f.Payload) == 8 {
-				sentNano := int64(binary.BigEndian.Uint64(f.Payload))
-				rtt := time.Since(time.Unix(0, sentNano))
-				if rtt > 0 && rtt < 10*time.Second {
-					prev := s.rttMicros.Swap(rtt.Microseconds())
-					if prev == 0 && s.cb.onRTT != nil {
-						s.cb.onRTT()
-					}
-				}
+		}
+	case FrameHelloUpdate:
+		var upd HelloUpdatePayload
+		if json.Unmarshal(f.Payload, &upd) == nil {
+			changed := false
+			s.mu.Lock()
+			if a := upd.Alias; a != "" && a != s.hello.Alias {
+				s.hello.Alias = a
+				changed = true
 			}
-		case FrameClipText:
-			wantAck := f.Flags&FlagWantAck != 0 && f.StreamID != 0
-			if s.cb.autoAccept != nil && !s.cb.autoAccept() {
-				if wantAck {
-					s.replyAck(f.StreamID, StreamAck{OK: false, Error: "auto-receive paused"})
-				}
-				continue
+			if len(upd.Endpoints) > 0 {
+				s.hello.Endpoints = upd.Endpoints
 			}
-			rawTxt, err := unpackPaddedText(f.Payload, f.Flags)
-			if err != nil {
-				if wantAck {
-					s.replyAck(f.StreamID, StreamAck{OK: false, Error: err.Error()})
-				}
-				continue
+			s.mu.Unlock()
+			if s.cb.onHelloUpdate != nil {
+				s.cb.onHelloUpdate(s, upd)
+			} else if changed && s.cb.onRTT != nil {
+				s.cb.onRTT()
 			}
-			txt := string(rawTxt)
-			if txt == "" {
-				if wantAck {
-					s.replyAck(f.StreamID, StreamAck{OK: false, Error: "empty clipboard text"})
-				}
-				continue
-			}
-			if s.cb.onClipText == nil {
-				if wantAck {
-					s.replyAck(f.StreamID, StreamAck{OK: false, Error: "clipboard handler unavailable"})
-				}
-				continue
-			}
-			var ackFn func(error)
+		}
+	case FramePeerMesh:
+		var mesh PeerMeshPayload
+		if json.Unmarshal(f.Payload, &mesh) == nil && s.cb.onPeerMesh != nil {
+			s.cb.onPeerMesh(s, mesh)
+		}
+	case FrameClipText:
+		wantAck := f.Flags&FlagWantAck != 0 && f.StreamID != 0
+		if s.cb.autoAccept != nil && !s.cb.autoAccept() {
 			if wantAck {
-				sid := f.StreamID
-				var once sync.Once
-				ackFn = func(err error) {
-					once.Do(func() {
-						if err != nil {
-							s.replyAck(sid, StreamAck{OK: false, Error: err.Error()})
-							return
-						}
-						s.replyAck(sid, StreamAck{OK: true})
-					})
-				}
+				s.replyAck(f.StreamID, StreamAck{OK: false, Error: "auto-receive paused"})
 			}
-			s.cb.onClipText(s.Info(), ClipTextRequest{
-				Text:  txt,
-				Quiet: f.Flags&FlagQuiet != 0,
-				Ack:   ackFn,
-			})
-		case FrameSmallFile:
-			s.handleSmallFile(f)
-		case FrameSmallBatch, FrameMediaBatch:
-			s.handleSmallBatch(f)
-		case FrameStreamOpen:
-			s.handleStreamOpen(f)
-		case FrameStreamResume:
-			var res StreamResume
-			if json.Unmarshal(f.Payload, &res) == nil {
-				s.mu.Lock()
-				ch := s.resumeWait[f.StreamID]
-				delete(s.resumeWait, f.StreamID)
-				s.mu.Unlock()
-				if ch != nil {
-					ch <- res
-					close(ch)
-				}
+			return
+		}
+		rawTxt, err := unpackPaddedText(f.Payload, f.Flags)
+		if err != nil {
+			if wantAck {
+				s.replyAck(f.StreamID, StreamAck{OK: false, Error: err.Error()})
 			}
-		case FrameStreamData:
-			s.handleStreamData(f)
-		case FrameStreamClose:
-			s.handleStreamClose(f)
-		case FrameStreamAbort:
-			s.handleStreamAbort(f.StreamID)
-		case FramePublishDraft:
-			s.handlePublishDraft(f)
-		case FramePublishAck:
-			var ack PublishAck
-			if json.Unmarshal(f.Payload, &ack) == nil {
-				s.mu.Lock()
-				ch := s.pubAckWait[f.StreamID]
-				delete(s.pubAckWait, f.StreamID)
-				s.mu.Unlock()
-				if ch != nil {
-					ch <- ack
-					close(ch)
-				}
+			return
+		}
+		txt := string(rawTxt)
+		if txt == "" {
+			if wantAck {
+				s.replyAck(f.StreamID, StreamAck{OK: false, Error: "empty clipboard text"})
 			}
-		case FrameStreamAck:
-			var ack StreamAck
-			if json.Unmarshal(f.Payload, &ack) == nil {
-				s.mu.Lock()
-				ch := s.ackWait[f.StreamID]
-				delete(s.ackWait, f.StreamID)
-				s.mu.Unlock()
-				if ch != nil {
-					ch <- ack
-					close(ch)
-				}
+			return
+		}
+		if s.cb.onClipText == nil {
+			if wantAck {
+				s.replyAck(f.StreamID, StreamAck{OK: false, Error: "clipboard handler unavailable"})
+			}
+			return
+		}
+		var ackFn func(error)
+		if wantAck {
+			sid := f.StreamID
+			var once sync.Once
+			ackFn = func(err error) {
+				once.Do(func() {
+					if err != nil {
+						s.replyAck(sid, StreamAck{OK: false, Error: err.Error()})
+						return
+					}
+					s.replyAck(sid, StreamAck{OK: true})
+				})
+			}
+		}
+		s.cb.onClipText(s.Info(), ClipTextRequest{
+			Text:  txt,
+			Quiet: f.Flags&FlagQuiet != 0,
+			Ack:   ackFn,
+		})
+	case FrameSmallFile:
+		s.handleSmallFile(f)
+	case FrameSmallBatch, FrameMediaBatch:
+		s.handleSmallBatch(f)
+	case FrameStreamOpen:
+		s.handleStreamOpen(f)
+	case FrameStreamResume:
+		var res StreamResume
+		if json.Unmarshal(f.Payload, &res) == nil {
+			s.mu.Lock()
+			ch := s.resumeWait[f.StreamID]
+			delete(s.resumeWait, f.StreamID)
+			s.mu.Unlock()
+			if ch != nil {
+				ch <- res
+				close(ch)
+			}
+		}
+	case FrameStreamData:
+		s.handleStreamData(f)
+	case FrameStreamClose:
+		s.handleStreamClose(f)
+	case FrameStreamAbort:
+		s.handleStreamAbort(f.StreamID)
+	case FramePublishDraft:
+		s.handlePublishDraft(f)
+	case FramePublishAck:
+		var ack PublishAck
+		if json.Unmarshal(f.Payload, &ack) == nil {
+			s.mu.Lock()
+			ch := s.pubAckWait[f.StreamID]
+			delete(s.pubAckWait, f.StreamID)
+			s.mu.Unlock()
+			if ch != nil {
+				ch <- ack
+				close(ch)
+			}
+		}
+	case FrameStreamAck:
+		var ack StreamAck
+		if json.Unmarshal(f.Payload, &ack) == nil {
+			s.mu.Lock()
+			ch := s.ackWait[f.StreamID]
+			delete(s.ackWait, f.StreamID)
+			s.mu.Unlock()
+			if ch != nil {
+				ch <- ack
+				close(ch)
 			}
 		}
 	}
@@ -727,7 +793,7 @@ func (s *PeerSession) handleSmallBatch(f Frame) {
 
 	if s.cb.onProgress != nil && !allQuiet && len(prepared) > 0 {
 		s.cb.onProgress(TransferProgress{
-			PeerAlias: s.hello.Alias,
+			PeerAlias: s.peerAlias(),
 			FileName:  prepared[len(prepared)-1].Entry.Name,
 			Direction: "in",
 			Bytes:     totalBytes,
@@ -800,7 +866,7 @@ func (s *PeerSession) handleStreamOpen(f Frame) {
 		return
 	}
 
-	wantResume := f.Flags&FlagCanResume != 0 && meta.TransferID != "" && s.wireVer >= ProtocolVersion
+	wantResume := f.Flags&FlagCanResume != 0 && meta.TransferID != ""
 	pw, err := openPartWriter(dir, meta.Name, finalPath, meta.Size, meta.TransferID, wantResume)
 	if err != nil {
 		s.replyAck(f.StreamID, StreamAck{OK: false, Error: err.Error()})
@@ -867,7 +933,7 @@ func (s *PeerSession) handleStreamData(f Frame) {
 	if s.cb.onProgress != nil && !st.quiet && time.Since(st.lastTick) >= 75*time.Millisecond {
 		st.lastTick = time.Now()
 		s.cb.onProgress(TransferProgress{
-			PeerAlias: s.hello.Alias,
+			PeerAlias: s.peerAlias(),
 			FileName:  st.meta.Name,
 			Direction: "in",
 			Bytes:     st.part.written,
@@ -917,7 +983,7 @@ func (s *PeerSession) deliverCommittedFile(streamID uint32, meta StreamMeta, qui
 	}
 	if s.cb.onProgress != nil && !quiet {
 		s.cb.onProgress(TransferProgress{
-			PeerAlias: s.hello.Alias,
+			PeerAlias: s.peerAlias(),
 			FileName:  meta.Name,
 			Direction: "in",
 			Bytes:     written,
@@ -1050,10 +1116,29 @@ func (s *PeerSession) replyPublishAck(streamID uint32, ack PublishAck) {
 }
 
 func (s *PeerSession) jsonPayload(v any) []byte {
-	if s.wireVer >= ProtocolVersion {
-		return mustPaddedJSON(v)
+	return mustPaddedJSON(v)
+}
+
+func (s *PeerSession) SendHelloUpdate(upd HelloUpdatePayload) {
+	if !s.supportsHelloUpdate() {
+		return
 	}
-	return mustJSON(v)
+	f := Frame{Type: FrameHelloUpdate, Payload: s.jsonPayload(upd)}
+	select {
+	case s.ctrlCh <- f:
+	default:
+	}
+}
+
+func (s *PeerSession) SendPeerMesh(mesh PeerMeshPayload) {
+	if !s.supportsPeerMesh() || len(mesh.Peers) == 0 {
+		return
+	}
+	f := Frame{Type: FramePeerMesh, Payload: s.jsonPayload(mesh)}
+	select {
+	case s.ctrlCh <- f:
+	default:
+	}
 }
 
 // SendPublish sends a draft whose media streams were already acknowledged.
@@ -1104,10 +1189,8 @@ func (s *PeerSession) replyResume(streamID uint32, res StreamResume) {
 }
 
 func (s *PeerSession) packClipPayload(raw []byte, baseFlags uint16) ([]byte, uint16) {
-	if s.wireVer >= ProtocolVersion {
-		if padded, ok := packPaddedText(raw); ok {
-			return padded, baseFlags | FlagHasMetaPad
-		}
+	if padded, ok := packPaddedText(raw); ok {
+		return padded, baseFlags | FlagHasMetaPad
 	}
 	return raw, baseFlags
 }
@@ -1177,7 +1260,7 @@ func (s *PeerSession) beginSmallFile(ctx context.Context, meta StreamMeta, flags
 	sid := s.allocStreamID()
 	sum := sha256.Sum256(data)
 	meta.Size = int64(len(data))
-	payload, err := encodeSmallFilePayload(meta, sum[:], data)
+	frame, err := newSmallFileFrame(sid, flags, meta, sum[:], data)
 	if err != nil {
 		return nil, err
 	}
@@ -1186,12 +1269,7 @@ func (s *PeerSession) beginSmallFile(ctx context.Context, meta StreamMeta, flags
 	s.ackWait[sid] = ackCh
 	s.mu.Unlock()
 
-	if err := s.enqueueFast(ctx, Frame{
-		Type:     FrameSmallFile,
-		Flags:    flags,
-		StreamID: sid,
-		Payload:  payload,
-	}); err != nil {
+	if err := s.enqueueFast(ctx, frame); err != nil {
 		s.mu.Lock()
 		delete(s.ackWait, sid)
 		s.mu.Unlock()
@@ -1210,24 +1288,22 @@ func (s *PeerSession) beginMediaBatch(ctx context.Context, entries []SmallBatchE
 
 func (s *PeerSession) beginArchiveBatch(ctx context.Context, ft FrameType, entries []SmallBatchEntry, fastTier bool) (*smallFileTicket, error) {
 	sid := s.allocStreamID()
-	payload, err := encodeSmallBatchPayload(entries, sha256.Sum256)
+	frame, totalBytes, err := newArchiveBatchFrame(ft, sid, entries)
 	if err != nil {
+		for i := range entries {
+			entries[i].releasePool()
+		}
 		return nil, err
 	}
-	var totalBytes int64
-	for _, e := range entries {
-		totalBytes += int64(len(e.Data))
+	// Ownership of entries' pooled buffers now belongs to frame.batchEntries; clear caller slice headers.
+	for i := range entries {
+		entries[i].poolBuf = nil
 	}
 	ackCh := make(chan StreamAck, 1)
 	s.mu.Lock()
 	s.ackWait[sid] = ackCh
 	s.mu.Unlock()
 
-	frame := Frame{
-		Type:     ft,
-		StreamID: sid,
-		Payload:  payload,
-	}
 	var qerr error
 	if fastTier {
 		qerr = s.enqueueFast(ctx, frame)
@@ -1276,13 +1352,15 @@ func (s *PeerSession) SendStream(ctx context.Context, meta StreamMeta, flags uin
 	// Fast path: <= 256 KiB small files & clipboard images travel in a single atomic FrameSmallFile
 	// over Tier-2 fastCh, bypassing 3-frame open/data/close setup and preempting bulk video chunks.
 	if s.supportsSmallFile() && meta.Size >= 0 && meta.Size <= SmallFileMaxBytes {
-		data := make([]byte, meta.Size)
+		data, pooled := borrowSizedBuf(int(meta.Size))
 		n, rerr := io.ReadFull(r, data)
 		if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
+			releaseSizedBuf(pooled)
 			return StreamAck{}, rerr
 		}
 		data = data[:n]
 		ticket, err := s.beginSmallFile(ctx, meta, flags, data)
+		releaseSizedBuf(pooled)
 		if err != nil {
 			return StreamAck{}, err
 		}

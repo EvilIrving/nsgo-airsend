@@ -25,7 +25,7 @@
   <img src=".github/screenshots/app-multipeer.png" alt="AirSend multi-peer switcher" width="320">
 </p>
 
-AirSend runs on macOS, Windows, Linux, Android, iOS, and Web. It is written in Go with [NSGo](https://github.com/nsgo-dev/nsgo) and uses a custom binary multiplexing protocol called AirPipe v2 (backward-compatible with v1) over mutual TLS 1.3.
+AirSend runs on macOS, Windows, Linux, Android, iOS, and Web. It is written in Go with [NSGo](https://github.com/nsgo-dev/nsgo) and uses a custom binary multiplexing protocol called AirPipe v3 over mutual TLS 1.3.
 
 ## Features
 
@@ -61,18 +61,19 @@ Available builds in `v0.5.0`:
 - iOS (`airsend-0.5.0-ios.ipa`, unsigned, sideload with your own signing identity)
 - Web (`airsend-0.5.0-web.zip`)
 
-## How AirPipe v2 works
+## How AirPipe v3 works
 
-Each device generates and stores an Ed25519 key pair on first launch (`NodeID = SHA256(pubKey)[:16]`). Connections run over a persistent TCP + mutual TLS 1.3 socket on port `53319` with `TCP_NODELAY`, 4 MiB socket buffers, and TLS 1.3 session resumption across network roams. Certificates carry an empty Subject so no device name or static identifier appears outside encrypted handshake records, and ALPN (`airpipe/2`, `airpipe/1`) negotiates backward compatibility automatically.
+Each device generates and stores an Ed25519 key pair on first launch (`NodeID = SHA256(pubKey)[:16]`). Connections run over a persistent TCP + mutual TLS 1.3 socket on port `53319` with `TCP_NODELAY`, 4 MiB socket buffers, and TLS 1.3 session resumption across network roams. Certificates carry an empty Subject so no device name or static identifier appears outside encrypted handshake records, and ALPN (`airpipe/3`) enforces protocol version parity.
 
-Frames use a fixed 14-byte header (`"AP" | Ver(1) | Type(1) | Flags(2) | StreamID(4) | Len(4)`) with three-tier priority scheduling: control frames (`PING`/`PONG`, 64-byte padded clipboard text, `STREAM_ACK`/`RESUME`/`ABORT`) preempt quick small-file frames (`FrameSmallFile` for single `<= 256 KiB` files, and zero-JSON binary `FrameSmallBatch` archives coalescing up to 128 small files / `768 KiB` per frame with 16-worker parallel disk prefetching and directory-indexed `O_EXCL` parallel writes), which in turn preempt `512 KiB` pooled bulk video chunks. Large video transfers checkpoint `.part.<tid>` progress every `4 MiB` and automatically resume from the verified prefix SHA-256 offset if Wi-Fi or a mobile hotspot drops mid-stream.
+Frames use a fixed 14-byte header (`"AP" | Ver(1) | Type(1) | Flags(2) | StreamID(4) | Len(4)`) with three-tier priority scheduling: control frames (`PING`/`PONG` evidence-of-life heartbeats, `FrameHelloUpdate` zero-drop live alias/interface updates, `FramePeerMesh` cross-subnet peer gossip, 64-byte padded clipboard text, `STREAM_ACK`/`RESUME`/`ABORT`) preempt quick small-file frames (`FrameSmallFile` for single `<= 256 KiB` files, and zero-JSON binary `FrameSmallBatch` archives coalescing up to 128 small files / `768 KiB` per frame with 16-worker parallel disk prefetching and directory-indexed `O_EXCL` parallel writes), which in turn preempt `512 KiB` pooled bulk video chunks. Large video transfers checkpoint `.part.<tid>` progress every `4 MiB` and automatically resume from the verified prefix SHA-256 offset if Wi-Fi or a mobile hotspot drops mid-stream.
 
-Discovery combines four layers:
+Discovery combines five zero-config layers:
 
-1. Opaque 22-byte UDP beacons (`AP02`) carrying only the listen port, an 8-byte random salt, and a blinded token—exposing zero cleartext device aliases or static `NodeID`s on shared Wi-Fi, with automatic salt rotation on network switches.
+1. Opaque 22-byte UDP beacons (`AP03`) over IPv4 broadcast/multicast (`239.255.77.77`) and IPv6 link-local multicast (`ff02::4150`), carrying only the listen port, an 8-byte random salt, and a blinded token—exposing zero cleartext device aliases or static `NodeID`s on shared Wi-Fi.
 2. Bonjour/NSD advertisement and browsing for `_airpipe._tcp`.
-3. Cached historical peer endpoints ordered by physical LAN interface tier.
-4. A `/24` subnet TCP scan across non-virtual interfaces (128 concurrent workers, 180 ms timeout).
+3. Encrypted multi-homing endpoint exchange (`Endpoints` in `HELLO` / `FrameHelloUpdate` plus passive local Tailnet peer lookup), remembering both physical LAN and overlay addresses (Tailscale, ZeroTier, WireGuard) inside the TLS 1.3 tunnel so paired devices reconnect off-LAN and automatically upgrade back to direct Wi-Fi when nearby.
+4. Transitive `FramePeerMesh` gossip across connected peers to bridge routed office/campus VLANs without manual IP entry.
+5. A `/24` subnet TCP scan across non-virtual interfaces (128 concurrent workers, 180 ms timeout).
 
 When both sides dial at once, connections deduplicate deterministically by `NodeID` order into a single full-duplex socket. If a hotspot firewall blocks one direction, the reachable peer opens the connection and both sides share it.
 

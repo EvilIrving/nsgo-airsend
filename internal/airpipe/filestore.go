@@ -71,7 +71,28 @@ func cleanSegment(seg string) string {
 		runes := []rune(out)
 		out = string(runes[:120])
 	}
+	if isWindowsReservedDeviceName(out) {
+		out = "_" + out
+	}
 	return out
+}
+
+func isWindowsReservedDeviceName(name string) bool {
+	stem := name
+	if i := strings.IndexByte(stem, '.'); i >= 0 {
+		stem = stem[:i]
+	}
+	switch strings.ToUpper(strings.TrimSpace(stem)) {
+	case "CON", "PRN", "AUX", "NUL":
+		return true
+	}
+	if len(stem) == 4 {
+		u := strings.ToUpper(stem)
+		if (strings.HasPrefix(u, "COM") || strings.HasPrefix(u, "LPT")) && u[3] >= '1' && u[3] <= '9' {
+			return true
+		}
+	}
+	return false
 }
 
 func sanitizeTransferToken(tid string) string {

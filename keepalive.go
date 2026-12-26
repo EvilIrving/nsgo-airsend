@@ -102,13 +102,6 @@ func (a *airApp) setupBackgroundAndPermissions() {
 		}
 		a.syncAndroidResidentService()
 	})
-
-	cx.OnExit(func(done func()) {
-		a.stopAndroidResidentService()
-		a.syncTransferWakeLock(false)
-		a.keepAlive.iosLease.Release()
-		done()
-	})
 }
 
 func (a *airApp) refreshPermissionStates() {

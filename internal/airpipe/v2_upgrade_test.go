@@ -31,11 +31,11 @@ func TestAirPipeV2PrivacyBeaconAndZeroIdentityCertificate(t *testing.T) {
 
 	r := newRadar(id.ID, func() int { return 53319 }, nil, nil, nil)
 	pkt1 := r.encodeBeacon()
-	if len(pkt1) != beaconV2Len {
-		t.Fatalf("expected 22-byte opaque AP02 beacon, got %d bytes", len(pkt1))
+	if len(pkt1) != beaconV3Len {
+		t.Fatalf("expected 22-byte opaque AP03 beacon, got %d bytes", len(pkt1))
 	}
-	if string(pkt1[:4]) != "AP02" {
-		t.Fatalf("expected AP02 magic, got %q", string(pkt1[:4]))
+	if string(pkt1[:4]) != "AP03" {
+		t.Fatalf("expected AP03 magic, got %q", string(pkt1[:4]))
 	}
 	if bytes.Contains(pkt1, id.ID[:8]) {
 		t.Fatal("beacon leaked raw NodeID prefix on cleartext UDP")
@@ -354,7 +354,7 @@ func (d *dropOnceReadSeekCloser) Close() error {
 	return d.f.Close()
 }
 
-func TestAirPipeV1BackwardCompatibilityInterop(t *testing.T) {
+func TestAirPipeV3RejectsNonV3FramesAndLegacyALPN(t *testing.T) {
 	dirSrv, dirCli := t.TempDir(), t.TempDir()
 	idSrv, err := LoadIdentity(filepath.Join(dirSrv, "id"))
 	if err != nil {
@@ -365,93 +365,31 @@ func TestAirPipeV1BackwardCompatibilityInterop(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	gotClip := make(chan string, 1)
-	gotFile := make(chan ReceivedFile, 1)
-
 	busSrv, err := StartBus(BusConfig{
-		Identity:       idSrv,
-		Alias:          func() string { return "V2-Host" },
-		Addr:           "127.0.0.1:0",
-		ReceiveDir:     func() string { return filepath.Join(dirSrv, "dl") },
-		DisableRadar:   true,
-		OnClipText:     func(_ PeerInfo, txt string) { gotClip <- txt },
-		OnFileReceived: func(_ PeerInfo, rf ReceivedFile) { gotFile <- rf },
+		Identity:     idSrv,
+		Alias:        func() string { return "V3-Host" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(dirSrv, "dl") },
+		DisableRadar: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer busSrv.Stop()
 
-	// Dial using a strict legacy AirPipe v1 client (ALPN "airpipe/1", Frame.Version = 1, unpadded text & 64KB stream).
-	v1TLS := idCli.ClientTLSConfig()
-	v1TLS.NextProtos = []string{ALPNV1}
-	conn, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", busSrv.Port()), v1TLS)
-	if err != nil {
-		t.Fatalf("v1 TLS dial to v2 server failed: %v", err)
-	}
-	defer conn.Close()
-
-	if conn.ConnectionState().NegotiatedProtocol != ALPNV1 {
-		t.Fatalf("expected ALPN %q, got %q", ALPNV1, conn.ConnectionState().NegotiatedProtocol)
+	// Legacy ALPN without "airpipe/3" must be rejected at TLS 1.3 handshake
+	legacyTLS := idCli.ClientTLSConfig()
+	legacyTLS.NextProtos = []string{"airpipe/1", "airpipe/2"}
+	if conn, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", busSrv.Port()), legacyTLS); err == nil {
+		_ = conn.Close()
+		t.Fatal("expected pure AirPipe v3 server to reject non-v3 ALPN handshake")
 	}
 
-	v1Hello := HelloPayload{Alias: "Legacy-V1-Phone", Platform: "Android", ListenPort: 53319}
-	if err := writeFrameVersion(conn, ProtocolVersionV1, Frame{Type: FrameHello, Payload: mustJSON(v1Hello)}); err != nil {
-		t.Fatal(err)
-	}
-	srvHelloFrame, err := readFrame(conn)
-	if err != nil || srvHelloFrame.Version != ProtocolVersionV1 || srvHelloFrame.Type != FrameHello {
-		t.Fatalf("expected v1 HELLO from v2 server, got ver=%d type=%v err=%v", srvHelloFrame.Version, srvHelloFrame.Type, err)
-	}
-
-	// Send v1 unpadded clipboard text
-	if err := writeFrameVersion(conn, ProtocolVersionV1, Frame{Type: FrameClipText, Payload: []byte("v1-compat-clip")}); err != nil {
-		t.Fatal(err)
-	}
-	if got := <-gotClip; got != "v1-compat-clip" {
-		t.Fatalf("v1 clip text mismatch: %q", got)
-	}
-
-	// Send v1 3-frame small file stream -> v2 server accepts cleanly and replies with v1 ACK
-	payload := []byte("legacy-v1-small-file-body")
-	sum := sha256.Sum256(payload)
-	meta := StreamMeta{Kind: StreamFile, Name: "v1.txt", Size: int64(len(payload))}
-	if err := writeFrameVersion(conn, ProtocolVersionV1, Frame{Type: FrameStreamOpen, StreamID: 7, Payload: mustJSON(meta)}); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeFrameVersion(conn, ProtocolVersionV1, Frame{Type: FrameStreamData, StreamID: 7, Payload: payload}); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeFrameVersion(conn, ProtocolVersionV1, Frame{Type: FrameStreamClose, StreamID: 7, Payload: sum[:]}); err != nil {
-		t.Fatal(err)
-	}
-
-	rf := <-gotFile
-	saved, err := os.ReadFile(rf.Path)
-	if err != nil || !bytes.Equal(saved, payload) {
-		t.Fatalf("v1->v2 file corrupted: err=%v got=%q", err, string(saved))
-	}
-
-	// Verify server sends v1 frames back when pushing to the v1 peer
-	readDone := make(chan Frame, 1)
-	go func() {
-		for {
-			f, err := readFrame(conn)
-			if err != nil {
-				return
-			}
-			if f.Type == FrameClipText {
-				readDone <- f
-				return
-			}
-		}
-	}()
-	if err := busSrv.PushClipText(context.Background(), idCli.ID, "from-v2-to-v1", false); err != nil {
-		t.Fatal(err)
-	}
-	outF := <-readDone
-	if outF.Version != ProtocolVersionV1 || outF.Flags&FlagHasMetaPad != 0 || string(outF.Payload) != "from-v2-to-v1" {
-		t.Fatalf("expected unpadded v1 frame to legacy peer, got ver=%d flags=%x payload=%q", outF.Version, outF.Flags, string(outF.Payload))
+	// Non-v3 wire frame header must be rejected by readFrame
+	var buf bytes.Buffer
+	buf.Write([]byte{'A', 'P', 2, byte(FramePing), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0})
+	if _, err := readFrame(&buf); err == nil {
+		t.Fatal("expected readFrame to reject non-v3 frame version")
 	}
 }
 
@@ -598,11 +536,12 @@ func BenchmarkAirPipeSmallFilesBatchV1VsV2(b *testing.B) {
 			DisableRadar: true,
 		}
 		switch mode {
-		case "v1":
-			cfgA.ForceProtocolVersion = ProtocolVersionV1
-			cfgB.ForceProtocolVersion = ProtocolVersionV1
-		case "v2_single":
-			singleCaps := CapSmallFile | CapResume | CapLargeChunk
+		case "stream_3frame":
+			noSmallCaps := uint32(CapResume | CapLargeChunk)
+			cfgA.AdvertiseCaps = &noSmallCaps
+			cfgB.AdvertiseCaps = &noSmallCaps
+		case "v3_single":
+			singleCaps := uint32(CapSmallFile | CapResume | CapLargeChunk)
 			cfgA.AdvertiseCaps = &singleCaps
 			cfgB.AdvertiseCaps = &singleCaps
 		}
@@ -638,9 +577,9 @@ func BenchmarkAirPipeSmallFilesBatchV1VsV2(b *testing.B) {
 		}
 	}
 
-	b.Run("V1_Sequential_3Frame_64KB", func(b *testing.B) { runBench(b, "v1") })
-	b.Run("V2_SingleFrame_FastCh", func(b *testing.B) { runBench(b, "v2_single") })
-	b.Run("V2_CoalescedBatch_ParallelCommit", func(b *testing.B) { runBench(b, "v2_batch") })
+	b.Run("Stream_Sequential_3Frame", func(b *testing.B) { runBench(b, "stream_3frame") })
+	b.Run("V3_SingleFrame_FastCh", func(b *testing.B) { runBench(b, "v3_single") })
+	b.Run("V3_CoalescedBatch_ParallelCommit", func(b *testing.B) { runBench(b, "v3_batch") })
 }
 
 func BenchmarkAirPipeMassive512SmallFiles(b *testing.B) {
@@ -738,8 +677,8 @@ func TestAirPipeV2Massive512FilesSimulatedWiFiRTTComparison(t *testing.T) {
 
 		srcDir := filepath.Join(dirA, "src")
 		nFiles := fileCount
-		if mode == "v1" {
-			nFiles = 64 // 64 files on v1 already takes ~300ms+ over 4ms RTT; scale to 512 for apple-to-apple check
+		if mode == "stream_3frame" {
+			nFiles = 64
 		}
 		files := make([]OutgoingFile, nFiles)
 		for i := 0; i < nFiles; i++ {
@@ -771,11 +710,12 @@ func TestAirPipeV2Massive512FilesSimulatedWiFiRTTComparison(t *testing.T) {
 			DisableRadar: true,
 		}
 		switch mode {
-		case "v1":
-			cfgA.ForceProtocolVersion = ProtocolVersionV1
-			cfgB.ForceProtocolVersion = ProtocolVersionV1
-		case "v2_single":
-			singleCaps := CapSmallFile | CapResume | CapLargeChunk
+		case "stream_3frame":
+			noSmallCaps := uint32(CapResume | CapLargeChunk)
+			cfgA.AdvertiseCaps = &noSmallCaps
+			cfgB.AdvertiseCaps = &noSmallCaps
+		case "v3_single":
+			singleCaps := uint32(CapSmallFile | CapResume | CapLargeChunk)
 			cfgA.AdvertiseCaps = &singleCaps
 			cfgB.AdvertiseCaps = &singleCaps
 		}
@@ -824,17 +764,17 @@ func TestAirPipeV2Massive512FilesSimulatedWiFiRTTComparison(t *testing.T) {
 			t.Fatalf("%s failed: %v", mode, err)
 		}
 		elapsed := time.Since(start)
-		if mode == "v1" {
+		if mode == "stream_3frame" {
 			return elapsed * time.Duration(fileCount/nFiles)
 		}
 		return elapsed
 	}
 
-	dV1 := measure("v1")
-	dSingle := measure("v2_single")
-	dBatch := measure("v2_batch")
-	t.Logf("512 x 2KiB over 4ms Wi-Fi RTT: v1(est)=%v | v2_single=%v | v2_batch=%v (%.1fx faster than v2_single, %.1fx faster than v1)",
-		dV1, dSingle, dBatch, float64(dSingle)/float64(dBatch), float64(dV1)/float64(dBatch))
+	dStream := measure("stream_3frame")
+	dSingle := measure("v3_single")
+	dBatch := measure("v3_batch")
+	t.Logf("512 x 2KiB over 4ms Wi-Fi RTT: stream(est)=%v | v3_single=%v | v3_batch=%v (%.1fx faster than v3_single, %.1fx faster than stream)",
+		dStream, dSingle, dBatch, float64(dSingle)/float64(dBatch), float64(dStream)/float64(dBatch))
 	if dBatch >= dSingle {
 		t.Fatalf("expected FrameSmallBatch (%v) to beat single-file pipeline (%v) over 4ms RTT", dBatch, dSingle)
 	}
@@ -879,7 +819,7 @@ func BenchmarkAirPipeLargeVideoStreamV1VsV2(b *testing.B) {
 		blob[i] = byte(i)
 	}
 
-	runBench := func(b *testing.B, forceV1 bool) {
+	runBench := func(b *testing.B) {
 		dirA, dirB := b.TempDir(), b.TempDir()
 		idA, _ := LoadIdentity(filepath.Join(dirA, "id"))
 		idB, _ := LoadIdentity(filepath.Join(dirB, "id"))
@@ -898,10 +838,6 @@ func BenchmarkAirPipeLargeVideoStreamV1VsV2(b *testing.B) {
 			Addr:         "127.0.0.1:0",
 			ReceiveDir:   func() string { return dlB },
 			DisableRadar: true,
-		}
-		if forceV1 {
-			cfgA.ForceProtocolVersion = ProtocolVersionV1
-			cfgB.ForceProtocolVersion = ProtocolVersionV1
 		}
 
 		busA, err := StartBus(cfgA)
@@ -943,6 +879,5 @@ func BenchmarkAirPipeLargeVideoStreamV1VsV2(b *testing.B) {
 		}
 	}
 
-	b.Run("V1_64KB_Unpooled", func(b *testing.B) { runBench(b, true) })
-	b.Run("V2_512KB_PooledBuffered", func(b *testing.B) { runBench(b, false) })
+	b.Run("V3_512KB_PooledBuffered", func(b *testing.B) { runBench(b) })
 }

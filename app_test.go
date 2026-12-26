@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -886,4 +888,122 @@ func TestSettingsSheetSwitchAndCloseInCompactPanel(t *testing.T) {
 	// 3. Close settings sheet
 	app.Press("id:btn-close-settings")
 	app.WaitUntil(2*time.Second, func() bool { return !sheetOpen.Load() })
+}
+
+func TestDesktopQuitEntryAndCleanShutdown(t *testing.T) {
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	opts := []nsgotest.Option{nsgotest.Size(376, 470)}
+	if nsgotest.Target() == "" {
+		opts = append(opts, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
+	}
+	var inst *airApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemOn})
+		inst = newAirApp(cx)
+		return inst.renderSurface(cx, true)
+	}, opts...)
+
+	// Attach a real local Bus + IPC ctl.sock to verify clean teardown on quit.
+	tmpDir := t.TempDir()
+	id, err := airpipe.LoadIdentity(filepath.Join(tmpDir, "id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bus, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:     id,
+		Alias:        func() string { return "DesktopQuitHost" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(tmpDir, "dl") },
+		DisableRadar: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bus.Stop()
+	port := bus.Port()
+
+	// Use /tmp short path so Unix domain socket stays well under 104-byte sun_path limit on macOS.
+	sockDir, err := os.MkdirTemp("/tmp", "airsend-q-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(sockDir)
+	sockPath := filepath.Join(sockDir, "ctl.sock")
+	ipc, err := bus.StartIPCServer(sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(sockPath); err != nil {
+		t.Fatalf("expected ctl.sock to exist before quit: %v", err)
+	}
+
+	canceled := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-ctx.Done()
+		close(canceled)
+	}()
+
+	inst.transferMu.Lock()
+	inst.transferCancel = cancel
+	inst.transferMu.Unlock()
+	inst.busMu.Lock()
+	inst.bus = bus
+	inst.ipc = ipc
+	inst.busMu.Unlock()
+
+	app.Press("id:btn-settings")
+	app.WaitFor("id:btn-quit-app", 2*time.Second)
+
+	// Verify the quit button is immediately visible inside the 376x470 compact tray popover without scrolling.
+	quitBounds := app.Find("id:btn-quit-app").Frame
+	if quitBounds.Origin.Y < 0 || quitBounds.Origin.Y+quitBounds.Size.Height > 470 {
+		t.Fatalf("btn-quit-app out of viewport in 376x470 compact panel: %+v", quitBounds)
+	}
+
+	if shotDir := os.Getenv("AIRSEND_SCREENSHOT_DIR"); shotDir != "" {
+		time.Sleep(320 * time.Millisecond)
+		if png := app.CapturePNG(); len(png) > 0 {
+			_ = os.WriteFile(filepath.Join(shotDir, "desktop_settings_quit.png"), png, 0o644)
+		}
+	} else {
+		time.Sleep(320 * time.Millisecond)
+	}
+
+	app.Press("id:btn-quit-app")
+	app.WaitUntil(2*time.Second, func() bool { return app.Quits == 1 })
+
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("expected in-flight transfer context to be canceled on quit")
+	}
+	if _, err := os.Stat(sockPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected ctl.sock removed on quit, stat err=%v", err)
+	}
+	if conn, dialErr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 200*time.Millisecond); dialErr == nil {
+		_ = conn.Close()
+		t.Fatal("expected AirPipe TCP listener closed after quit")
+	}
+
+	if nsgotest.Target() == "" {
+		// Verify mobile surfaces do not expose a desktop quit button, while Windows/Linux mod+q shortcut quits cleanly.
+		iosApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			mInst := newAirApp(cx)
+			return mInst.renderSurface(cx, false)
+		}, nsgotest.Environment(core.Environment{OS: core.OSIOS}), nsgotest.Size(390, 780))
+		iosApp.Press("id:btn-settings")
+		iosApp.WaitFor("id:settings-sheet", 2*time.Second)
+		if iosApp.Exists("id:btn-quit-app") {
+			t.Fatal("btn-quit-app must not appear on iOS")
+		}
+
+		winApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			wInst := newAirApp(cx)
+			return wInst.renderSurface(cx, false)
+		}, nsgotest.Environment(core.Environment{OS: core.OSWindows}), nsgotest.Size(430, 540))
+		winApp.Key("mod+q")
+		winApp.WaitUntil(2*time.Second, func() bool { return winApp.Quits == 1 })
+	}
 }

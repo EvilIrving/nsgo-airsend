@@ -1,6 +1,7 @@
 package airpipe
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -10,11 +11,11 @@ import (
 )
 
 const (
-	DefaultPort       = 53319
-	MulticastGroup    = "239.255.77.77"
-	BonjourService    = "_airpipe._tcp"
-	ProtocolVersionV1 = 1
-	ProtocolVersion   = 2
+	DefaultPort         = 53319
+	MulticastGroup      = "239.255.77.77"
+	MulticastGroupV6    = "ff02::4150"
+	BonjourService      = "_airpipe._tcp"
+	ProtocolVersion     = 3
 
 	HeaderSize          = 14
 	SmallFileMaxBytes   = 256 << 10 // <= 256 KiB files travel in FrameSmallFile or coalesced FrameSmallBatch over fastCh
@@ -23,10 +24,8 @@ const (
 	MediaFileMaxBytes   = 8 << 20   // <= 8 MiB photos / Live Photo clips / Motion Photos eligible for coalesced FrameMediaBatch
 	MediaBatchMaxBytes  = 12 << 20  // target coalesced payload size per FrameMediaBatch on dataCh (3-6 HEIC/JPG photos per frame)
 	MediaBatchMaxFiles  = 64        // max photos/clips packed into one binary FrameMediaBatch
-	ChunkSizeV1         = 64 << 10  // 64 KiB legacy v1 frame chunk
-	ChunkSize           = 512 << 10 // 512 KiB v2 multiplexed bulk frame chunk (8x lower frame overhead)
-	MaxFramePayloadV1   = 256 << 10 // 256 KiB ceiling per v1 frame
-	MaxFramePayload     = 16 << 20  // 16 MiB ceiling per v2 frame (fits MediaBatchMaxBytes + headers)
+	ChunkSize           = 512 << 10 // 512 KiB v3 multiplexed bulk frame chunk
+	MaxFramePayload     = 16 << 20  // 16 MiB ceiling per v3 frame (fits MediaBatchMaxBytes + headers)
 	SocketBufferBytes   = 4 << 20   // 4 MiB TCP send/receive kernel buffer target for Wi-Fi 6/6E/7 BDP
 	ResumeCheckpointMin = 4 << 20   // flush durable resume checkpoint every 4 MiB on large files
 )
@@ -42,6 +41,8 @@ const (
 	FrameHello        FrameType = 0x01
 	FramePing         FrameType = 0x02
 	FramePong         FrameType = 0x03
+	FrameHelloUpdate  FrameType = 0x04
+	FramePeerMesh     FrameType = 0x05
 	FrameClipText     FrameType = 0x10
 	FrameStreamOpen   FrameType = 0x20
 	FrameStreamData   FrameType = 0x21
@@ -74,14 +75,76 @@ const (
 )
 
 const (
-	CapSmallFile  uint32 = 1 << 0
-	CapResume     uint32 = 1 << 1
-	CapLargeChunk uint32 = 1 << 2
-	CapSmallBatch uint32 = 1 << 3
-	CapMediaBatch uint32 = 1 << 4
+	CapSmallFile   uint32 = 1 << 0
+	CapResume      uint32 = 1 << 1
+	CapLargeChunk  uint32 = 1 << 2
+	CapSmallBatch  uint32 = 1 << 3
+	CapMediaBatch  uint32 = 1 << 4
+	CapEndpointMap uint32 = 1 << 5
+	CapPeerMesh    uint32 = 1 << 6
+	CapHelloUpdate uint32 = 1 << 7
 )
 
-const DefaultCapabilities = CapSmallFile | CapResume | CapLargeChunk | CapSmallBatch | CapMediaBatch
+const DefaultCapabilities = CapSmallFile | CapResume | CapLargeChunk | CapSmallBatch | CapMediaBatch | CapEndpointMap | CapPeerMesh | CapHelloUpdate
+
+type pooledSlice struct {
+	buf  []byte
+	pool *sync.Pool
+}
+
+func newSizedPool(capBytes int) *sync.Pool {
+	var p sync.Pool
+	p.New = func() any {
+		return &pooledSlice{
+			buf:  make([]byte, capBytes),
+			pool: &p,
+		}
+	}
+	return &p
+}
+
+var (
+	pool64K  = newSizedPool(64 << 10)
+	pool256K = newSizedPool(SmallFileMaxBytes)
+	pool512K = newSizedPool(ChunkSize)
+	pool1M   = newSizedPool(1 << 20)
+	pool4M   = newSizedPool(4 << 20)
+	pool8M   = newSizedPool(MediaFileMaxBytes)
+	pool16M  = newSizedPool(MaxFramePayload)
+)
+
+func borrowSizedBuf(size int) ([]byte, *pooledSlice) {
+	if size <= 0 {
+		return nil, nil
+	}
+	var p *sync.Pool
+	switch {
+	case size <= 64<<10:
+		p = pool64K
+	case size <= SmallFileMaxBytes:
+		p = pool256K
+	case size <= ChunkSize:
+		p = pool512K
+	case size <= 1<<20:
+		p = pool1M
+	case size <= 4<<20:
+		p = pool4M
+	case size <= MediaFileMaxBytes:
+		p = pool8M
+	case size <= MaxFramePayload:
+		p = pool16M
+	default:
+		return make([]byte, size), nil
+	}
+	ps := p.Get().(*pooledSlice)
+	return ps.buf[:size], ps
+}
+
+func releaseSizedBuf(ps *pooledSlice) {
+	if ps != nil && ps.pool != nil {
+		ps.pool.Put(ps)
+	}
+}
 
 type Frame struct {
 	Version  uint8
@@ -89,7 +152,16 @@ type Frame struct {
 	Flags    uint16
 	StreamID uint32
 	Payload  []byte
-	poolBuf  *[]byte
+
+	poolBuf      *[]byte
+	sizedPoolBuf *pooledSlice
+
+	// Outbound zero-copy batch archive payload (FrameSmallBatch / FrameMediaBatch).
+	// writeFrameVersion streams entry headers + e.Data + batchSum directly to the socket writer
+	// without allocating or copying into a second 12-16 MiB contiguous frame slice.
+	batchEntries []SmallBatchEntry
+	batchLen     uint32
+	batchSum     [32]byte
 }
 
 func (f *Frame) releasePool() {
@@ -98,6 +170,19 @@ func (f *Frame) releasePool() {
 		f.poolBuf = nil
 		f.Payload = nil
 		chunkPool.Put(b)
+	}
+	if f.sizedPoolBuf != nil {
+		ps := f.sizedPoolBuf
+		f.sizedPoolBuf = nil
+		f.Payload = nil
+		releaseSizedBuf(ps)
+	}
+	if len(f.batchEntries) > 0 {
+		for i := range f.batchEntries {
+			f.batchEntries[i].releasePool()
+			f.batchEntries[i] = SmallBatchEntry{}
+		}
+		f.batchEntries = nil
 	}
 }
 
@@ -113,13 +198,33 @@ func borrowChunkBuf() *[]byte {
 }
 
 type HelloPayload struct {
-	Proto        int    `json:"proto,omitempty"`
-	Caps         uint32 `json:"caps,omitempty"`
-	MaxChunk     int    `json:"maxChunk,omitempty"`
-	Alias        string `json:"alias"`
-	Model        string `json:"model"`
-	Platform     string `json:"platform"`
-	ListenPort   int    `json:"port"`
+	Proto      int      `json:"proto,omitempty"`
+	Caps       uint32   `json:"caps,omitempty"`
+	MaxChunk   int      `json:"maxChunk,omitempty"`
+	Alias      string   `json:"alias"`
+	Model      string   `json:"model"`
+	Platform   string   `json:"platform"`
+	ListenPort int      `json:"port"`
+	Endpoints  []string `json:"endpoints,omitempty"` // v3: self physical LAN + overlay/Tailnet/ULA "host:port" addresses
+}
+
+// HelloUpdatePayload carries live alias, receive-pause, or newly learned local interface endpoints
+// over ctrlCh without tearing down or restarting the persistent TLS 1.3 tunnel (AirPipe v3).
+type HelloUpdatePayload struct {
+	Alias      string   `json:"alias,omitempty"`
+	Endpoints  []string `json:"endpoints,omitempty"`
+	AutoAccept *bool    `json:"autoAccept,omitempty"`
+}
+
+// MeshPeerHint shares encrypted peer-to-peer endpoint hints across connected AirPipe v3 nodes
+// so devices separated by VLANs, AP isolation, or subnets discover each other automatically.
+type MeshPeerHint struct {
+	ID        string   `json:"id"`
+	Endpoints []string `json:"endpoints"`
+}
+
+type PeerMeshPayload struct {
+	Peers []MeshPeerHint `json:"peers"`
 }
 
 type StreamMeta struct {
@@ -159,6 +264,16 @@ type SmallBatchEntry struct {
 	GroupID string
 	SubRole string
 	Data    []byte
+	poolBuf *pooledSlice
+}
+
+func (e *SmallBatchEntry) releasePool() {
+	if e.poolBuf != nil {
+		ps := e.poolBuf
+		e.poolBuf = nil
+		e.Data = nil
+		releaseSizedBuf(ps)
+	}
 }
 
 const batchEntryFlagHasGroup = 1 << 1
@@ -171,10 +286,7 @@ func smallBatchEntryWireSize(e SmallBatchEntry) int {
 	return sz
 }
 
-func maxPayloadForVersion(ver uint8) int {
-	if ver == ProtocolVersionV1 {
-		return MaxFramePayloadV1
-	}
+func maxPayloadForVersion(_ uint8) int {
 	return MaxFramePayload
 }
 
@@ -183,6 +295,77 @@ func writeFrameVersion(w io.Writer, ver uint8, f Frame) error {
 		ver = ProtocolVersion
 	}
 	limit := maxPayloadForVersion(ver)
+	if len(f.batchEntries) > 0 {
+		if int(f.batchLen) > limit {
+			return fmt.Errorf("airpipe: batch frame payload %d exceeds v%d limit %d", f.batchLen, ver, limit)
+		}
+		var hdr16 [HeaderSize + 2]byte
+		hdr16[0] = magic0
+		hdr16[1] = magic1
+		hdr16[2] = ver
+		hdr16[3] = byte(f.Type)
+		binary.BigEndian.PutUint16(hdr16[4:6], f.Flags)
+		binary.BigEndian.PutUint32(hdr16[6:10], f.StreamID)
+		binary.BigEndian.PutUint32(hdr16[10:14], f.batchLen)
+		binary.BigEndian.PutUint16(hdr16[14:16], uint16(len(f.batchEntries)))
+		if _, err := w.Write(hdr16[:]); err != nil {
+			return err
+		}
+		var ehdr [18]byte
+		var ghdr [2]byte
+		for _, e := range f.batchEntries {
+			var ef byte
+			if e.Quiet {
+				ef |= 1
+			}
+			hasGroup := e.GroupID != "" || e.SubRole != ""
+			if hasGroup {
+				ef |= batchEntryFlagHasGroup
+			}
+			ehdr[0] = byte(e.Kind)
+			ehdr[1] = ef
+			binary.BigEndian.PutUint64(ehdr[2:10], uint64(e.ModUnix))
+			binary.BigEndian.PutUint16(ehdr[10:12], uint16(len(e.Name)))
+			binary.BigEndian.PutUint16(ehdr[12:14], uint16(len(e.MIME)))
+			binary.BigEndian.PutUint32(ehdr[14:18], uint32(len(e.Data)))
+			if _, err := w.Write(ehdr[:]); err != nil {
+				return err
+			}
+			if _, err := io.WriteString(w, e.Name); err != nil {
+				return err
+			}
+			if len(e.MIME) > 0 {
+				if _, err := io.WriteString(w, e.MIME); err != nil {
+					return err
+				}
+			}
+			if hasGroup {
+				ghdr[0] = byte(len(e.GroupID))
+				ghdr[1] = byte(len(e.SubRole))
+				if _, err := w.Write(ghdr[:]); err != nil {
+					return err
+				}
+				if len(e.GroupID) > 0 {
+					if _, err := io.WriteString(w, e.GroupID); err != nil {
+						return err
+					}
+				}
+				if len(e.SubRole) > 0 {
+					if _, err := io.WriteString(w, e.SubRole); err != nil {
+						return err
+					}
+				}
+			}
+			if len(e.Data) > 0 {
+				if _, err := w.Write(e.Data); err != nil {
+					return err
+				}
+			}
+		}
+		_, err := w.Write(f.batchSum[:])
+		return err
+	}
+
 	if len(f.Payload) > limit {
 		return fmt.Errorf("airpipe: frame payload %d exceeds v%d limit %d", len(f.Payload), ver, limit)
 	}
@@ -215,12 +398,22 @@ func writeFrame(w io.Writer, f Frame) error {
 }
 
 func readFrame(r io.Reader) (Frame, error) {
-	return readFrameInto(r, nil)
+	return readFrameInternal(r, nil, false)
 }
 
-// readFrameInto reads the next multiplexed frame, reusing scratch for bulk FrameStreamData
-// payloads when cap(scratch) >= length so multi-gigabyte video downloads allocate 0 bytes/chunk.
 func readFrameInto(r io.Reader, scratch []byte) (Frame, error) {
+	return readFrameInternal(r, scratch, false)
+}
+
+// readFramePooled reads the next multiplexed frame, reusing scratch for all frames <= cap(scratch)
+// and borrowing a pooled buffer for larger archive frames (FrameSmallBatch / FrameMediaBatch)
+// so multi-hundred-photo album transfers allocate 0 heap buffers per received batch.
+// The caller MUST invoke f.releasePool() once synchronous frame handling finishes.
+func readFramePooled(r io.Reader, scratch []byte) (Frame, error) {
+	return readFrameInternal(r, scratch, true)
+}
+
+func readFrameInternal(r io.Reader, scratch []byte, allowPool bool) (Frame, error) {
 	var hdr [HeaderSize]byte
 	if _, err := io.ReadFull(r, hdr[:]); err != nil {
 		return Frame{}, err
@@ -229,8 +422,8 @@ func readFrameInto(r io.Reader, scratch []byte) (Frame, error) {
 		return Frame{}, errors.New("airpipe: invalid frame magic")
 	}
 	ver := hdr[2]
-	if ver != ProtocolVersionV1 && ver != ProtocolVersion {
-		return Frame{}, fmt.Errorf("airpipe: unsupported protocol version %d", ver)
+	if ver != ProtocolVersion {
+		return Frame{}, fmt.Errorf("airpipe: unsupported protocol version %d (expected v%d)", ver, ProtocolVersion)
 	}
 	ft := FrameType(hdr[3])
 	length := binary.BigEndian.Uint32(hdr[10:14])
@@ -238,43 +431,52 @@ func readFrameInto(r io.Reader, scratch []byte) (Frame, error) {
 	if length > limit {
 		return Frame{}, fmt.Errorf("airpipe: oversized v%d frame %d (limit %d)", ver, length, limit)
 	}
-	var payload []byte
+	var (
+		payload []byte
+		pooled  *pooledSlice
+	)
 	if length > 0 {
-		if ft == FrameStreamData && int(length) <= cap(scratch) {
+		if allowPool && int(length) <= cap(scratch) {
 			payload = scratch[:length]
+		} else if !allowPool && ft == FrameStreamData && int(length) <= cap(scratch) {
+			payload = scratch[:length]
+		} else if allowPool {
+			payload, pooled = borrowSizedBuf(int(length))
 		} else {
 			payload = make([]byte, length)
 		}
 		if _, err := io.ReadFull(r, payload); err != nil {
+			releaseSizedBuf(pooled)
 			return Frame{}, err
 		}
 	}
 	return Frame{
-		Version:  ver,
-		Type:     ft,
-		Flags:    binary.BigEndian.Uint16(hdr[4:6]),
-		StreamID: binary.BigEndian.Uint32(hdr[6:10]),
-		Payload:  payload,
+		Version:      ver,
+		Type:         ft,
+		Flags:        binary.BigEndian.Uint16(hdr[4:6]),
+		StreamID:     binary.BigEndian.Uint32(hdr[6:10]),
+		Payload:      payload,
+		sizedPoolBuf: pooled,
 	}, nil
 }
 
-// encodeSmallFilePayload packs [uint16 metaLen][metaJSON][32B sha256][rawBytes] into a single frame payload.
-func encodeSmallFilePayload(meta StreamMeta, shaSum []byte, data []byte) ([]byte, error) {
+// newSmallFileFrame packs [uint16 metaLen][metaJSON][32B sha256][rawBytes] into a pooled FrameSmallFile.
+func newSmallFileFrame(sid uint32, flags uint16, meta StreamMeta, shaSum []byte, data []byte) (Frame, error) {
 	if len(shaSum) != 32 {
-		return nil, errors.New("airpipe: small file requires 32-byte SHA-256")
+		return Frame{}, errors.New("airpipe: small file requires 32-byte SHA-256")
 	}
 	metaJSON, err := json.Marshal(meta)
 	if err != nil {
-		return nil, err
+		return Frame{}, err
 	}
 	if len(metaJSON) > 32767 {
-		return nil, errors.New("airpipe: small file metadata too large")
+		return Frame{}, errors.New("airpipe: small file metadata too large")
 	}
 	total := 2 + len(metaJSON) + 32 + len(data)
 	if total > MaxFramePayload {
-		return nil, fmt.Errorf("airpipe: small file frame %d exceeds limit %d", total, MaxFramePayload)
+		return Frame{}, fmt.Errorf("airpipe: small file frame %d exceeds limit %d", total, MaxFramePayload)
 	}
-	out := make([]byte, total)
+	out, pooled := borrowSizedBuf(total)
 	binary.BigEndian.PutUint16(out[0:2], uint16(len(metaJSON)))
 	off := 2
 	copy(out[off:], metaJSON)
@@ -282,7 +484,91 @@ func encodeSmallFilePayload(meta StreamMeta, shaSum []byte, data []byte) ([]byte
 	copy(out[off:], shaSum)
 	off += 32
 	copy(out[off:], data)
-	return out, nil
+	return Frame{
+		Type:         FrameSmallFile,
+		Flags:        flags,
+		StreamID:     sid,
+		Payload:      out,
+		sizedPoolBuf: pooled,
+	}, nil
+}
+
+// newArchiveBatchFrame prepares an outbound FrameSmallBatch or FrameMediaBatch by streaming
+// the whole-batch SHA-256 directly over entry headers and entry Data slices without allocating
+// or copying a second 12-16 MiB contiguous frame buffer.
+func newArchiveBatchFrame(ft FrameType, sid uint32, entries []SmallBatchEntry) (Frame, int64, error) {
+	if len(entries) == 0 || len(entries) > 65535 {
+		return Frame{}, 0, errors.New("airpipe: invalid small batch entry count")
+	}
+	total := 2 + 32
+	var totalDataBytes int64
+	for _, e := range entries {
+		if len(e.Name) == 0 || len(e.Name) > 4096 || len(e.MIME) > 512 || len(e.GroupID) > 255 || len(e.SubRole) > 255 {
+			return Frame{}, 0, errors.New("airpipe: small batch entry metadata out of bounds")
+		}
+		total += smallBatchEntryWireSize(e)
+		totalDataBytes += int64(len(e.Data))
+	}
+	if total > MaxFramePayload {
+		return Frame{}, 0, fmt.Errorf("airpipe: small batch frame %d exceeds limit %d", total, MaxFramePayload)
+	}
+
+	h := sha256.New()
+	var hdr [18]byte
+	var strScratch [512]byte
+	writeHashStr := func(s string) {
+		if len(s) == 0 {
+			return
+		}
+		for pos := 0; pos < len(s); pos += len(strScratch) {
+			n := copy(strScratch[:], s[pos:])
+			_, _ = h.Write(strScratch[:n])
+		}
+	}
+
+	binary.BigEndian.PutUint16(hdr[0:2], uint16(len(entries)))
+	_, _ = h.Write(hdr[0:2])
+	for _, e := range entries {
+		var ef byte
+		if e.Quiet {
+			ef |= 1
+		}
+		hasGroup := e.GroupID != "" || e.SubRole != ""
+		if hasGroup {
+			ef |= batchEntryFlagHasGroup
+		}
+		hdr[0] = byte(e.Kind)
+		hdr[1] = ef
+		binary.BigEndian.PutUint64(hdr[2:10], uint64(e.ModUnix))
+		binary.BigEndian.PutUint16(hdr[10:12], uint16(len(e.Name)))
+		binary.BigEndian.PutUint16(hdr[12:14], uint16(len(e.MIME)))
+		binary.BigEndian.PutUint32(hdr[14:18], uint32(len(e.Data)))
+		_, _ = h.Write(hdr[0:18])
+		writeHashStr(e.Name)
+		writeHashStr(e.MIME)
+		if hasGroup {
+			hdr[0] = byte(len(e.GroupID))
+			hdr[1] = byte(len(e.SubRole))
+			_, _ = h.Write(hdr[0:2])
+			writeHashStr(e.GroupID)
+			writeHashStr(e.SubRole)
+		}
+		if len(e.Data) > 0 {
+			_, _ = h.Write(e.Data)
+		}
+	}
+	var sum [32]byte
+	h.Sum(sum[:0])
+
+	owned := make([]SmallBatchEntry, len(entries))
+	copy(owned, entries)
+	return Frame{
+		Type:         ft,
+		StreamID:     sid,
+		batchEntries: owned,
+		batchLen:     uint32(total),
+		batchSum:     sum,
+	}, totalDataBytes, nil
 }
 
 func decodeSmallFilePayload(raw []byte) (meta StreamMeta, shaSum []byte, data []byte, err error) {
@@ -300,62 +586,6 @@ func decodeSmallFilePayload(raw []byte) (meta StreamMeta, shaSum []byte, data []
 	shaSum = raw[off : off+32]
 	data = raw[off+32:]
 	return meta, shaSum, data, nil
-}
-
-// encodeSmallBatchPayload packs up to 128 small files into one contiguous binary frame with zero JSON overhead:
-// [2B count] + N * ([1B kind][1B entryFlags][8B modUnix][2B nameLen][2B mimeLen][4B dataLen][name][mime][data]) + [32B batchSHA256].
-func encodeSmallBatchPayload(entries []SmallBatchEntry, shaFn func([]byte) [32]byte) ([]byte, error) {
-	if len(entries) == 0 || len(entries) > 65535 {
-		return nil, errors.New("airpipe: invalid small batch entry count")
-	}
-	total := 2 + 32
-	for _, e := range entries {
-		if len(e.Name) == 0 || len(e.Name) > 4096 || len(e.MIME) > 512 || len(e.GroupID) > 255 || len(e.SubRole) > 255 {
-			return nil, errors.New("airpipe: small batch entry metadata out of bounds")
-		}
-		total += smallBatchEntryWireSize(e)
-	}
-	if total > MaxFramePayload {
-		return nil, fmt.Errorf("airpipe: small batch frame %d exceeds limit %d", total, MaxFramePayload)
-	}
-	out := make([]byte, total)
-	binary.BigEndian.PutUint16(out[0:2], uint16(len(entries)))
-	off := 2
-	for _, e := range entries {
-		out[off] = byte(e.Kind)
-		var ef byte
-		if e.Quiet {
-			ef |= 1
-		}
-		hasGroup := e.GroupID != "" || e.SubRole != ""
-		if hasGroup {
-			ef |= batchEntryFlagHasGroup
-		}
-		out[off+1] = ef
-		binary.BigEndian.PutUint64(out[off+2:off+10], uint64(e.ModUnix))
-		binary.BigEndian.PutUint16(out[off+10:off+12], uint16(len(e.Name)))
-		binary.BigEndian.PutUint16(out[off+12:off+14], uint16(len(e.MIME)))
-		binary.BigEndian.PutUint32(out[off+14:off+18], uint32(len(e.Data)))
-		off += 18
-		copy(out[off:], e.Name)
-		off += len(e.Name)
-		copy(out[off:], e.MIME)
-		off += len(e.MIME)
-		if hasGroup {
-			out[off] = byte(len(e.GroupID))
-			out[off+1] = byte(len(e.SubRole))
-			off += 2
-			copy(out[off:], e.GroupID)
-			off += len(e.GroupID)
-			copy(out[off:], e.SubRole)
-			off += len(e.SubRole)
-		}
-		copy(out[off:], e.Data)
-		off += len(e.Data)
-	}
-	sum := shaFn(out[:off])
-	copy(out[off:], sum[:])
-	return out, nil
 }
 
 func decodeSmallBatchPayload(raw []byte, shaFn func([]byte) [32]byte) ([]SmallBatchEntry, error) {

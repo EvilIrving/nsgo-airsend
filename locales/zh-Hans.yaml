@@ -70,6 +70,9 @@ saveClipImgLabel: 收到图片同时存到下载目录
 launchAtLoginLabel: 开机自动启动
 androidResidentLabel: 保持后台运行
 openFolderBtn: 打开下载目录
+chooseFolderBtn: 更改目录
+resetFolderBtn: 恢复默认
+checkUpdatesMenu: 检查更新…
 thisDeviceLabel: 本机名称
 lanAddressLabel: 局域网地址
 connectedPeersLabel: 已连接设备
@@ -91,3 +94,5 @@ errCanceled: 传输已取消
 errTimeout: 发送超时，请检查网络连接
 preparingMedia: 正在准备所选媒体…
 errFailed: 发送失败，请重试
+NSLocalNetworkUsageDescription: 用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。
+NSPhotoLibraryAddUsageDescription: 用于将收到的照片、视频和实况照片保存到系统相册。
