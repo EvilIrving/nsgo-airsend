@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -26,8 +27,24 @@ type uiMetrics struct {
 	iconBtnSz core.Points
 }
 
+func isForcedTouch(cx *core.Scope) bool {
+	return ui.AdaptOf(cx).Touch == ui.TouchOn
+}
+
+func isDesktopSurface(cx *core.Scope) bool {
+	return desktop.IsAvailable(cx) && !isForcedTouch(cx)
+}
+
+func isMobileSurface(cx *core.Scope) bool {
+	return mobile.IsAvailable(cx) || (ui.Touch(cx) && !desktop.IsAvailable(cx)) || isForcedTouch(cx)
+}
+
+func isIOSSurface(cx *core.Scope) bool {
+	return cx.Env().OS() == core.OSIOS || (isForcedTouch(cx) && cx.Env().OS() != core.OSAndroid)
+}
+
 func metricsFor(cx *core.Scope, compactPanel bool) uiMetrics {
-	touch := ui.Touch(cx) || mobile.IsAvailable(cx)
+	touch := isMobileSurface(cx)
 	if touch {
 		return uiMetrics{
 			touch:     true,
@@ -63,6 +80,9 @@ func (a *airApp) renderSurface(cx *core.Scope, compactPanel bool) core.Node {
 
 	// Allow Cmd+V / Ctrl+V anywhere outside focused text inputs to paste & send files, images, or text.
 	cx.OnKey("mod+v", a.manualPushClipboard)
+	if isDesktopSurface(cx) {
+		cx.OnKeyWith("mod+q", core.KeyOptions{When: core.KeyAlways, OverModals: true}, a.quitApp)
+	}
 
 	return core.View{
 		TestID: "airsend-root",
@@ -1193,7 +1213,7 @@ func (a *airApp) renderFeedRow(cx *core.Scope, m uiMetrics, item feedItem) core.
 				TextFunc: func() string { return locales.CopyImageBtn(cx) },
 				OnPress:  func() { a.copyFeedItem(item) },
 			})
-			if desktop.IsAvailable(cx) {
+			if isDesktopSurface(cx) {
 				actions = append(actions, ui.IconButton{
 					TestID:    "act-reveal-" + item.ID,
 					Icon:      lucide.FolderOpen,
@@ -1204,7 +1224,7 @@ func (a *airApp) renderFeedRow(cx *core.Scope, m uiMetrics, item feedItem) core.
 			}
 		}
 	case item.Path != "":
-		if desktop.IsAvailable(cx) {
+		if isDesktopSurface(cx) {
 			actions = append(actions,
 				ui.Button{
 					TestID:   "act-copy-file-" + item.ID,
@@ -1331,7 +1351,7 @@ func (a *airApp) renderFeedRow(cx *core.Scope, m uiMetrics, item feedItem) core.
 		OnPress:   func() { a.removeFeedItem(item.ID) },
 		TestID:    "act-delete-" + item.ID,
 	}
-	if desktop.IsAvailable(cx) {
+	if isDesktopSurface(cx) {
 		row.Children = append(row.Children, ui.IconButton{
 			TestID:    "act-delete-btn-" + item.ID,
 			Icon:      lucide.Trash,
@@ -1350,6 +1370,57 @@ func (a *airApp) renderFeedRow(cx *core.Scope, m uiMetrics, item feedItem) core.
 
 func (a *airApp) renderSettingsSheet(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
+	children := []core.Node{
+		core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
+			Children: []core.Node{
+				core.Text{
+					ContentFunc: func() string { return locales.SettingsTitle(cx) },
+					Style:       core.Style{FontSize: m.titleSize, FontWeight: core.FontWeightSemibold, FlexGrow: 1},
+					StyleFunc:   ui.Colored(colors.Text),
+				},
+				ui.IconButton{
+					TestID:    "btn-close-settings",
+					Icon:      lucide.X,
+					Size:      m.iconBtnSz,
+					LabelFunc: func() string { return locales.CancelBtn(cx) },
+					OnPress:   func() { a.settingsOpen.Set(false) },
+				},
+			},
+		},
+		core.Scroll{
+			TestID: "settings-scroll",
+			Style:  core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{Gap: 14},
+					Children: []core.Node{
+						a.renderSettingsTransferSection(cx, m),
+						a.renderSettingsAgentSection(cx, m),
+						a.renderSettingsSystemSection(cx, m),
+						a.renderSettingsNetworkSection(cx, m),
+					},
+				},
+			},
+		},
+	}
+	if isDesktopSurface(cx) {
+		children = append(children, core.View{
+			Style: core.Style{FlexShrink: core.NoShrink},
+			Children: []core.Node{
+				ui.Button{
+					TestID:   "btn-quit-app",
+					Variant:  ui.ButtonDanger,
+					Size:     ui.SizeSmall,
+					Icon:     lucide.Power,
+					Shortcut: "mod+q",
+					Style:    core.Style{Width: core.Pct(100)},
+					TextFunc: func() string { return locales.QuitMenu(cx) },
+					OnPress:  a.quitApp,
+				},
+			},
+		})
+	}
 	return ui.Sheet{
 		TestID:       "settings-sheet",
 		Open:         a.settingsOpen.Get,
@@ -1362,40 +1433,7 @@ func (a *airApp) renderSettingsSheet(cx *core.Scope, m uiMetrics) core.Node {
 			PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea},
 			Gap:        12,
 		},
-		Children: []core.Node{
-			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
-				Children: []core.Node{
-					core.Text{
-						ContentFunc: func() string { return locales.SettingsTitle(cx) },
-						Style:       core.Style{FontSize: m.titleSize, FontWeight: core.FontWeightSemibold, FlexGrow: 1},
-						StyleFunc:   ui.Colored(colors.Text),
-					},
-					ui.IconButton{
-						TestID:    "btn-close-settings",
-						Icon:      lucide.X,
-						Size:      m.iconBtnSz,
-						LabelFunc: func() string { return locales.CancelBtn(cx) },
-						OnPress:   func() { a.settingsOpen.Set(false) },
-					},
-				},
-			},
-			core.Scroll{
-				TestID: "settings-scroll",
-				Style:  core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{Gap: 14},
-						Children: []core.Node{
-							a.renderSettingsTransferSection(cx, m),
-							a.renderSettingsAgentSection(cx, m),
-							a.renderSettingsSystemSection(cx, m),
-							a.renderSettingsNetworkSection(cx, m),
-						},
-					},
-				},
-			},
-		},
+		Children: children,
 	}
 }
 
@@ -1403,7 +1441,7 @@ func (a *airApp) renderSettingsTransferSection(cx *core.Scope, m uiMetrics) core
 	colors := ui.ColorsOf(cx)
 	var rows []core.Node
 
-	if cx.Env().OS() != core.OSIOS {
+	if !isIOSSurface(cx) {
 		rows = append(rows, a.settingsToggleRow(cx, m, "switch-clip-sync",
 			func() string { return locales.ClipSyncLabel(cx) },
 			func() bool { return a.prefs.Get().AutoClipboard },
@@ -1440,7 +1478,7 @@ func (a *airApp) renderSettingsTransferSection(cx *core.Scope, m uiMetrics) core
 		),
 	)
 
-	if mobile.IsAvailable(cx) {
+	if isMobileSurface(cx) {
 		rows = append(rows, a.settingsToggleRow(cx, m, "switch-save-gallery",
 			func() string { return locales.SaveMediaGalleryLabel(cx) },
 			func() bool { return a.prefs.Get().saveMediaToGalleryEnabled() },
@@ -1462,19 +1500,55 @@ func (a *airApp) renderSettingsTransferSection(cx *core.Scope, m uiMetrics) core
 		),
 	)
 
-	if desktop.IsAvailable(cx) {
-		rows = append(rows, core.View{
-			Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyStart, Margin: core.Edges{Top: 4}},
-			Children: []core.Node{
-				ui.Button{
-					TestID:   "btn-open-folder",
-					Variant:  ui.ButtonSecondary,
-					Size:     ui.SizeSmall,
-					Icon:     lucide.FolderOpen,
-					TextFunc: func() string { return locales.OpenFolderBtn(cx) },
-					OnPress:  a.openReceiveFolder,
+	if isDesktopSurface(cx) || cx.Env().OS() == core.OSAndroid {
+		var folderBtns []core.Node
+		if isDesktopSurface(cx) {
+			folderBtns = append(folderBtns, ui.Button{
+				TestID:   "btn-open-folder",
+				Variant:  ui.ButtonSecondary,
+				Size:     ui.SizeSmall,
+				Icon:     lucide.FolderOpen,
+				TextFunc: func() string { return locales.OpenFolderBtn(cx) },
+				OnPress:  a.openReceiveFolder,
+			})
+		}
+		folderBtns = append(folderBtns,
+			ui.Button{
+				TestID:  "btn-choose-folder",
+				Variant: ui.ButtonSecondary,
+				Size:    ui.SizeSmall,
+				Icon:    lucide.Folder,
+				TextFunc: func() string {
+					p := a.prefs.Get()
+					if p.ReceiveFolderName != "" {
+						return p.ReceiveFolderName
+					}
+					if p.ReceiveDir != "" {
+						return filepath.Base(p.ReceiveDir)
+					}
+					return locales.ChooseFolderBtn(cx)
+				},
+				OnPress: a.chooseReceiveFolder,
+			},
+			core.Show{
+				When: func() bool {
+					p := a.prefs.Get()
+					return p.ReceiveDir != "" || p.ReceiveFolder != ""
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return ui.Button{
+						TestID:   "btn-reset-folder",
+						Variant:  ui.ButtonSecondary,
+						Size:     ui.SizeSmall,
+						TextFunc: func() string { return locales.ResetFolderBtn(cx) },
+						OnPress:  a.resetReceiveFolder,
+					}
 				},
 			},
+		)
+		rows = append(rows, core.View{
+			Style:    core.Style{Direction: core.Row, JustifyContent: core.JustifyStart, Gap: 8, Wrap: core.Wrap, Margin: core.Edges{Top: 4}},
+			Children: folderBtns,
 		})
 	}
 
@@ -1496,7 +1570,7 @@ func (a *airApp) renderSettingsTransferSection(cx *core.Scope, m uiMetrics) core
 }
 
 func (a *airApp) renderSettingsAgentSection(cx *core.Scope, m uiMetrics) core.Node {
-	if !desktop.IsAvailable(cx) {
+	if !isDesktopSurface(cx) {
 		return core.View{}
 	}
 	colors := ui.ColorsOf(cx)
@@ -1542,7 +1616,7 @@ func (a *airApp) renderSettingsAgentSection(cx *core.Scope, m uiMetrics) core.No
 func (a *airApp) renderSettingsSystemSection(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
 	var row core.Node
-	if desktop.IsAvailable(cx) {
+	if isDesktopSurface(cx) {
 		row = a.settingsToggleRow(cx, m, "switch-login",
 			func() string { return locales.LaunchAtLoginLabel(cx) },
 			a.loginEnabled.Get,

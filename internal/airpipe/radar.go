@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"net"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,23 +15,20 @@ import (
 	"time"
 
 	"golang.org/x/net/ipv4"
+	"golang.org/x/net/ipv6"
 )
 
-// Privacy-preserving 22-byte binary UDP discovery beacon (AirPipe v2):
-// [0..3]  "AP02"
+// Privacy-preserving 22-byte binary UDP discovery beacon (AirPipe v3):
+// [0..3]  "AP03"
 // [4..5]  Listen TCP Port (uint16 BE)
 // [6..13] Random 8-byte boot salt
-// [14..21] Blinded token = SHA256("ap2-beacon:" || salt || NodeID)[:8]
+// [14..21] Blinded token = SHA256("ap3-beacon:" || salt || NodeID)[:8]
 //
 // Zero cleartext alias, hostname, username, or static NodeID ever crosses UDP!
 // Passive Wi-Fi observers on cafés/airports/hotels cannot read the device's name
-// or correlate static NodeIDs across sessions; identity and alias are exchanged
-// strictly inside the mutual-TLS 1.3 encrypted tunnel.
-// Backward-compatible reader also accepts legacy 23+N byte "AP01" beacons.
-const (
-	beaconV2Len       = 22
-	beaconV1HeaderLen = 23
-)
+// or correlate static NodeIDs across sessions; identity, alias, and secondary overlay
+// endpoints are exchanged strictly inside the mutual-TLS 1.3 encrypted tunnel.
+const beaconV3Len = 22
 
 type InterfaceNetwork struct {
 	Interface net.Interface
@@ -48,15 +47,19 @@ type radar struct {
 	bootSalt  [8]byte
 	selfToken [8]byte
 
-	pc    net.PacketConn
-	p4    *ipv4.PacketConn
-	group net.IP
+	pc     net.PacketConn
+	p4     *ipv4.PacketConn
+	pc6    net.PacketConn
+	p6     *ipv6.PacketConn
+	group  net.IP
+	group6 net.IP
 
 	mu         sync.Mutex
 	closed     bool
 	sweeping   bool
 	joined     map[int]bool
-	knownIPs   map[string]int // ip -> port
+	joined6    map[int]bool
+	knownIPs   map[string]int // host (IPv4 or IPv6%zone) -> port
 	onlineToks map[[8]byte]NodeID
 	lastDial   map[string]time.Time
 	once       sync.Once
@@ -64,7 +67,7 @@ type radar struct {
 
 func computeBeaconToken(salt [8]byte, id NodeID) [8]byte {
 	h := sha256.New()
-	_, _ = h.Write([]byte("ap2-beacon:"))
+	_, _ = h.Write([]byte("ap3-beacon:"))
 	_, _ = h.Write(salt[:])
 	_, _ = h.Write(id[:])
 	sum := h.Sum(nil)
@@ -91,7 +94,9 @@ func newRadar(
 		bootSalt:       salt,
 		selfToken:      computeBeaconToken(salt, selfID),
 		group:          net.ParseIP(MulticastGroup).To4(),
+		group6:         net.ParseIP(MulticastGroupV6),
 		joined:         map[int]bool{},
+		joined6:        map[int]bool{},
 		knownIPs:       map[string]int{},
 		onlineToks:     map[[8]byte]NodeID{},
 		lastDial:       map[string]time.Time{},
@@ -110,10 +115,21 @@ func (r *radar) rotateSalt() {
 }
 
 func (r *radar) rememberEndpoint(ip string, port int) {
-	if ip == "" || port <= 0 {
+	ip = strings.TrimSpace(ip)
+	if ip == "" || port <= 0 || port > 65535 {
 		return
 	}
 	r.mu.Lock()
+	if len(r.knownIPs) >= 64 {
+		if _, exists := r.knownIPs[ip]; !exists {
+			for k := range r.knownIPs {
+				if EndpointTier(k) <= 1 {
+					delete(r.knownIPs, k)
+					break
+				}
+			}
+		}
+	}
 	r.knownIPs[ip] = port
 	r.mu.Unlock()
 }
@@ -131,8 +147,21 @@ func (r *radar) Start() error {
 	_ = p4.SetMulticastTTL(1)
 	_ = p4.SetMulticastLoopback(true)
 	r.pc, r.p4 = pc, p4
+
+	// Best-effort IPv6 link-local multicast listener (ff02::4150) for AP-isolated / IPv6-only Wi-Fi
+	// and AWDL/USB-C link-local networks. Never fails startup if IPv6 is disabled on the host.
+	if pc6, err6 := lc.ListenPacket(context.Background(), "udp6", ":"+strconv.Itoa(DefaultPort)); err6 == nil {
+		p6 := ipv6.NewPacketConn(pc6)
+		_ = p6.SetMulticastHopLimit(1)
+		_ = p6.SetMulticastLoopback(true)
+		r.pc6, r.p6 = pc6, p6
+	}
+
 	r.refreshMulticastGroups()
-	go r.readLoop()
+	go r.readLoop(r.pc)
+	if r.pc6 != nil {
+		go r.readLoop(r.pc6)
+	}
 	return nil
 }
 
@@ -144,25 +173,37 @@ func (r *radar) Stop() {
 		if r.pc != nil {
 			_ = r.pc.Close()
 		}
+		if r.pc6 != nil {
+			_ = r.pc6.Close()
+		}
 	})
 }
 
 func (r *radar) refreshMulticastGroups() {
-	if r.p4 == nil {
-		return
-	}
 	nets := PhysicalLANNetworks()
 	r.mu.Lock()
-	for _, n := range nets {
-		if n.Interface.Flags&net.FlagMulticast != 0 && !r.joined[n.Interface.Index] {
-			ifi := n.Interface
-			if err := r.p4.JoinGroup(&ifi, &net.UDPAddr{IP: r.group}); err == nil {
-				r.joined[ifi.Index] = true
+	if r.p4 != nil {
+		for _, n := range nets {
+			if n.Interface.Flags&net.FlagMulticast != 0 && !r.joined[n.Interface.Index] {
+				ifi := n.Interface
+				if err := r.p4.JoinGroup(&ifi, &net.UDPAddr{IP: r.group}); err == nil {
+					r.joined[ifi.Index] = true
+				}
 			}
 		}
+		if len(r.joined) == 0 {
+			_ = r.p4.JoinGroup(nil, &net.UDPAddr{IP: r.group})
+		}
 	}
-	if len(r.joined) == 0 {
-		_ = r.p4.JoinGroup(nil, &net.UDPAddr{IP: r.group})
+	if r.p6 != nil && r.group6 != nil {
+		for _, ifi := range physicalMulticastInterfacesV6() {
+			if !r.joined6[ifi.Index] {
+				iface := ifi
+				if err := r.p6.JoinGroup(&iface, &net.UDPAddr{IP: r.group6}); err == nil {
+					r.joined6[ifi.Index] = true
+				}
+			}
+		}
 	}
 	r.mu.Unlock()
 }
@@ -177,18 +218,19 @@ func (r *radar) encodeBeacon() []byte {
 	tok := r.selfToken
 	r.mu.Unlock()
 
-	pkt := make([]byte, beaconV2Len)
-	pkt[0], pkt[1], pkt[2], pkt[3] = 'A', 'P', '0', '2'
+	pkt := make([]byte, beaconV3Len)
+	pkt[0], pkt[1], pkt[2], pkt[3] = 'A', 'P', '0', '3'
 	binary.BigEndian.PutUint16(pkt[4:6], uint16(port))
 	copy(pkt[6:14], salt[:])
 	copy(pkt[14:22], tok[:])
 	return pkt
 }
 
-// BroadcastBeacon transmits the opaque 22-byte AP02 binary beacon simultaneously over:
+// BroadcastBeacon transmits the opaque 22-byte AP03 binary beacon simultaneously over:
 // 1. Every physical interface's Subnet Directed Broadcast (e.g. 10.146.178.255:53319 for mobile hotspots)
 // 2. Limited Broadcast 255.255.255.255:53319
 // 3. IPv4 Multicast 239.255.77.77:53319
+// 4. IPv6 Link-Local Multicast [ff02::4150]:53319 across physical multicast interfaces
 func (r *radar) BroadcastBeacon() {
 	if r.pc == nil {
 		return
@@ -214,6 +256,14 @@ func (r *radar) BroadcastBeacon() {
 		}
 	}
 	_, _ = r.pc.WriteTo(pkt, &net.UDPAddr{IP: net.IPv4bcast, Port: DefaultPort})
+
+	if r.p6 != nil && r.group6 != nil {
+		for _, ifi := range physicalMulticastInterfacesV6() {
+			iface := ifi
+			_ = r.p6.SetMulticastInterface(&iface)
+			_, _ = r.p6.WriteTo(pkt, nil, &net.UDPAddr{IP: r.group6, Port: DefaultPort, Zone: iface.Name})
+		}
+	}
 }
 
 func (r *radar) BurstBeacons(ctx context.Context) {
@@ -251,10 +301,24 @@ func (r *radar) shouldDialEndpoint(ip string, port int) bool {
 	return true
 }
 
-func (r *radar) readLoop() {
+func formatUDPPeerHost(udpAddr *net.UDPAddr) string {
+	if udpAddr == nil || udpAddr.IP == nil {
+		return ""
+	}
+	if ip4 := udpAddr.IP.To4(); ip4 != nil {
+		return ip4.String()
+	}
+	s := udpAddr.IP.String()
+	if udpAddr.IP.IsLinkLocalUnicast() && udpAddr.Zone != "" {
+		return s + "%" + udpAddr.Zone
+	}
+	return s
+}
+
+func (r *radar) readLoop(pc net.PacketConn) {
 	buf := make([]byte, 512)
 	for {
-		n, src, err := r.pc.ReadFrom(buf)
+		n, src, err := pc.ReadFrom(buf)
 		if err != nil {
 			r.mu.Lock()
 			closed := r.closed
@@ -264,61 +328,41 @@ func (r *radar) readLoop() {
 			}
 			continue
 		}
-		if n < beaconV2Len || buf[0] != 'A' || buf[1] != 'P' || buf[2] != '0' {
+		if n < beaconV3Len || buf[0] != 'A' || buf[1] != 'P' || buf[2] != '0' || buf[3] != '3' {
 			continue
 		}
 		udpAddr, ok := src.(*net.UDPAddr)
 		if !ok || udpAddr.IP == nil {
 			continue
 		}
-		ip := udpAddr.IP.String()
+		ip := formatUDPPeerHost(udpAddr)
+		if ip == "" {
+			continue
+		}
 		port := int(binary.BigEndian.Uint16(buf[4:6]))
 		if port <= 0 || port > 65535 {
 			port = DefaultPort
 		}
 
-		switch buf[3] {
-		case '2':
-			var salt, tok [8]byte
-			copy(salt[:], buf[6:14])
-			copy(tok[:], buf[14:22])
-			if tok == computeBeaconToken(salt, r.selfID) {
-				continue
-			}
-			if !r.shouldDialEndpoint(ip, port) {
-				continue
-			}
-			r.rememberEndpoint(ip, port)
-			if r.dialPeer != nil {
-				go r.dialPeer(ip, port)
-			}
-
-		case '1':
-			if n < beaconV1HeaderLen {
-				continue
-			}
-			var peerID NodeID
-			copy(peerID[:], buf[6:22])
-			if peerID == r.selfID || peerID.IsZero() {
-				continue
-			}
-			if r.isOnline != nil && r.isOnline(peerID) && EndpointTier(ip) < 3 {
-				continue
-			}
-			if !r.shouldDialEndpoint(ip, port) {
-				continue
-			}
-			r.rememberEndpoint(ip, port)
-			if r.dialPeer != nil {
-				go r.dialPeer(ip, port)
-			}
+		var salt, tok [8]byte
+		copy(salt[:], buf[6:14])
+		copy(tok[:], buf[14:22])
+		if tok == computeBeaconToken(salt, r.selfID) {
+			continue
+		}
+		if !r.shouldDialEndpoint(ip, port) {
+			continue
+		}
+		r.rememberEndpoint(ip, port)
+		if r.dialPeer != nil {
+			go r.dialPeer(ip, port)
 		}
 	}
 }
 
-// SweepSubnets dials last-known endpoints immediately (<5ms) and sweeps all physical /24
-// Wi-Fi & Hotspot hosts with 128 concurrent 180ms TCP probes (~320ms total for 254 IPs),
-// discovering hotspot hosts with randomized gateway IPs even when 100% of UDP is dropped.
+// SweepSubnets dials last-known endpoints immediately (<5ms), queries any local Tailscale daemon
+// for online same-account tailnet peers (zero user configuration), and sweeps all physical /24
+// Wi-Fi & Hotspot hosts with 128 concurrent 180ms TCP probes (~320ms total for 254 IPs).
 func (r *radar) SweepSubnets(ctx context.Context) {
 	r.mu.Lock()
 	if r.sweeping || r.closed {
@@ -326,7 +370,7 @@ func (r *radar) SweepSubnets(ctx context.Context) {
 		return
 	}
 	r.sweeping = true
-	known := make(map[string]int, len(r.knownIPs))
+	known := make(map[string]int, len(r.knownIPs)+8)
 	for k, v := range r.knownIPs {
 		known[k] = v
 	}
@@ -337,7 +381,15 @@ func (r *radar) SweepSubnets(ctx context.Context) {
 		r.mu.Unlock()
 	}()
 
-	// 1. Direct zero-double-probe reconnect attempt to cached peer IPs, ordered highest tier first
+	// Merge any online same-account Tailnet peers discovered passively from local tailscaled
+	for _, tsIP := range discoverLocalTailnetPeerIPs(ctx) {
+		if _, exists := known[tsIP]; !exists {
+			known[tsIP] = DefaultPort
+			r.rememberEndpoint(tsIP, DefaultPort)
+		}
+	}
+
+	// 1. Direct zero-double-probe reconnect attempt to cached & overlay peer IPs, ordered highest tier first
 	type ep struct {
 		ip   string
 		port int
@@ -364,7 +416,7 @@ func (r *radar) SweepSubnets(ctx context.Context) {
 		}
 	}
 
-	// 2. Full /24 high-concurrency TCP SYN radar across active Wi-Fi & Hotspot interfaces
+	// 2. Full /24 high-concurrency TCP SYN radar across active physical Wi-Fi & Hotspot interfaces
 	targets := buildSubnetTargets()
 	if len(targets) == 0 {
 		return
@@ -414,7 +466,7 @@ func (r *radar) probeTCPAndDial(ctx context.Context, ip string, port int) {
 	if lip := LocalIPForPeer(ip); lip != nil {
 		d.LocalAddr = &net.TCPAddr{IP: lip}
 	}
-	conn, err := d.DialContext(ctx, "tcp4", addr)
+	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return
 	}
@@ -433,7 +485,7 @@ func isVirtualInterface(ifi net.Interface, ip4 net.IP) bool {
 		return true
 	}
 	low := strings.ToLower(ifi.Name)
-	for _, p := range []string{"utun", "tun", "tap", "ppp", "ipsec", "wg", "gif", "stf", "anpi", "awdl", "llw", "rmnet", "ccmni", "pdp_ip", "clat", "v4-", "dummy", "sit"} {
+	for _, p := range []string{"utun", "tun", "tap", "ppp", "ipsec", "wg", "tailscale", "zerotier", "zt", "gif", "stf", "anpi", "awdl", "llw", "rmnet", "ccmni", "pdp_ip", "clat", "v4-", "dummy", "sit", "docker", "br-", "veth", "virbr"} {
 		if strings.HasPrefix(low, p) {
 			return true
 		}
@@ -441,11 +493,66 @@ func isVirtualInterface(ifi net.Interface, ip4 net.IP) bool {
 	if ip4 == nil || ip4.IsLoopback() || ip4.IsLinkLocalUnicast() {
 		return true
 	}
-	// Exclude Clash/Surge/Mihomo Fake-IP TUN range 198.18.0.0/15
+	// Exclude Clash/Surge/Mihomo Fake-IP TUN range 198.18.0.0/15 and CGNAT/Tailscale 100.64.0.0/10 from LAN broadcast
 	if ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19) {
 		return true
 	}
+	if isCGNATOrTailnetIPv4(ip4) {
+		return true
+	}
 	return false
+}
+
+func isCGNATOrTailnetIPv4(ip4 net.IP) bool {
+	return len(ip4) == 4 && ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127
+}
+
+func isTailscaleULA(ip net.IP) bool {
+	ip16 := ip.To16()
+	if ip16 == nil || ip.To4() != nil {
+		return false
+	}
+	// Tailscale IPv6 ULA prefix fd7a:115c:a1e0::/48
+	return ip16[0] == 0xfd && ip16[1] == 0x7a && ip16[2] == 0x11 && ip16[3] == 0x5c && ip16[4] == 0xa1 && ip16[5] == 0xe0
+}
+
+func physicalMulticastInterfacesV6() []net.Interface {
+	ifis, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var out []net.Interface
+	for _, ifi := range ifis {
+		if ifi.Flags&net.FlagUp == 0 || ifi.Flags&net.FlagLoopback != 0 || ifi.Flags&net.FlagMulticast == 0 {
+			continue
+		}
+		low := strings.ToLower(ifi.Name)
+		skip := false
+		for _, p := range []string{"utun", "tun", "tap", "ppp", "ipsec", "wg", "tailscale", "zerotier", "zt", "gif", "stf", "rmnet", "ccmni", "pdp_ip", "clat", "v4-", "dummy", "sit", "docker", "br-", "veth", "virbr"} {
+			if strings.HasPrefix(low, p) {
+				skip = true
+				break
+			}
+		}
+		if skip {
+			continue
+		}
+		addrs, err := ifi.Addrs()
+		if err != nil {
+			continue
+		}
+		hasV6 := false
+		for _, a := range addrs {
+			if ipnet, ok := a.(*net.IPNet); ok && ipnet.IP != nil && ipnet.IP.To4() == nil && ipnet.IP.To16() != nil {
+				hasV6 = true
+				break
+			}
+		}
+		if hasV6 {
+			out = append(out, ifi)
+		}
+	}
+	return out
 }
 
 func PhysicalLANNetworks() []InterfaceNetwork {
@@ -492,13 +599,175 @@ func PhysicalLANNetworks() []InterfaceNetwork {
 	return out
 }
 
+// OverlayAddresses returns local unicast overlay / mesh VPN addresses (such as Tailscale 100.64/10,
+// Tailscale ULA fd7a:115c:a1e0::/48, ZeroTier/WireGuard private TUNs) while excluding cellular WAN,
+// loopback, link-local, Docker bridges, and Clash/Surge Fake-IP 198.18.0.0/15 ranges.
+// These addresses are never broadcast over cleartext UDP; they are only exchanged inside encrypted
+// AirPipe v3 HELLO / HELLO_UPDATE frames so paired devices seamlessly reconnect off-LAN.
+func OverlayAddresses() []string {
+	ifis, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	physSet := map[string]bool{}
+	for _, ip := range LANAddresses() {
+		physSet[ip] = true
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, ifi := range ifis {
+		if ifi.Flags&net.FlagUp == 0 || ifi.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		low := strings.ToLower(ifi.Name)
+		isCellularOrContainer := false
+		for _, p := range []string{"rmnet", "ccmni", "pdp_ip", "clat", "v4-", "anpi", "awdl", "llw", "gif", "stf", "dummy", "sit", "docker", "br-", "veth", "virbr"} {
+			if strings.HasPrefix(low, p) {
+				isCellularOrContainer = true
+				break
+			}
+		}
+		if isCellularOrContainer {
+			continue
+		}
+		isOverlayIface := ifi.Flags&net.FlagPointToPoint != 0
+		for _, p := range []string{"utun", "tun", "tap", "wg", "tailscale", "zerotier", "zt"} {
+			if strings.HasPrefix(low, p) {
+				isOverlayIface = true
+				break
+			}
+		}
+		addrs, err := ifi.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			ipnet, ok := a.(*net.IPNet)
+			if !ok || ipnet.IP == nil || ipnet.IP.IsLoopback() || ipnet.IP.IsLinkLocalUnicast() || ipnet.IP.IsLinkLocalMulticast() {
+				continue
+			}
+			if ip4 := ipnet.IP.To4(); ip4 != nil {
+				if ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19) {
+					continue
+				}
+				if ip4[0] == 169 && ip4[1] == 254 {
+					continue
+				}
+				s := ip4.String()
+				if physSet[s] || seen[s] {
+					continue
+				}
+				if isCGNATOrTailnetIPv4(ip4) || (isOverlayIface && ip4.IsPrivate()) {
+					seen[s] = true
+					out = append(out, s)
+				}
+				continue
+			}
+			if isTailscaleULA(ipnet.IP) || (isOverlayIface && ipnet.IP.IsPrivate()) {
+				s := ipnet.IP.String()
+				if !seen[s] {
+					seen[s] = true
+					out = append(out, s)
+				}
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// AdvertisedEndpoints builds the encrypted AirPipe v3 endpoint list ("host:port") combining
+// physical LAN addresses and overlay/Tailnet addresses for seamless off-LAN & cross-subnet roaming.
+func AdvertisedEndpoints(port int) []string {
+	if port <= 0 || port > 65535 {
+		return nil
+	}
+	pStr := strconv.Itoa(port)
+	phys := LANAddresses()
+	ov := OverlayAddresses()
+	out := make([]string, 0, len(phys)+len(ov))
+	for _, ip := range phys {
+		out = append(out, net.JoinHostPort(ip, pStr))
+	}
+	for _, ip := range ov {
+		out = append(out, net.JoinHostPort(ip, pStr))
+	}
+	return out
+}
+
+// discoverLocalTailnetPeerIPs passively queries Tailscale's local Quad100 status endpoint
+// (http://100.100.100.100/localapi/v0/status) with a 250ms timeout ONLY when a local 100.64/10
+// overlay interface is active. Zero external dependencies, zero user input, and zero network leak.
+func discoverLocalTailnetPeerIPs(ctx context.Context) []string {
+	hasTailnetIPv4 := false
+	for _, ipStr := range OverlayAddresses() {
+		if ip := net.ParseIP(ipStr); ip != nil && isCGNATOrTailnetIPv4(ip.To4()) {
+			hasTailnetIPv4 = true
+			break
+		}
+	}
+	if !hasTailnetIPv4 {
+		return nil
+	}
+	qctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(qctx, http.MethodGet, "http://100.100.100.100/localapi/v0/status", nil)
+	if err != nil {
+		return nil
+	}
+	req.Host = "local-tailscaled.sock"
+	client := &http.Client{Timeout: 250 * time.Millisecond}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var doc struct {
+		Peer map[string]struct {
+			Online       bool     `json:"Online"`
+			TailscaleIPs []string `json:"TailscaleIPs"`
+		} `json:"Peer"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		return nil
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range doc.Peer {
+		if !p.Online {
+			continue
+		}
+		for _, ipStr := range p.TailscaleIPs {
+			ip := net.ParseIP(strings.TrimSpace(ipStr))
+			if ip == nil {
+				continue
+			}
+			if ip4 := ip.To4(); ip4 != nil && isCGNATOrTailnetIPv4(ip4) {
+				s := ip4.String()
+				if !seen[s] {
+					seen[s] = true
+					out = append(out, s)
+				}
+			}
+		}
+	}
+	sort.Strings(out)
+	if len(out) > 32 {
+		out = out[:32]
+	}
+	return out
+}
+
 // EndpointTier scores a peer IP address so AirPipe automatically upgrades from slower
 // USB NCM link-local (169.254.0.0/16) or overlay/VPN paths to direct physical Wi-Fi / Ethernet LAN.
 //
 //	4: Loopback (127.0.0.0/8, ::1)
 //	3: Direct physical LAN subnet matching an active non-virtual local interface (e.g. 192.168.3.x Wi-Fi / Hotspot)
-//	2: Routed RFC1918 private network (10/8, 172.16/12, 192.168/16)
-//	1: Carrier-grade NAT / Tailscale / overlay VPN (100.64.0.0/10) or global unicast
+//	2: Routed RFC1918 private network (10/8, 172.16/12, 192.168/16, IPv6 ULA except Tailscale)
+//	1: Carrier-grade NAT / Tailscale / overlay VPN (100.64.0.0/10, fd7a:115c:a1e0::/48) or global unicast
 //	0: IPv4/IPv6 link-local (169.254.0.0/16, fe80::/10 — e.g. throttled iOS USB NCM interface)
 func EndpointTier(peerIP string) int {
 	return endpointTierWithNets(peerIP, PhysicalLANNetworks())
@@ -521,6 +790,9 @@ func endpointTierWithNets(peerIP string, nets []InterfaceNetwork) int {
 	}
 	ip4 := parsed.To4()
 	if ip4 == nil {
+		if isTailscaleULA(parsed) {
+			return 1
+		}
 		if parsed.IsPrivate() {
 			return 2
 		}
@@ -542,7 +814,11 @@ func endpointTierWithNets(peerIP string, nets []InterfaceNetwork) int {
 
 // LocalIPForPeer returns the local physical interface IPv4 address on the same subnet as peerIP, if any.
 func LocalIPForPeer(peerIP string) net.IP {
-	parsed := net.ParseIP(peerIP)
+	host := strings.TrimSpace(peerIP)
+	if i := strings.IndexByte(host, '%'); i >= 0 {
+		host = host[:i]
+	}
+	parsed := net.ParseIP(host)
 	if parsed == nil {
 		return nil
 	}

@@ -1,0 +1,192 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
+
+	"work.onecat.airsend/internal/airpipe"
+)
+
+func TestGenerateAppStoreRawScreens(t *testing.T) {
+	outDir := os.Getenv("AIRSEND_ASC_RAW_DIR")
+	if outDir == "" {
+		t.Skip("AIRSEND_ASC_RAW_DIR not set")
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	var idMac, idPad, idPix airpipe.NodeID
+	copy(idMac[:], []byte("macbookpro-node1"))
+	copy(idPad[:], []byte("ipadpro13-node02"))
+	copy(idPix[:], []byte("pixel9pro-node03"))
+
+	now := time.Now().Unix()
+	tmpDir := t.TempDir()
+	samplePhoto := filepath.Join(tmpDir, "IMG_4821.HEIC")
+	sampleVideo := filepath.Join(tmpDir, "Trip_4K60.MOV")
+	sampleDoc := filepath.Join(tmpDir, "SlideDeck.pdf")
+	for _, p := range []string{samplePhoto, sampleVideo, sampleDoc} {
+		_ = os.WriteFile(p, []byte("sample"), 0o644)
+	}
+
+	type localeSpec struct {
+		tag        string
+		dir        string
+		aliasPhone string
+		aliasPad   string
+		peerMac    string
+		peerPix    string
+		clipIn     string
+		clipOut    string
+		draft      string
+	}
+
+	specs := []localeSpec{
+		{
+			tag:        "en-US",
+			dir:        "en-US",
+			aliasPhone: "iPhone",
+			aliasPad:   "iPad Pro",
+			peerMac:    "MacBook Pro",
+			peerPix:    "Studio PC",
+			clipIn:     "https://airsend.onecat.work",
+			clipOut:    "Wi-Fi passcode: Oak-7429",
+			draft:      "Meeting link ready on Mac",
+		},
+		{
+			tag:        "zh-CN",
+			dir:        "zh-Hans",
+			aliasPhone: "iPhone",
+			aliasPad:   "iPad Pro",
+			peerMac:    "MacBook Pro",
+			peerPix:    "工作台电脑",
+			clipIn:     "https://airsend.onecat.work",
+			clipOut:    "热点密码：Oak-7429",
+			draft:      "设计稿原图已发到电脑",
+		},
+	}
+
+	type deviceKind struct {
+		prefix string
+		w, h   core.Points
+		isPad  bool
+	}
+	devices := []deviceKind{
+		{prefix: "iphone", w: 430, h: 932, isPad: false},
+		{prefix: "ipad", w: 512, h: 683, isPad: true},
+	}
+
+	save := func(app *nsgotest.App, dir, name string) {
+		app.Settle()
+		time.Sleep(180 * time.Millisecond)
+		app.Settle()
+		png := app.CapturePNG()
+		if len(png) == 0 {
+			t.Fatalf("empty capture for %s/%s", dir, name)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), png, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, sp := range specs {
+		locDir := filepath.Join(outDir, sp.dir)
+		if err := os.MkdirAll(locDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, dv := range devices {
+			alias := sp.aliasPhone
+			if dv.isPad {
+				alias = sp.aliasPad
+			}
+			var inst *airApp
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchOn, Compact: ui.CompactOn, System: ui.SystemOff})
+				inst = newAirApp(cx)
+				return inst.renderSurface(cx, false)
+			},
+				nsgotest.Locale(sp.tag),
+				nsgotest.Environment(core.Environment{
+					OS: core.OSIOS,
+				}),
+				nsgotest.Size(dv.w, dv.h),
+			)
+
+			// Screen 1: Connected to MacBook Pro with recent Live Photo, 4K video, PDF & clipboard
+			app.Post(func() {
+				vTrue := true
+				inst.prefs.Set(prefs{
+					Alias:              alias,
+					AutoClipboard:      true,
+					AutoAccept:         true,
+					SaveMediaToGallery: &vTrue,
+					ShowRecent:         true,
+				})
+				inst.lanIPs.Set([]string{"192.168.31.18"})
+				inst.peers.Set([]airpipe.PeerInfo{
+					{ID: idMac, Alias: sp.peerMac, Platform: "macos", Model: "MacBookPro", RTT: 2 * time.Millisecond},
+				})
+				inst.feed.Set([]feedItem{
+					{ID: "f1", Kind: "image", Direction: "in", PeerAlias: sp.peerMac, Title: "IMG_4821.HEIC", Path: samplePhoto, Size: 3_840_000, At: now - 20},
+					{ID: "f2", Kind: "video", Direction: "out", PeerAlias: sp.peerMac, Title: "Trip_4K60.MOV", Path: sampleVideo, Size: 184_500_000, At: now - 120},
+					{ID: "f3", Kind: "text", Direction: "in", PeerAlias: sp.peerMac, Title: sp.clipIn, Text: sp.clipIn, At: now - 240},
+					{ID: "f4", Kind: "file", Direction: "in", PeerAlias: sp.peerMac, Title: "SlideDeck.pdf", Path: sampleDoc, Size: 12_600_000, At: now - 540},
+				})
+			})
+			save(app, locDir, dv.prefix+"-01.png")
+
+			// Screen 2: Active high-speed batch media / video transfer progress
+			app.Post(func() {
+				inst.transferring.Set(&activeProgress{
+					Name:     "IMG_4821.HEIC",
+					Percent:  68,
+					Index:    24,
+					Total:    36,
+					Outgoing: true,
+				})
+			})
+			save(app, locDir, dv.prefix+"-02.png")
+
+			// Screen 3: Multi-device mesh (MacBook Pro + Pixel 9 + iPad/iPhone) & quick text composer
+			app.Post(func() {
+				inst.transferring.Set(nil)
+				inst.peers.Set([]airpipe.PeerInfo{
+					{ID: idMac, Alias: sp.peerMac, Platform: "macos", Model: "MacBookPro", RTT: 2 * time.Millisecond},
+					{ID: idPix, Alias: sp.peerPix, Platform: "windows", Model: "Desktop", RTT: 3 * time.Millisecond},
+				})
+				inst.selectedHex.Set(idPix.Hex())
+				inst.draftText.Set(sp.draft)
+				inst.feed.Set([]feedItem{
+					{ID: "m1", Kind: "text", Direction: "out", PeerAlias: sp.peerPix, Title: sp.clipOut, Text: sp.clipOut, At: now - 15},
+					{ID: "m2", Kind: "image", Direction: "in", PeerAlias: sp.peerPix, Title: "MVIMG_2048.JPG", Path: samplePhoto, Size: 6_420_000, At: now - 90},
+					{ID: "m3", Kind: "file", Direction: "out", PeerAlias: sp.peerMac, Title: "Archive.zip", Path: sampleDoc, Size: 48_200_000, At: now - 300},
+				})
+			})
+			save(app, locDir, dv.prefix+"-03.png")
+
+			// Screen 4: Open multi-device target picker menu
+			app.Press("id:mesh-picker")
+			app.WaitFor("id:peer-"+idMac.Hex(), 2*time.Second)
+			time.Sleep(240 * time.Millisecond)
+			save(app, locDir, dv.prefix+"-04.png")
+
+			// Close picker menu, then Screen 5: iOS Settings sheet (auto-save to Photo Library, choose target, local IP)
+			app.Press("id:peer-" + idMac.Hex())
+			time.Sleep(220 * time.Millisecond)
+			app.Post(func() {
+				inst.settingsOpen.Set(true)
+			})
+			app.WaitFor("id:settings-sheet", 2*time.Second)
+			time.Sleep(260 * time.Millisecond)
+			save(app, locDir, dv.prefix+"-05.png")
+		}
+	}
+}

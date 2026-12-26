@@ -25,7 +25,7 @@
   <img src=".github/screenshots/app-multipeer.png" alt="AirSend 多设备切换" width="320">
 </p>
 
-AirSend 支持 macOS、Windows、Linux、Android、iOS 和 Web。它使用 Go 和 [NSGo](https://github.com/nsgo-dev/nsgo) 编写，底层是自研二进制多路复用协议 AirPipe v2（向下兼容 v1），全程走双向 TLS 1.3 加密。
+AirSend 支持 macOS、Windows、Linux、Android、iOS 和 Web。它使用 Go 和 [NSGo](https://github.com/nsgo-dev/nsgo) 编写，底层是自研二进制多路复用协议 AirPipe v3，全程走双向 TLS 1.3 加密。
 
 ## 功能
 
@@ -61,18 +61,19 @@ irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.
 - iOS（`airsend-0.5.0-ios.ipa`，未签名，需用个人开发证书和描述文件签名后侧载）
 - Web（`airsend-0.5.0-web.zip`）
 
-## AirPipe v2 协议
+## AirPipe v3 协议
 
-每台设备首次打开时生成并保存 Ed25519 密钥对（`NodeID = SHA256(pubKey)[:16]`）。设备间在 `:53319` 端口维持一条 TCP 加双向 TLS 1.3 长连接（开启 `TCP_NODELAY`、4 MiB 套接字缓冲与漫游会话票据复连），证书主体不携带任何主机名或别名，直接从加密握手后的对端证书公钥派生并核验 `NodeID`，并通过 ALPN（`airpipe/2`、`airpipe/1`）自动兼容旧版节点。
+每台设备首次打开时生成并保存 Ed25519 密钥对（`NodeID = SHA256(pubKey)[:16]`）。设备间在 `:53319` 端口维持一条 TCP 加双向 TLS 1.3 长连接（开启 `TCP_NODELAY`、4 MiB 套接字缓冲与漫游会话票据复连），证书主体不携带任何主机名或别名，直接从加密握手后的对端证书公钥派生并核验 `NodeID`，ALPN 固定为 `airpipe/3`。
 
-数据帧采用 14 字节定长头（`"AP" | Ver(1) | Type(1) | Flags(2) | StreamID(4) | Len(4)`），发送协程按三层队列抢占调度：控制队列（`PING`/`PONG`、64 字节边界填充的剪贴板文字、`STREAM_ACK`/`RESUME`/`ABORT`）优先于短小文件快传队列（单个 `<= 256 KiB` 文件走 `FrameSmallFile`，连续大量小文件自动拼入零 JSON 二进制归档帧 `FrameSmallBatch`，单帧打包最多 128 个文件 / `768 KiB`，发送端 16 并发预读与接收端目录快照加 16 并发直落盘流水线并行），短小文件又优先于 `512 KiB` 大文件数据队列。长视频传输每 `4 MiB` 记录落盘检查点，网络瞬断重连后通过 `FrameStreamResume` 校验已收前缀 SHA-256 并从断点继续传输。
+数据帧采用 14 字节定长头（`"AP" | Ver(1) | Type(1) | Flags(2) | StreamID(4) | Len(4)`），发送协程按三层队列抢占调度：控制队列（流量证据静默心跳 `PING`/`PONG`、零断连热同步 `FrameHelloUpdate`、跨子网节点引荐 `FramePeerMesh`、64 字节边界填充的剪贴板文字、`STREAM_ACK`/`RESUME`/`ABORT`）优先于短小文件快传队列（单个 `<= 256 KiB` 文件走 `FrameSmallFile`，连续大量小文件自动拼入零 JSON 二进制归档帧 `FrameSmallBatch`，单帧打包最多 128 个文件 / `768 KiB`，发送端 16 并发预读与接收端目录快照加 16 并发直落盘流水线并行），短小文件又优先于 `512 KiB` 大文件数据队列。长视频传输每 `4 MiB` 记录落盘检查点，网络瞬断重连后通过 `FrameStreamResume` 校验已收前缀 SHA-256 并从断点继续传输。
 
-设备发现结合四层机制：
+设备发现结合五层零配置机制：
 
-1. 22 字节无明文盲化 UDP 信标（`AP02`），仅含端口、随机盐与盲化摘要，不在局域网广播中暴露设备名称或静态 `NodeID`，切网及定时自动轮换盐值。
+1. 22 字节无明文盲化 UDP 信标（`AP03`），同时覆盖 IPv4 广播/组播（`239.255.77.77`）与 IPv6 链路本地组播（`ff02::4150`），不在局域网广播中暴露设备名称或静态 `NodeID`，切网及定时自动轮换盐值。
 2. `_airpipe._tcp` 原生 Bonjour/NSD 广播与发现。
-3. 历史设备端点按物理网段优先级直连缓存。
-4. 过滤虚拟网卡后对 `/24` 子网发起 TCP 扫描（128 并发，180 ms 超时）。
+3. TLS 1.3 加密隧道内自动交换多网卡端点（物理局域网与 Tailscale、ZeroTier、WireGuard 等虚拟组网地址）并静默探测本机在线 Tailnet 节点，异地自动直连，回到同一 Wi-Fi 后后台竞速切回高速局域网。
+4. 已连节点间经 `FramePeerMesh` 加密引荐，跨办公室/校园网隔离 VLAN 自动成网，免手动填 IP。
+5. 过滤虚拟网卡后对 `/24` 子网发起 TCP 扫描（128 并发，180 ms 超时）。
 
 两端同时互拨时按 `NodeID` 字典序收敛为一条全双工连接。热点防火墙阻断单向连接时，由可达一侧建连后双向复用。
 

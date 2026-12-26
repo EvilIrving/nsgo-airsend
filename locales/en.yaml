@@ -70,6 +70,9 @@ saveClipImgLabel: Save clipboard images to Downloads
 launchAtLoginLabel: Launch at login
 androidResidentLabel: Keep running in background
 openFolderBtn: Open Downloads
+chooseFolderBtn: Change Folder
+resetFolderBtn: Reset
+checkUpdatesMenu: Check for Updates…
 thisDeviceLabel: This device
 lanAddressLabel: Local address
 connectedPeersLabel: Connected devices
@@ -91,3 +94,5 @@ errCanceled: Transfer canceled
 errTimeout: Send timed out, check your Wi-Fi connection
 preparingMedia: Preparing selected media…
 errFailed: Send failed, please try again
+NSLocalNetworkUsageDescription: Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.
+NSPhotoLibraryAddUsageDescription: Saves received photos, videos, and Live Photos to your Photo Library.

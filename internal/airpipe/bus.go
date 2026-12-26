@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,9 +44,8 @@ type BusConfig struct {
 	DisableRadar   bool
 	KnownEndpoints []string // persisted "ip:port" hints for instant <5ms reconnect
 
-	// Optional protocol capability overrides (primarily for backward-compatibility tests & benchmarks)
-	ForceProtocolVersion uint8
-	AdvertiseCaps        *uint32
+	// Optional protocol capability override (primarily for benchmarks)
+	AdvertiseCaps *uint32
 
 	OnPeersChanged func([]PeerInfo)
 	OnEndpointSeen func(addr string)
@@ -210,7 +210,7 @@ func (b *Bus) isEndpointOnline(host string, port int) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, s := range b.sessions {
-		if s.ip == host && s.hello.ListenPort == port && s.SinceLastRecv() < 8*time.Second {
+		if s.ip == host && s.Info().ListenPort == port && s.SinceLastRecv() < 8*time.Second {
 			return true
 		}
 	}
@@ -229,7 +229,7 @@ func (b *Bus) ConnectEndpoint(host string, port int) {
 	}
 	// Skip dial if already connected to a healthy session at this exact IP:port
 	for _, s := range b.sessions {
-		if s.ip == host && s.hello.ListenPort == port && s.SinceLastRecv() < 8*time.Second {
+		if s.ip == host && s.Info().ListenPort == port && s.SinceLastRecv() < 8*time.Second {
 			b.mu.Unlock()
 			return
 		}
@@ -254,9 +254,6 @@ func (b *Bus) ConnectEndpoint(host string, port int) {
 		tuneTCPConn(rawConn)
 		cfg := b.id.ClientTLSConfig()
 		cfg.ServerName = host // key for TLS 1.3 PSK session ticket cache across reconnects
-		if b.cfg.ForceProtocolVersion == ProtocolVersionV1 {
-			cfg.NextProtos = []string{ALPNV1}
-		}
 		tlsConn := tls.Client(rawConn, cfg)
 		b.handshakeAndAdmit(tlsConn, true)
 	}()
@@ -269,11 +266,7 @@ func (b *Bus) acceptLoop() {
 			return
 		}
 		tuneTCPConn(rawConn)
-		cfg := b.id.ServerTLSConfig()
-		if b.cfg.ForceProtocolVersion == ProtocolVersionV1 {
-			cfg.NextProtos = []string{ALPNV1}
-		}
-		tlsConn := tls.Server(rawConn, cfg)
+		tlsConn := tls.Server(rawConn, b.id.ServerTLSConfig())
 		go b.handshakeAndAdmit(tlsConn, false)
 	}
 }
@@ -292,36 +285,32 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 		_ = tlsConn.Close()
 		return
 	}
-	wireVer := NegotiatedWireVersion(cs)
-	if b.cfg.ForceProtocolVersion == ProtocolVersionV1 {
-		wireVer = ProtocolVersionV1
-	}
+	wireVer := ProtocolVersion
 	caps := DefaultCapabilities
 	if b.cfg.AdvertiseCaps != nil {
 		caps = *b.cfg.AdvertiseCaps
 	}
-	if wireVer == ProtocolVersionV1 {
-		caps = 0
+	var selfEps []string
+	if caps&CapEndpointMap != 0 {
+		selfEps = AdvertisedEndpoints(b.Port())
 	}
 
 	// Simultaneous full-duplex HELLO exchange inside mutual-TLS 1.3 encrypted tunnel
 	myHello := HelloPayload{
-		Proto:      int(wireVer),
+		Proto:      ProtocolVersion,
 		Caps:       caps,
 		MaxChunk:   ChunkSize,
 		Alias:      b.alias(),
 		Model:      b.cfg.Model,
 		Platform:   b.cfg.Platform,
 		ListenPort: b.Port(),
+		Endpoints:  selfEps,
 	}
-	helloPayload := mustJSON(myHello)
-	if wireVer >= ProtocolVersion {
-		helloPayload = padJSONPayload(helloPayload)
-	}
+	helloPayload := padJSONPayload(mustJSON(myHello))
 	_ = tlsConn.SetDeadline(time.Now().Add(4 * time.Second))
 	writeErrCh := make(chan error, 1)
 	go func() {
-		writeErrCh <- writeFrameVersion(tlsConn, wireVer, Frame{Type: FrameHello, Payload: helloPayload})
+		writeErrCh <- writeFrameVersion(tlsConn, uint8(wireVer), Frame{Type: FrameHello, Payload: helloPayload})
 	}()
 	inFrame, rerr := readFrame(tlsConn)
 	werr := <-writeErrCh
@@ -329,9 +318,6 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 	if rerr != nil || werr != nil || inFrame.Type != FrameHello {
 		_ = tlsConn.Close()
 		return
-	}
-	if inFrame.Version == ProtocolVersionV1 {
-		wireVer = ProtocolVersionV1
 	}
 	var peerHello HelloPayload
 	if err := json.Unmarshal(inFrame.Payload, &peerHello); err != nil {
@@ -343,21 +329,20 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 	}
 
 	ip, _, _ := net.SplitHostPort(tlsConn.RemoteAddr().String())
-	if peerHello.ListenPort > 0 {
-		if b.radar != nil {
-			b.radar.rememberEndpoint(ip, peerHello.ListenPort)
-		}
-		if b.cfg.OnEndpointSeen != nil && ip != "" {
-			b.cfg.OnEndpointSeen(net.JoinHostPort(ip, strconv.Itoa(peerHello.ListenPort)))
-		}
-	}
+	b.ingestPeerEndpoints(ip, peerHello.ListenPort, peerHello.Endpoints)
 
-	sess := newPeerSession(b.id.ID, peerID, wireVer, peerHello, ip, tlsConn, outbound, sessionCallbacks{
+	sess := newPeerSession(b.id.ID, peerID, uint8(wireVer), peerHello, ip, tlsConn, outbound, sessionCallbacks{
 		receiveDir: b.cfg.ReceiveDir,
 		publishDir: b.cfg.PublishDir,
 		autoAccept: b.cfg.AutoAccept,
 		onPublish:  b.cfg.OnPublish,
 		onRTT:      b.emitPeers,
+		onHelloUpdate: func(ps *PeerSession, upd HelloUpdatePayload) {
+			b.ingestPeerEndpoints(ps.ip, ps.Info().ListenPort, upd.Endpoints)
+			b.emitPeers()
+			b.gossipPeerMesh()
+		},
+		onPeerMesh: b.handleInboundPeerMesh,
 		onClipText: func(p PeerInfo, req ClipTextRequest) {
 			key := CanonicalTextKey(req.Text)
 			if req.Ack != nil {
@@ -464,6 +449,8 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 		existing.RetireWhenIdle()
 		sess.start()
 		b.emitPeers()
+		b.raceHigherTierEndpoints(sess)
+		b.gossipPeerMesh()
 		return
 	}
 	b.sessions[peerID] = sess
@@ -471,6 +458,205 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 
 	sess.start()
 	b.emitPeers()
+	b.raceHigherTierEndpoints(sess)
+	b.gossipPeerMesh()
+}
+
+func normalizePeerEndpoint(raw string) (host string, port int, ok bool) {
+	h, pStr, err := net.SplitHostPort(strings.TrimSpace(raw))
+	if err != nil {
+		return "", 0, false
+	}
+	p, err := strconv.Atoi(pStr)
+	if err != nil || p <= 0 || p > 65535 {
+		return "", 0, false
+	}
+	cleanHost := h
+	if i := strings.IndexByte(cleanHost, '%'); i >= 0 {
+		cleanHost = cleanHost[:i]
+	}
+	ip := net.ParseIP(cleanHost)
+	if ip == nil || ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() {
+		return "", 0, false
+	}
+	return h, p, true
+}
+
+func (b *Bus) ingestPeerEndpoints(observedIP string, listenPort int, advertised []string) {
+	remember := func(h string, p int) {
+		if h == "" || p <= 0 || p > 65535 {
+			return
+		}
+		if b.radar != nil {
+			b.radar.rememberEndpoint(h, p)
+		}
+		if b.cfg.OnEndpointSeen != nil {
+			clean := h
+			if i := strings.IndexByte(clean, '%'); i >= 0 {
+				clean = clean[:i]
+			}
+			if ip := net.ParseIP(clean); ip != nil && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() {
+				b.cfg.OnEndpointSeen(net.JoinHostPort(h, strconv.Itoa(p)))
+			}
+		}
+	}
+	if listenPort > 0 && observedIP != "" {
+		remember(observedIP, listenPort)
+	}
+	for i, ep := range advertised {
+		if i >= 16 {
+			break
+		}
+		if h, p, ok := normalizePeerEndpoint(ep); ok {
+			remember(h, p)
+		}
+	}
+}
+
+// raceHigherTierEndpoints inspects an admitted AirPipe v3 session: if it initially landed on a lower-tier
+// link (e.g. Tailnet/overlay Tier 1 or USB link-local Tier 0) while the peer advertised a higher-tier direct
+// physical Wi-Fi LAN endpoint (Tier 3), Bus immediately dials the faster LAN path and smoothly upgrades!
+func (b *Bus) raceHigherTierEndpoints(sess *PeerSession) {
+	curTier := EndpointTier(sess.ip)
+	if curTier >= 3 {
+		return
+	}
+	for _, ep := range sess.peerEndpoints() {
+		h, p, ok := normalizePeerEndpoint(ep)
+		if !ok || h == sess.ip {
+			continue
+		}
+		if EndpointTier(h) > curTier {
+			b.ConnectEndpoint(h, p)
+		}
+	}
+}
+
+// NotifyHelloUpdate broadcasts live alias, receive-pause, or interface changes across all connected
+// AirPipe v3 tunnels without dropping or restarting any TCP+TLS session.
+func (b *Bus) NotifyHelloUpdate() {
+	port := b.Port()
+	eps := AdvertisedEndpoints(port)
+	alias := b.alias()
+	var autoPtr *bool
+	if b.cfg.AutoAccept != nil {
+		v := b.cfg.AutoAccept()
+		autoPtr = &v
+	}
+	upd := HelloUpdatePayload{
+		Alias:      alias,
+		Endpoints:  eps,
+		AutoAccept: autoPtr,
+	}
+	b.mu.Lock()
+	list := make([]*PeerSession, 0, len(b.sessions))
+	for _, s := range b.sessions {
+		list = append(list, s)
+	}
+	b.mu.Unlock()
+	for _, s := range list {
+		s.SendHelloUpdate(upd)
+	}
+}
+
+// gossipPeerMesh shares encrypted endpoint hints among currently connected AirPipe v3 peers
+// so devices separated across routed office/campus VLANs or mixed overlay+LAN topologies auto-mesh
+// as soon as any mutual device bridges them (still authenticated end-to-end by mutual TLS 1.3).
+func (b *Bus) gossipPeerMesh() {
+	b.mu.Lock()
+	if b.closed || len(b.sessions) < 2 {
+		b.mu.Unlock()
+		return
+	}
+	type snap struct {
+		sess *PeerSession
+		id   NodeID
+		eps  []string
+	}
+	snaps := make([]snap, 0, len(b.sessions))
+	for _, s := range b.sessions {
+		eps := s.peerEndpoints()
+		info := s.Info()
+		if info.ListenPort > 0 && s.ip != "" {
+			obs := net.JoinHostPort(s.ip, strconv.Itoa(info.ListenPort))
+			if h, p, ok := normalizePeerEndpoint(obs); ok {
+				canon := net.JoinHostPort(h, strconv.Itoa(p))
+				found := false
+				for _, e := range eps {
+					if e == canon {
+						found = true
+						break
+					}
+				}
+				if !found {
+					eps = append([]string{canon}, eps...)
+				}
+			}
+		}
+		if len(eps) > 8 {
+			eps = eps[:8]
+		}
+		snaps = append(snaps, snap{sess: s, id: s.id, eps: eps})
+	}
+	b.mu.Unlock()
+
+	for i, dst := range snaps {
+		if !dst.sess.supportsPeerMesh() {
+			continue
+		}
+		hints := make([]MeshPeerHint, 0, len(snaps)-1)
+		for j, other := range snaps {
+			if i == j || len(other.eps) == 0 {
+				continue
+			}
+			hints = append(hints, MeshPeerHint{
+				ID:        other.id.Hex(),
+				Endpoints: other.eps,
+			})
+		}
+		if len(hints) > 0 {
+			dst.sess.SendPeerMesh(PeerMeshPayload{Peers: hints})
+		}
+	}
+}
+
+func (b *Bus) handleInboundPeerMesh(_ *PeerSession, mesh PeerMeshPayload) {
+	for idx, hint := range mesh.Peers {
+		if idx >= 16 {
+			break
+		}
+		rawID, err := hex.DecodeString(strings.TrimSpace(hint.ID))
+		if err != nil || len(rawID) != len(NodeID{}) {
+			continue
+		}
+		var pid NodeID
+		copy(pid[:], rawID)
+		if pid == b.id.ID || pid.IsZero() {
+			continue
+		}
+		b.mu.Lock()
+		existing := b.sessions[pid]
+		b.mu.Unlock()
+		curTier := -1
+		if existing != nil && existing.SinceLastRecv() < 10*time.Second {
+			curTier = EndpointTier(existing.ip)
+		}
+		for k, ep := range hint.Endpoints {
+			if k >= 8 {
+				break
+			}
+			h, p, ok := normalizePeerEndpoint(ep)
+			if !ok {
+				continue
+			}
+			if b.radar != nil {
+				b.radar.rememberEndpoint(h, p)
+			}
+			if EndpointTier(h) > curTier {
+				b.ConnectEndpoint(h, p)
+			}
+		}
+	}
 }
 
 func (b *Bus) onSessionClosed(s *PeerSession) {
@@ -499,7 +685,10 @@ func (b *Bus) onSessionClosed(s *PeerSession) {
 }
 
 func (b *Bus) meshWatchdog() {
-	lastSig := strings.Join(LANAddresses(), ",")
+	endpointSig := func() string {
+		return strings.Join(AdvertisedEndpoints(b.Port()), ",")
+	}
+	lastSig := endpointSig()
 	b.RoamNow()
 
 	beaconTick := time.NewTicker(2500 * time.Millisecond)
@@ -518,9 +707,10 @@ func (b *Bus) meshWatchdog() {
 		case <-beaconTick.C:
 			b.radar.BroadcastBeacon()
 		case <-roamTick.C:
-			sig := strings.Join(LANAddresses(), ",")
+			sig := endpointSig()
 			if sig != lastSig {
 				lastSig = sig
+				b.NotifyHelloUpdate()
 				b.RoamNow()
 			}
 		case <-sweepTick.C:
@@ -847,7 +1037,7 @@ func (b *Bus) sendOneFileWithResume(
 		if err != nil {
 			return s, StreamAck{}, err
 		}
-		alias := s.hello.Alias
+		alias := s.peerAlias()
 		ack, err := s.SendStream(ctx, meta, flags, rc, func(fileSent int64) {
 			if onFileProgress != nil {
 				onFileProgress(alias, fileSent)
@@ -885,10 +1075,11 @@ func readSmallOutgoingEntry(f OutgoingFile) (SmallBatchEntry, error) {
 	if capSz < 0 {
 		capSz = 0
 	}
-	data := make([]byte, capSz)
+	data, pooled := borrowSizedBuf(int(capSz))
 	n, rerr := io.ReadFull(rc, data)
 	_ = rc.Close()
 	if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
+		releaseSizedBuf(pooled)
 		return SmallBatchEntry{}, rerr
 	}
 	kind := StreamFile
@@ -907,7 +1098,14 @@ func readSmallOutgoingEntry(f OutgoingFile) (SmallBatchEntry, error) {
 		GroupID: f.GroupID,
 		SubRole: f.SubRole,
 		Data:    data[:n],
+		poolBuf: pooled,
 	}, nil
+}
+
+func releaseSmallEntries(entries []SmallBatchEntry) {
+	for i := range entries {
+		entries[i].releasePool()
+	}
 }
 
 // readSmallSpanParallel reads a contiguous span of small files concurrently from local SSD/VFS
@@ -918,13 +1116,14 @@ func readSmallSpanParallel(span []OutgoingFile) ([]SmallBatchEntry, error) {
 		for i, f := range span {
 			e, err := readSmallOutgoingEntry(f)
 			if err != nil {
+				releaseSmallEntries(out[:i])
 				return nil, err
 			}
 			out[i] = e
 		}
 		return out, nil
 	}
-		workers := min(max(runtime.GOMAXPROCS(0)*2, 8), 16)
+	workers := min(max(runtime.GOMAXPROCS(0)*2, 8), 16)
 	if len(span) < workers {
 		workers = len(span)
 	}
@@ -964,6 +1163,7 @@ func readSmallSpanParallel(span []OutgoingFile) ([]SmallBatchEntry, error) {
 	}
 	wg.Wait()
 	if firstErr != nil {
+		releaseSmallEntries(out)
 		return nil, firstErr
 	}
 	return out, nil
@@ -1026,12 +1226,10 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 			strings.EqualFold(s.hello.Platform, "Linux")
 		classified := ClassifyMediaFiles(files, isDesktopPeer)
 
-		// When sending ordered gallery photos to an AirPipe v2 peer, synthesize monotonic 1s capture timestamps
+		// When sending ordered gallery photos to an AirPipe v3 peer, synthesize monotonic 1s capture timestamps
 		// instead of sleeping 1.1s per photo on the sender (eliminating 220s of artificial sleep on 200 photos!).
-		legacyGallerySleep := false
-		if s.wireVer == ProtocolVersionV1 || !s.supportsMediaBatch() {
-			legacyGallerySleep = true
-		} else {
+		legacyGallerySleep := !s.supportsMediaBatch()
+		if !legacyGallerySleep {
 			var galCount int64
 			for idx := range classified {
 				if classified[idx].Gallery {
@@ -1075,7 +1273,7 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 					if doneAll || time.Since(lastProgressTick) >= 60*time.Millisecond {
 						lastProgressTick = time.Now()
 						b.cfg.OnProgress(TransferProgress{
-							PeerAlias: s.hello.Alias,
+							PeerAlias: s.peerAlias(),
 							FileName:  head.lastFile,
 							Direction: "out",
 							Bytes:     grandDone,
@@ -1091,13 +1289,17 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 		runArchiveSpan := func(runSlice []OutgoingFile, useMediaTier bool) error {
 			maxBatchBytes := SmallBatchMaxBytes
 			maxBatchFiles := SmallBatchMaxFiles
-			prefetchWindow := 256
+			maxSpanFiles := 256
+			maxSpanBytes := int64(4 << 20)
 			pipeDepth := smallFilesPipeline
+			jobQueueCap := 4
 			if useMediaTier {
 				maxBatchBytes = MediaBatchMaxBytes
 				maxBatchFiles = MediaBatchMaxFiles
-				prefetchWindow = 16 // ~16 photos * 3 MiB = bounded ~48 MiB prefetch memory ceiling
+				maxSpanFiles = MediaBatchMaxFiles
+				maxSpanBytes = int64(2 * MediaBatchMaxBytes) // 24 MiB byte ceiling: coalesces up to 64 smaller photos into full 12 MiB frames while capping large 8 MiB photos to 3-4 per span
 				pipeDepth = 4
+				jobQueueCap = 2
 			}
 
 			type packedJob struct {
@@ -1106,18 +1308,50 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 				anyLoud bool
 				err     error
 			}
-			jobCh := make(chan packedJob, 4)
+			releaseJob := func(job packedJob) {
+				if job.single != nil {
+					job.single.releasePool()
+				}
+				if len(job.entries) > 0 {
+					releaseSmallEntries(job.entries)
+				}
+			}
+
+			jobCh := make(chan packedJob, jobQueueCap)
 			pctx, pcancel := context.WithCancel(ctx)
-			defer pcancel()
+			defer func() {
+				pcancel()
+				for rem := range jobCh {
+					releaseJob(rem)
+				}
+			}()
 
 			go func() {
 				defer close(jobCh)
-				for pos := 0; pos < len(runSlice); pos += prefetchWindow {
+				for pos := 0; pos < len(runSlice); {
 					if pctx.Err() != nil {
 						return
 					}
-					wend := min(pos+prefetchWindow, len(runSlice))
+					wend := pos
+					var spanBytes int64
+					for wend < len(runSlice) && wend-pos < maxSpanFiles {
+						sz := max(runSlice[wend].Size, 0)
+						if wend > pos && spanBytes+sz > maxSpanBytes {
+							// Keep Live Photo still+video pairs in the same read span so they coalesce into one atomic frame.
+							sameLive := runSlice[wend].GroupID != "" && runSlice[wend].GroupID == runSlice[wend-1].GroupID &&
+								strings.HasPrefix(runSlice[wend].GroupID, "live:")
+							if !sameLive {
+								break
+							}
+						}
+						spanBytes += sz
+						wend++
+					}
+					if wend == pos {
+						wend = pos + 1
+					}
 					entries, rerr := readSmallSpanParallel(runSlice[pos:wend])
+					pos = wend
 					if rerr != nil {
 						select {
 						case jobCh <- packedJob{err: rerr}:
@@ -1151,16 +1385,19 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 						var job packedJob
 						if !useMediaTier && j == cur+1 && len(entries[cur].Data) <= SmallFileMaxBytes && entries[cur].Kind != StreamGalleryPhoto {
 							one := entries[cur]
+							entries[cur] = SmallBatchEntry{}
 							job = packedJob{single: &one, anyLoud: !one.Quiet}
 						} else {
 							if j == cur {
 								j = cur + 1
 							}
-							job = packedJob{entries: entries[cur:j], anyLoud: anyLoud}
+							job = packedJob{entries: entries[cur:j:j], anyLoud: anyLoud}
 						}
 						select {
 						case jobCh <- job:
 						case <-pctx.Done():
+							releaseJob(job)
+							releaseSmallEntries(entries[j:])
 							return
 						}
 						cur = j
@@ -1173,6 +1410,7 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 					return job.err
 				}
 				if err := drainFast(pipeDepth - 1); err != nil {
+					releaseJob(job)
 					return err
 				}
 				if job.single != nil {
@@ -1191,6 +1429,7 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 						SubRole: e.SubRole,
 					}
 					ticket, berr := s.beginSmallFile(ctx, meta, fl, e.Data)
+					e.releasePool()
 					if berr != nil {
 						return berr
 					}
@@ -1201,6 +1440,7 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 					})
 				} else {
 					chunkEntries := job.entries
+					lastName := chunkEntries[len(chunkEntries)-1].Name
 					var (
 						ticket *smallFileTicket
 						berr   error
@@ -1215,7 +1455,7 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 					}
 					pending = append(pending, inflightFast{
 						ticket:    ticket,
-						lastFile:  chunkEntries[len(chunkEntries)-1].Name,
+						lastFile:  lastName,
 						anyLoud:   job.anyLoud,
 						isBatched: true,
 					})
@@ -1273,6 +1513,7 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 				}
 				meta, flags := fileMetaAndFlags(f)
 				ticket, err := s.beginSmallFile(ctx, meta, flags, e.Data)
+				e.releasePool()
 				if err != nil {
 					_ = drainFast(0)
 					return saved, err

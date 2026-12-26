@@ -165,6 +165,9 @@ const (
 	textLaunchAtLoginLabel
 	textAndroidResidentLabel
 	textOpenFolderBtn
+	textChooseFolderBtn
+	textResetFolderBtn
+	textCheckUpdatesMenu
 	textThisDeviceLabel
 	textLanAddressLabel
 	textConnectedPeersLabel
@@ -184,6 +187,8 @@ const (
 	textErrTimeout
 	textPreparingMedia
 	textErrFailed
+	textNSLocalNetworkUsageDescription
+	textNSPhotoLibraryAddUsageDescription
 	numTexts
 )
 
@@ -248,6 +253,9 @@ var keyOfText = [numTexts]string{
 	"launchAtLoginLabel",
 	"androidResidentLabel",
 	"openFolderBtn",
+	"chooseFolderBtn",
+	"resetFolderBtn",
+	"checkUpdatesMenu",
 	"thisDeviceLabel",
 	"lanAddressLabel",
 	"connectedPeersLabel",
@@ -267,26 +275,30 @@ var keyOfText = [numTexts]string{
 	"errTimeout",
 	"preparingMedia",
 	"errFailed",
+	"NSLocalNetworkUsageDescription",
+	"NSPhotoLibraryAddUsageDescription",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstChoose FilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyChoose receiving deviceAllow incoming transfersSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsThis deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeEnableReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try again",
+var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstChoose FilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyChoose receiving deviceAllow incoming transfersSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsChange FolderResetCheck for Updates…This deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeEnableReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try againFinds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.Saves received photos, videos, and Live Photos to your Photo Library.",
 	[]uint16{
 		7, 29, 39, 12, 5, 12, 5, 5, 5, 32, 40, 51, 29, 37, 20, 4,
 		6, 5, 4, 8, 6, 55, 59, 4, 10, 9, 19, 12, 11, 10, 15, 5,
 		4, 4, 6, 13, 10, 9, 5, 5, 19, 17, 8, 8, 21, 11, 19, 17,
-		19, 16, 28, 23, 24, 40, 34, 15, 26, 14, 11, 13, 17, 12, 14, 12,
-		18, 27, 31, 50, 27, 55, 6, 38, 27, 17, 43, 27, 29,
+		19, 16, 28, 23, 24, 40, 34, 15, 26, 14, 13, 5, 20, 11, 13, 17,
+		12, 14, 12, 18, 27, 31, 50, 27, 55, 6, 38, 27, 17, 43, 27, 29,
+		108, 69,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备选文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板指定接收设备允许接收文件与剪贴板收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒去开启对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试",
+var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备选文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板指定接收设备允许接收文件与剪贴板收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录更改目录恢复默认检查更新…本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒去开启对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。用于将收到的照片、视频和实况照片保存到系统相册。",
 	[]uint16{
 		6, 27, 33, 9, 9, 12, 6, 6, 6, 39, 42, 37, 42, 54, 24, 6,
 		6, 6, 6, 6, 12, 60, 69, 6, 12, 12, 21, 15, 15, 9, 18, 6,
 		6, 6, 6, 9, 12, 12, 6, 6, 15, 15, 6, 6, 18, 18, 24, 22,
-		15, 15, 21, 18, 30, 39, 36, 18, 18, 18, 12, 15, 15, 12, 18, 12,
-		15, 24, 30, 56, 54, 54, 9, 21, 24, 15, 36, 27, 24,
+		15, 15, 21, 18, 30, 39, 36, 18, 18, 18, 12, 12, 15, 12, 15, 15,
+		12, 18, 12, 15, 24, 30, 56, 54, 54, 9, 21, 24, 15, 36, 27, 24,
+		100, 72,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -1486,6 +1498,27 @@ func OpenFolderBtn(cx *core.Scope) string { return textFor(cx, textOpenFolderBtn
 // OpenFolderBtn is the package's OpenFolderBtn in the language of msgs.
 func (msgs Messages) OpenFolderBtn() string { return msgs.text(textOpenFolderBtn) }
 
+// ChooseFolderBtn says "Change Folder"
+// in the language the app shows under cx.
+func ChooseFolderBtn(cx *core.Scope) string { return textFor(cx, textChooseFolderBtn) }
+
+// ChooseFolderBtn is the package's ChooseFolderBtn in the language of msgs.
+func (msgs Messages) ChooseFolderBtn() string { return msgs.text(textChooseFolderBtn) }
+
+// ResetFolderBtn says "Reset"
+// in the language the app shows under cx.
+func ResetFolderBtn(cx *core.Scope) string { return textFor(cx, textResetFolderBtn) }
+
+// ResetFolderBtn is the package's ResetFolderBtn in the language of msgs.
+func (msgs Messages) ResetFolderBtn() string { return msgs.text(textResetFolderBtn) }
+
+// CheckUpdatesMenu says "Check for Updates…"
+// in the language the app shows under cx.
+func CheckUpdatesMenu(cx *core.Scope) string { return textFor(cx, textCheckUpdatesMenu) }
+
+// CheckUpdatesMenu is the package's CheckUpdatesMenu in the language of msgs.
+func (msgs Messages) CheckUpdatesMenu() string { return msgs.text(textCheckUpdatesMenu) }
+
 // ThisDeviceLabel says "This device"
 // in the language the app shows under cx.
 func ThisDeviceLabel(cx *core.Scope) string { return textFor(cx, textThisDeviceLabel) }
@@ -1708,3 +1741,25 @@ func ErrFailed(cx *core.Scope) string { return textFor(cx, textErrFailed) }
 
 // ErrFailed is the package's ErrFailed in the language of msgs.
 func (msgs Messages) ErrFailed() string { return msgs.text(textErrFailed) }
+
+// NSLocalNetworkUsageDescription says "Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly."
+// in the language the app shows under cx.
+func NSLocalNetworkUsageDescription(cx *core.Scope) string {
+	return textFor(cx, textNSLocalNetworkUsageDescription)
+}
+
+// NSLocalNetworkUsageDescription is the package's NSLocalNetworkUsageDescription in the language of msgs.
+func (msgs Messages) NSLocalNetworkUsageDescription() string {
+	return msgs.text(textNSLocalNetworkUsageDescription)
+}
+
+// NSPhotoLibraryAddUsageDescription says "Saves received photos, videos, and Live Photos to your Photo Library."
+// in the language the app shows under cx.
+func NSPhotoLibraryAddUsageDescription(cx *core.Scope) string {
+	return textFor(cx, textNSPhotoLibraryAddUsageDescription)
+}
+
+// NSPhotoLibraryAddUsageDescription is the package's NSPhotoLibraryAddUsageDescription in the language of msgs.
+func (msgs Messages) NSPhotoLibraryAddUsageDescription() string {
+	return msgs.text(textNSPhotoLibraryAddUsageDescription)
+}

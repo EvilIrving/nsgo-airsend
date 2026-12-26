@@ -25,6 +25,7 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/updater"
 
 	"work.onecat.airsend/internal/airpipe"
 	"work.onecat.airsend/locales"
@@ -41,6 +42,8 @@ type prefs struct {
 	SaveClipImageToDownloads bool     `json:"saveClipImageToDownloads"`
 	KeepRunning              bool     `json:"keepRunning"`
 	ReceiveDir               string   `json:"receiveDir,omitempty"`
+	ReceiveFolder            string   `json:"receiveFolder,omitempty"`
+	ReceiveFolderName        string   `json:"receiveFolderName,omitempty"`
 	KnownEndpoints           []string `json:"knownEndpoints,omitempty"`
 	ShowRecent               bool     `json:"showRecent"`
 }
@@ -97,9 +100,12 @@ type airApp struct {
 	identityDir string
 	tempDir     string
 
-	busMu sync.Mutex
-	bus   *airpipe.Bus
-	ipc   *airpipe.IPCServer
+	busMu        sync.Mutex
+	bus          *airpipe.Bus
+	ipc          *airpipe.IPCServer
+	bonjourStops []func()
+	shuttingDown atomic.Bool
+	shutdownOnce sync.Once
 
 	publishMu        sync.Mutex
 	pendingPublishes map[string]*pendingPublish
@@ -109,6 +115,9 @@ type airApp struct {
 
 	transferMu     sync.Mutex
 	transferCancel context.CancelFunc
+
+	receiveFolderMu sync.Mutex
+	receiveFolder   core.Directory
 
 	clip *clipGuard
 
@@ -146,12 +155,21 @@ func App(root *core.Scope) {
 			View:    func(cx *core.Scope) core.Node { return a.renderTrayIcon(cx) },
 			Panel:   panel,
 			Menu: func() []desktop.MenuItem {
-				return []desktop.MenuItem{
+				items := []desktop.MenuItem{
 					{Label: locales.OpenWindowMenu(root), OnSelect: openMain},
 					{Label: locales.OpenFolderMenu(root), OnSelect: a.openReceiveFolder},
-					{Separator: true},
-					{Label: locales.QuitMenu(root), Role: desktop.MenuQuit},
 				}
+				if desktopUpdaterAvailable(root) {
+					items = append(items, desktop.MenuItem{
+						Label:    locales.CheckUpdatesMenu(root),
+						OnSelect: func() { updater.Check(root) },
+					})
+				}
+				items = append(items,
+					desktop.MenuItem{Separator: true},
+					desktop.MenuItem{Label: locales.QuitMenu(root), Shortcut: "mod+q", OnSelect: a.quitApp},
+				)
+				return items
 			},
 		})
 		desktop.RegisterHotKey(root, "alt+space", panel.Toggle)
@@ -182,7 +200,7 @@ func newAirApp(cx *core.Scope) *airApp {
 	a.prefs = core.NewSignalFunc(cx, p, nil)
 	a.peers = core.NewSignalFunc(cx, []airpipe.PeerInfo(nil), nil)
 	a.selectedHex = core.NewSignal(cx, "")
-	a.lanIPs = core.NewSignalFunc(cx, airpipe.LANAddresses(), slices.Equal[[]string])
+	a.lanIPs = core.NewSignalFunc(cx, localDisplayAddresses(), slices.Equal[[]string])
 	a.draftText = core.NewSignal(cx, "")
 	a.transferring = core.NewSignal[*activeProgress](cx, nil)
 	a.feed = core.NewSignalFunc(cx, loadFeed(cx), nil)
@@ -201,7 +219,11 @@ func newAirApp(cx *core.Scope) *airApp {
 
 	if desktop.IsAvailable(cx) {
 		desktop.LaunchAtLogin(cx, a.loginEnabled.Set)
+		if desktopUpdaterAvailable(cx) {
+			updater.CheckDaily(cx)
+		}
 	}
+	a.reopenAndroidReceiveFolder()
 
 	a.identityDir = filepath.Join(cx.DataDir(), "identity")
 	if cx.DataDir() == "" {
@@ -212,17 +234,23 @@ func newAirApp(cx *core.Scope) *airApp {
 
 	cx.Effect(func() {
 		cur := a.prefs.Get()
-		a.aliasAtomic.Store(cur.Alias)
-		a.autoAtomic.Store(cur.AutoAccept)
+		prevAlias, _ := a.aliasAtomic.Swap(cur.Alias).(string)
+		prevAuto := a.autoAtomic.Swap(cur.AutoAccept)
 		saveJSON(cx.Storage(), "prefs_v2", cur)
+		if (prevAlias != "" && prevAlias != cur.Alias) || prevAuto != cur.AutoAccept {
+			if b := a.currentBus(); b != nil {
+				b.NotifyHelloUpdate()
+			}
+		}
 	})
 	cx.Effect(func() {
 		saveJSON(cx.Storage(), "feed_v2", a.feed.Get())
 	})
 
 	cx.OnNetworkChange(func(core.Network) {
-		a.lanIPs.Set(airpipe.LANAddresses())
+		a.lanIPs.Set(localDisplayAddresses())
 		if b := a.currentBus(); b != nil {
+			b.NotifyHelloUpdate()
 			b.RoamNow()
 		}
 	})
@@ -232,8 +260,9 @@ func newAirApp(cx *core.Scope) *airApp {
 			w := desktop.SystemWakes(cx)
 			if w > lastWakes {
 				lastWakes = w
-				a.lanIPs.Set(airpipe.LANAddresses())
+				a.lanIPs.Set(localDisplayAddresses())
 				if b := a.currentBus(); b != nil {
+					b.NotifyHelloUpdate()
 					b.RoamNow()
 				}
 			}
@@ -269,26 +298,7 @@ func newAirApp(cx *core.Scope) *airApp {
 	cx.OnHostEvent("publish.fill.result", a.onPublishFillResult)
 	a.prunePublishStaging()
 
-	cx.OnExit(func(done func()) {
-		if a.tempDir != "" {
-			defer os.RemoveAll(a.tempDir)
-		}
-		a.busMu.Lock()
-		b, ipc := a.bus, a.ipc
-		a.ipc = nil
-		a.busMu.Unlock()
-		if ipc != nil {
-			ipc.Close()
-		}
-		if b == nil {
-			done()
-			return
-		}
-		go func() {
-			b.Stop()
-			done()
-		}()
-	})
+	cx.Cleanup(a.shutdown)
 
 	if !a.offline {
 		a.startBus()
@@ -398,7 +408,7 @@ func (a *airApp) startBus() {
 			AutoAccept:     a.autoAtomic.Load,
 			KnownEndpoints: known,
 			OnPeersChanged: func(list []airpipe.PeerInfo) {
-				ips := airpipe.LANAddresses()
+				ips := localDisplayAddresses()
 				a.cx.Post(func() {
 					a.lanIPs.Set(ips)
 					a.onPeersUpdated(list)
@@ -457,6 +467,11 @@ func (a *airApp) startBus() {
 			return
 		}
 		a.busMu.Lock()
+		if a.shuttingDown.Load() {
+			a.busMu.Unlock()
+			bus.Stop()
+			return
+		}
 		a.bus = bus
 		if desktop.IsAvailable(a.cx) && a.cx.DataDir() != "" {
 			if srv, ipcErr := bus.StartIPCServer(filepath.Join(a.cx.DataDir(), "ctl.sock")); ipcErr == nil {
@@ -466,7 +481,10 @@ func (a *airApp) startBus() {
 		a.busMu.Unlock()
 
 		a.cx.Post(func() {
-			a.lanIPs.Set(airpipe.LANAddresses())
+			if a.shuttingDown.Load() {
+				return
+			}
+			a.lanIPs.Set(localDisplayAddresses())
 			a.startBonjour(bus)
 			a.flushPendingShares()
 		})
@@ -482,28 +500,93 @@ func (a *airApp) rememberEndpoint(ep string) {
 			return p
 		}
 		next := append([]string{ep}, p.KnownEndpoints...)
-		if len(next) > 12 {
-			next = next[:12]
+		if len(next) > 24 {
+			next = next[:24]
 		}
 		p.KnownEndpoints = next
 		return p
 	})
 }
 
+func localDisplayAddresses() []string {
+	ips := airpipe.LANAddresses()
+	for _, ov := range airpipe.OverlayAddresses() {
+		if ip := net.ParseIP(ov); ip != nil && ip.To4() != nil && !slices.Contains(ips, ov) {
+			ips = append(ips, ov)
+		}
+	}
+	return ips
+}
+
+func desktopUpdaterAvailable(cx *core.Scope) bool {
+	if !desktop.IsAvailable(cx) || core.App().Development {
+		return false
+	}
+	_, configured := core.UpdaterConfigured()
+	return configured
+}
+
+func (a *airApp) shutdown() {
+	a.shutdownOnce.Do(func() {
+		a.shuttingDown.Store(true)
+
+		a.transferMu.Lock()
+		cancel := a.transferCancel
+		a.transferCancel = nil
+		a.transferMu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+
+		a.busMu.Lock()
+		b, ipc, stops := a.bus, a.ipc, a.bonjourStops
+		a.bus = nil
+		a.ipc = nil
+		a.bonjourStops = nil
+		a.busMu.Unlock()
+
+		for _, stop := range stops {
+			if stop != nil {
+				stop()
+			}
+		}
+		if ipc != nil {
+			ipc.Close()
+		}
+		if b != nil {
+			b.Stop()
+		}
+
+		a.stopAndroidResidentService()
+		a.syncTransferWakeLock(false)
+		if a.keepAlive != nil && a.keepAlive.iosLease != nil {
+			a.keepAlive.iosLease.Release()
+		}
+		if a.tempDir != "" {
+			_ = os.RemoveAll(a.tempDir)
+		}
+	})
+}
+
+func (a *airApp) quitApp() {
+	a.shutdown()
+	a.cx.Quit()
+}
+
 func (a *airApp) startBonjour(bus *airpipe.Bus) {
-	if !a.cx.Env().CanDiscoverServices() {
+	if !a.cx.Env().CanDiscoverServices() || a.shuttingDown.Load() {
 		return
 	}
 	alias, _ := a.aliasAtomic.Load().(string)
 	if alias == "" {
 		alias = "AirSend"
 	}
-	_, _ = a.cx.AdvertiseService(core.LocalService{
+	stopAdv, _ := a.cx.AdvertiseService(core.LocalService{
 		Name: alias,
 		Type: airpipe.BonjourService,
 		Port: bus.Port(),
 	}, nil)
-	_, _ = a.cx.BrowseServices(airpipe.BonjourService, func(ev core.ServiceEvent) {
+	stopBrowse, _ := a.cx.BrowseServices(airpipe.BonjourService, func(ev core.ServiceEvent) {
 		if ev.Removed || ev.Err != nil || ev.Service.Host == "" {
 			return
 		}
@@ -519,12 +602,34 @@ func (a *airApp) startBonjour(bus *airpipe.Bus) {
 				return
 			}
 			for _, ipStr := range ips {
-				if ip := net.ParseIP(ipStr); ip != nil && ip.To4() != nil && !ip.IsLoopback() {
+				ip := net.ParseIP(ipStr)
+				if ip == nil || ip.IsLoopback() {
+					continue
+				}
+				if ip.To4() != nil || !ip.IsLinkLocalUnicast() {
 					bus.ConnectEndpoint(ip.String(), port)
 				}
 			}
 		}()
 	})
+	a.busMu.Lock()
+	if a.shuttingDown.Load() {
+		a.busMu.Unlock()
+		if stopAdv != nil {
+			stopAdv()
+		}
+		if stopBrowse != nil {
+			stopBrowse()
+		}
+		return
+	}
+	if stopAdv != nil {
+		a.bonjourStops = append(a.bonjourStops, stopAdv)
+	}
+	if stopBrowse != nil {
+		a.bonjourStops = append(a.bonjourStops, stopBrowse)
+	}
+	a.busMu.Unlock()
 }
 
 // startClipboardWatcher monitors OS pasteboard sequence count on non-iOS hosts
@@ -537,6 +642,9 @@ func (a *airApp) startClipboardWatcher() {
 	a.pollClipboardOnce()
 	var tick func()
 	tick = func() {
+		if a.shuttingDown.Load() {
+			return
+		}
 		a.pollClipboardOnce()
 		a.cx.AfterFunc(650*time.Millisecond, tick)
 	}
@@ -544,6 +652,9 @@ func (a *airApp) startClipboardWatcher() {
 }
 
 func (a *airApp) pollClipboardOnce() {
+	if a.shuttingDown.Load() {
+		return
+	}
 	if !a.prefs.GetUntracked().AutoClipboard || !a.hasReadyTargetUntracked() || a.currentBus() == nil {
 		// Passively track OS clipboard sequence count while idle/offline or before a manual target
 		// is chosen so connecting or selecting a peer never blasts stale clipboard contents.
@@ -778,10 +889,12 @@ func (a *airApp) onRemoteClipImage(peer airpipe.PeerInfo, png []byte) {
 
 func (a *airApp) onRemoteFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFile) {
 	a.transferring.Set(nil)
+	recvDir := a.receiveDir()
 	if rf.Gallery {
 		if mobile.IsAvailable(a.cx) {
-			pairedVid := findPairedLivePhotoVideo(rf.Path)
-			saveMediaToLibrary(a.cx, rf.Path, pairedVid, filepath.Base(rf.Path), rf.MIME, rf.ModUnix, func(savedPath string, err error) {
+			origPath := rf.Path
+			pairedVid := findPairedLivePhotoVideo(origPath)
+			saveMediaToLibrary(a.cx, origPath, pairedVid, filepath.Base(origPath), rf.MIME, rf.ModUnix, func(savedPath string, err error) {
 				a.cx.Post(func() {
 					if rf.Ack != nil {
 						rf.Ack(savedPath, err)
@@ -789,6 +902,7 @@ func (a *airApp) onRemoteFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFile) {
 					if err != nil {
 						return
 					}
+					a.reclaimMigratedSandboxFiles(recvDir, origPath, pairedVid)
 					if !rf.Quiet {
 						a.recordIncomingFile(peer, rf)
 					}
@@ -800,15 +914,34 @@ func (a *airApp) onRemoteFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFile) {
 			rf.Ack(rf.Relative, nil)
 		}
 	} else if mobile.IsAvailable(a.cx) && !rf.Clipboard && a.prefs.GetUntracked().saveMediaToGalleryEnabled() && (isImagePath(rf.Path) || isVideoPath(rf.Path)) {
-		// Automatically save incoming photos & videos to the system Gallery asynchronously without blocking network ACKs.
+		// Automatically save incoming photos & videos to the system Gallery asynchronously without blocking network ACKs,
+		// then remove the duplicate private sandbox copy once confirmed saved.
 		// If this is a companion Live Photo motion video whose paired still image already sits next to it, skip importing it standalone.
 		if rf.SubRole != airpipe.MediaRoleLiveVideo && !(isVideoPath(rf.Path) && hasPairedLivePhotoImage(rf.Path)) {
-			pairedVid := findPairedLivePhotoVideo(rf.Path)
-			saveMediaToLibrary(a.cx, rf.Path, pairedVid, filepath.Base(rf.Path), rf.MIME, rf.ModUnix, func(string, error) {})
+			origPath := rf.Path
+			pairedVid := findPairedLivePhotoVideo(origPath)
+			saveMediaToLibrary(a.cx, origPath, pairedVid, filepath.Base(origPath), rf.MIME, rf.ModUnix, func(_ string, err error) {
+				if err != nil {
+					return
+				}
+				a.cx.Post(func() {
+					a.reclaimMigratedSandboxFiles(recvDir, origPath, pairedVid)
+				})
+			})
 		}
 	}
 	if rf.Clipboard && rf.Path != "" && desktop.IsAvailable(a.cx) {
 		a.writeLocalClipboardFiles([]string{rf.Path}, nil)
+	}
+	if a.cx.Env().OS() == core.OSIOS && !rf.Clipboard && !rf.Gallery && strings.Contains(filepath.ToSlash(rf.Relative), "/") && !(a.prefs.GetUntracked().saveMediaToGalleryEnabled() && (isImagePath(rf.Path) || isVideoPath(rf.Path))) {
+		if zipPath, zipSize, _ := packIOSReceivedFolders(recvDir, []airpipe.ReceivedFile{rf}); zipPath != "" {
+			rf.Path = zipPath
+			rf.Name = filepath.Base(zipPath)
+			rf.Relative = filepath.Base(zipPath)
+			rf.Size = zipSize
+		}
+	} else if a.cx.Env().OS() == core.OSAndroid && !rf.Clipboard && !rf.Gallery && !(a.prefs.GetUntracked().saveMediaToGalleryEnabled() && (isImagePath(rf.Path) || isVideoPath(rf.Path))) {
+		a.mirrorReceivedFilesToAndroidSAF([]airpipe.ReceivedFile{rf})
 	}
 	if rf.Quiet {
 		return
@@ -839,6 +972,7 @@ func (a *airApp) onRemotePublish(peer airpipe.PeerInfo, req airpipe.PublishReque
 	}
 	pp := &pendingPublish{req: req, files: slices.Clone(req.Files)}
 	a.registerPending(pp)
+	a.prunePublishStaging()
 	// Wait for the clipboard write to land before launching the target app:
 	// Android blocks clipboard writes once our app loses focus.
 	if text := publishClipboardText(req.Draft); text != "" {
@@ -882,10 +1016,26 @@ func (a *airApp) prunePublishStaging() {
 	if err != nil {
 		return
 	}
-	cutoff := time.Now().Add(-24 * time.Hour)
+	active := map[string]bool{}
+	a.publishMu.Lock()
+	for _, pp := range a.pendingPublishes {
+		if pp == nil {
+			continue
+		}
+		for _, f := range pp.files {
+			active[filepath.Clean(f)] = true
+		}
+	}
+	a.publishMu.Unlock()
+
+	cutoff := time.Now().Add(-2 * time.Hour)
 	for _, e := range entries {
+		full := filepath.Join(dir, e.Name())
+		if active[filepath.Clean(full)] {
+			continue
+		}
 		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
-			_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+			_ = os.RemoveAll(full)
 		}
 	}
 }
@@ -936,6 +1086,7 @@ func (a *airApp) onRemoteFileBatch(peer airpipe.PeerInfo, rfs []airpipe.Received
 		}
 	}
 
+	recvDir := a.receiveDir()
 	var clipPaths []string
 	loud := make([]airpipe.ReceivedFile, 0, len(rfs))
 	for idx, rf := range rfs {
@@ -965,6 +1116,9 @@ func (a *airApp) onRemoteFileBatch(peer airpipe.PeerInfo, rfs []airpipe.Received
 				curRF := rf
 				saveMediaToLibrary(a.cx, curRF.Path, pairedVid, filepath.Base(curRF.Path), curRF.MIME, curRF.ModUnix, func(savedPath string, err error) {
 					a.cx.Post(func() {
+						if err == nil {
+							a.reclaimMigratedSandboxFiles(recvDir, curRF.Path, pairedVid)
+						}
 						if curRF.Ack != nil {
 							curRF.Ack(savedPath, err)
 						}
@@ -994,7 +1148,14 @@ func (a *airApp) onRemoteFileBatch(peer airpipe.PeerInfo, rfs []airpipe.Received
 					pairedVid = findPairedLivePhotoVideo(rf.Path)
 				}
 				curRF := rf
-				saveMediaToLibrary(a.cx, curRF.Path, pairedVid, filepath.Base(curRF.Path), curRF.MIME, curRF.ModUnix, func(string, error) {})
+				saveMediaToLibrary(a.cx, curRF.Path, pairedVid, filepath.Base(curRF.Path), curRF.MIME, curRF.ModUnix, func(_ string, err error) {
+					if err != nil {
+						return
+					}
+					a.cx.Post(func() {
+						a.reclaimMigratedSandboxFiles(recvDir, curRF.Path, pairedVid)
+					})
+				})
 			}
 		}
 		if rf.Clipboard && rf.Path != "" {
@@ -1007,6 +1168,49 @@ func (a *airApp) onRemoteFileBatch(peer airpipe.PeerInfo, rfs []airpipe.Received
 	if len(clipPaths) > 0 && desktop.IsAvailable(a.cx) {
 		a.writeLocalClipboardFiles(clipPaths, nil)
 	}
+	if a.cx.Env().OS() == core.OSIOS {
+		// Only pack non-media folder items (or all folder items when auto-gallery is off) into a clean shareable .zip
+		candidates := make([]airpipe.ReceivedFile, 0, len(loud))
+		for _, rf := range loud {
+			if autoGallery && (isImagePath(rf.Path) || isVideoPath(rf.Path)) {
+				continue
+			}
+			candidates = append(candidates, rf)
+		}
+		if zipPath, zipSize, packedSet := packIOSReceivedFolders(a.receiveDir(), candidates); zipPath != "" {
+			compacted := make([]airpipe.ReceivedFile, 0, len(loud))
+			insertedZip := false
+			for _, rf := range loud {
+				if packedSet[rf.Path] {
+					if !insertedZip {
+						insertedZip = true
+						compacted = append(compacted, airpipe.ReceivedFile{
+							Name:     filepath.Base(zipPath),
+							Path:     zipPath,
+							Relative: filepath.Base(zipPath),
+							Size:     zipSize,
+							MIME:     "application/zip",
+						})
+					}
+					continue
+				}
+				compacted = append(compacted, rf)
+			}
+			loud = compacted
+		}
+	} else if a.cx.Env().OS() == core.OSAndroid {
+		nonGallery := make([]airpipe.ReceivedFile, 0, len(rfs))
+		for idx, rf := range rfs {
+			if rf.Clipboard || rf.Gallery || consumedAsCompanion[idx] {
+				continue
+			}
+			if autoGallery && (isImagePath(rf.Path) || isVideoPath(rf.Path)) {
+				continue
+			}
+			nonGallery = append(nonGallery, rf)
+		}
+		a.mirrorReceivedFilesToAndroidSAF(nonGallery)
+	}
 	if len(loud) == 0 {
 		return
 	}
@@ -1018,10 +1222,14 @@ func (a *airApp) onRemoteFileBatch(peer airpipe.PeerInfo, rfs []airpipe.Received
 	start := max(0, len(loud)-25)
 	for i := len(loud) - 1; i >= start; i-- {
 		rf := loud[i]
+		labelPath := rf.Path
+		if labelPath == "" {
+			labelPath = rf.Name
+		}
 		kind := "file"
-		if isImagePath(rf.Path) {
+		if isImagePath(labelPath) {
 			kind = "image"
-		} else if isVideoPath(rf.Path) {
+		} else if isVideoPath(labelPath) {
 			kind = "video"
 		}
 		batchFeed = append(batchFeed, feedItem{
@@ -1029,15 +1237,19 @@ func (a *airApp) onRemoteFileBatch(peer airpipe.PeerInfo, rfs []airpipe.Received
 			Kind:      kind,
 			Direction: "in",
 			PeerAlias: peer.Alias,
-			Title:     filepath.Base(rf.Path),
-			Path:      rf.Path,
+			Title:     filepath.Base(labelPath),
+			Path:      existingFeedPath(rf.Path),
 			Size:      rf.Size,
 			At:        now,
 		})
 	}
 	a.prependFeedBatch(batchFeed)
 
-	desc := fmt.Sprintf("%s (+%d)", filepath.Base(loud[0].Path), len(loud)-1)
+	firstTitle := loud[0].Path
+	if firstTitle == "" {
+		firstTitle = loud[0].Name
+	}
+	desc := fmt.Sprintf("%s (+%d)", filepath.Base(firstTitle), len(loud)-1)
 	a.haptic(core.HapticSuccess)
 	a.notifyIfBackground(core.Notification{
 		ID:     "file-" + airpipe.RandomHex(4),
@@ -1053,10 +1265,15 @@ func (a *airApp) onRemoteFileBatch(peer airpipe.PeerInfo, rfs []airpipe.Received
 }
 
 func (a *airApp) recordIncomingFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFile) {
+	labelPath := rf.Path
+	if labelPath == "" {
+		labelPath = rf.Name
+	}
+	title := filepath.Base(labelPath)
 	kind := "file"
-	if isImagePath(rf.Path) {
+	if isImagePath(labelPath) {
 		kind = "image"
-	} else if isVideoPath(rf.Path) {
+	} else if isVideoPath(labelPath) {
 		kind = "video"
 	}
 	a.prependFeed(feedItem{
@@ -1064,8 +1281,8 @@ func (a *airApp) recordIncomingFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFi
 		Kind:      kind,
 		Direction: "in",
 		PeerAlias: peer.Alias,
-		Title:     filepath.Base(rf.Path),
-		Path:      rf.Path,
+		Title:     title,
+		Path:      existingFeedPath(rf.Path),
 		Size:      rf.Size,
 		At:        time.Now().Unix(),
 	})
@@ -1073,14 +1290,104 @@ func (a *airApp) recordIncomingFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFi
 	a.notifyIfBackground(core.Notification{
 		ID:     "file-" + airpipe.RandomHex(4),
 		Title:  locales.ReceivedFile(a.cx, peer.Alias),
-		Body:   filepath.Base(rf.Path),
+		Body:   title,
 		Silent: true,
 	})
 	a.toaster.Show(ui.ToastContent{
 		Type:        ui.ToastSuccess,
 		Title:       locales.ReceivedFile(a.cx, peer.Alias),
-		Description: filepath.Base(rf.Path),
+		Description: title,
 	})
+}
+
+func existingFeedPath(p string) string {
+	if p == "" {
+		return ""
+	}
+	if _, err := os.Stat(p); errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	return p
+}
+
+// removeSandboxFileAndEmptyParents removes filePath strictly when located beneath baseDir,
+// then prunes any newly emptied parent subdirectories up to (but never including) baseDir.
+func removeSandboxFileAndEmptyParents(baseDir, filePath string) bool {
+	if baseDir == "" || filePath == "" {
+		return false
+	}
+	absBase, err1 := filepath.Abs(baseDir)
+	absFile, err2 := filepath.Abs(filePath)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	cleanBase := filepath.Clean(absBase)
+	cleanRoot := cleanBase + string(os.PathSeparator)
+	cleanFile := filepath.Clean(absFile)
+	if !strings.HasPrefix(cleanFile, cleanRoot) {
+		return false
+	}
+	if err := os.Remove(cleanFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	for dir := filepath.Dir(cleanFile); dir != cleanBase && strings.HasPrefix(dir, cleanRoot); dir = filepath.Dir(dir) {
+		if os.Remove(dir) != nil {
+			break
+		}
+	}
+	return true
+}
+
+func (a *airApp) reclaimMigratedSandboxFiles(baseDir string, paths ...string) {
+	var removed []string
+	for _, p := range paths {
+		if p != "" && removeSandboxFileAndEmptyParents(baseDir, p) {
+			removed = append(removed, p)
+		}
+	}
+	if len(removed) > 0 {
+		a.clearFeedPaths(removed...)
+	}
+}
+
+func (a *airApp) clearFeedPaths(paths ...string) {
+	if len(paths) == 0 {
+		return
+	}
+	target := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		target[filepath.Clean(p)] = true
+		if abs, err := filepath.Abs(p); err == nil {
+			target[filepath.Clean(abs)] = true
+		}
+	}
+	cur := a.feed.GetUntracked()
+	changed := false
+	var next []feedItem
+	for i, it := range cur {
+		if it.Path == "" {
+			continue
+		}
+		match := target[filepath.Clean(it.Path)]
+		if !match {
+			if abs, err := filepath.Abs(it.Path); err == nil && target[filepath.Clean(abs)] {
+				match = true
+			}
+		}
+		if match {
+			if !changed {
+				next = slices.Clone(cur)
+				changed = true
+			}
+			next[i].Path = ""
+		}
+	}
+	if changed {
+		a.feed.Set(next)
+	}
 }
 
 func (a *airApp) removeFeedItem(id string) {
@@ -2240,6 +2547,176 @@ func (a *airApp) openReceiveFolder() {
 		return
 	}
 	a.cx.OpenFile(core.SharedFile{Path: dir}, nil)
+}
+
+func (a *airApp) chooseReceiveFolder() {
+	opts := core.PickDirectoriesOptions{Limit: 1}
+	if a.cx.Env().OS() == core.OSAndroid {
+		opts.Persist, opts.Write = true, true
+	}
+	a.cx.PickDirectories(opts, func(dirs []core.Directory, err error) {
+		if err != nil || len(dirs) == 0 {
+			return
+		}
+		dir := dirs[0]
+		switch {
+		case dir.Path != "":
+			a.setPickedReceiveFolder(dir.Path, core.Directory{})
+		case dir.Writable && dir.Token != "":
+			a.setPickedReceiveFolder("", dir)
+		default:
+			if dir.Token != "" {
+				a.cx.ReleaseDirectory(dir.Token, func(error) {})
+			}
+		}
+	})
+}
+
+func (a *airApp) resetReceiveFolder() {
+	a.setPickedReceiveFolder("", core.Directory{})
+}
+
+func (a *airApp) setPickedReceiveFolder(diskPath string, folder core.Directory) {
+	if old := a.prefs.GetUntracked().ReceiveFolder; old != "" && old != folder.Token {
+		a.cx.ReleaseDirectory(old, func(error) {})
+	}
+	a.receiveFolderMu.Lock()
+	a.receiveFolder = folder
+	a.receiveFolderMu.Unlock()
+	a.prefs.Update(func(p prefs) prefs {
+		p.ReceiveDir = diskPath
+		p.ReceiveFolder = folder.Token
+		p.ReceiveFolderName = folder.Name
+		return p
+	})
+}
+
+func (a *airApp) reopenAndroidReceiveFolder() {
+	tok := a.prefs.GetUntracked().ReceiveFolder
+	if tok == "" {
+		return
+	}
+	a.cx.OpenDirectory(tok, func(dir core.Directory, err error) {
+		if err != nil || a.prefs.GetUntracked().ReceiveFolder != tok {
+			return
+		}
+		a.receiveFolderMu.Lock()
+		a.receiveFolder = dir
+		a.receiveFolderMu.Unlock()
+		if dir.Writable && dir.Token != "" && dir.Token != tok {
+			a.prefs.Update(func(p prefs) prefs {
+				p.ReceiveFolder = dir.Token
+				if dir.Name != "" {
+					p.ReceiveFolderName = dir.Name
+				}
+				return p
+			})
+		}
+	})
+}
+
+func (a *airApp) mirrorReceivedFilesToAndroidSAF(rfs []airpipe.ReceivedFile) {
+	p := a.prefs.GetUntracked()
+	if len(rfs) == 0 || p.ReceiveFolder == "" {
+		return
+	}
+	a.receiveFolderMu.Lock()
+	folder := a.receiveFolder
+	a.receiveFolderMu.Unlock()
+	if !folder.Writable {
+		return
+	}
+	var reclaimBase string
+	if p.ReceiveDir == "" {
+		reclaimBase = a.receiveDir()
+	}
+	items := slices.Clone(rfs)
+	go func() {
+		buf := make([]byte, 256<<10)
+		var reclaimed []string
+		for _, rf := range items {
+			if rf.Path == "" {
+				continue
+			}
+			rel := filepath.ToSlash(rf.Relative)
+			if rel == "" {
+				rel = filepath.Base(rf.Path)
+			}
+			rel, err := airpipe.SafeRelativePath(rel)
+			if err != nil {
+				continue
+			}
+			_ = ensureSAFDirs(folder, strings.TrimSuffix(rel, filepath.Base(rel)))
+			targetRel := uniqueSAFName(folder, rel)
+			in, err := os.Open(rf.Path)
+			if err != nil {
+				continue
+			}
+			tmpRel := targetRel + ".part"
+			out, err := folder.Create(tmpRel)
+			if err != nil {
+				_ = in.Close()
+				continue
+			}
+			_, cerr := io.CopyBuffer(out, in, buf)
+			_ = in.Close()
+			werr := out.Close()
+			if cerr != nil || werr != nil {
+				_ = folder.Remove(tmpRel)
+				continue
+			}
+			if err := folder.Rename(tmpRel, targetRel); err != nil {
+				_ = folder.Remove(tmpRel)
+				continue
+			}
+			if reclaimBase != "" && removeSandboxFileAndEmptyParents(reclaimBase, rf.Path) {
+				reclaimed = append(reclaimed, rf.Path)
+			}
+		}
+		if len(reclaimed) > 0 {
+			a.cx.Post(func() {
+				a.clearFeedPaths(reclaimed...)
+			})
+		}
+	}()
+}
+
+func ensureSAFDirs(folder core.Directory, slashDir string) error {
+	slashDir = strings.Trim(slashDir, "/")
+	if slashDir == "" || slashDir == "." {
+		return nil
+	}
+	var cur string
+	for _, seg := range strings.Split(slashDir, "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if cur == "" {
+			cur = seg
+		} else {
+			cur = cur + "/" + seg
+		}
+		if info, err := folder.Stat(cur); err == nil && info.IsDir() {
+			continue
+		}
+		_ = folder.Mkdir(cur)
+	}
+	return nil
+}
+
+func uniqueSAFName(folder core.Directory, rel string) string {
+	ext := filepath.Ext(rel)
+	stem := strings.TrimSuffix(rel, ext)
+	for i := 0; i < 1000; i++ {
+		cand := rel
+		if i > 0 {
+			cand = fmt.Sprintf("%s (%d)%s", stem, i, ext)
+		}
+		if _, err := folder.Stat(cand); errors.Is(err, fs.ErrNotExist) {
+			return cand
+		}
+	}
+	return rel
 }
 
 func (a *airApp) renderTrayIcon(cx *core.Scope) core.Node {
