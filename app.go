@@ -31,7 +31,10 @@ import (
 	"work.onecat.airsend/locales"
 )
 
-const maxAutoClipboardFileBytes = 25 << 20 // 25 MiB threshold for automatic Finder file copy sync
+const (
+	maxAutoClipboardFileBytes          = 25 << 20 // 25 MiB threshold for automatic Finder file copy sync
+	defaultDesktopBatchSubdirThreshold = 4        // >= 4 loose incoming files on desktop auto-group into "<Peer> YYYY-MM-DD HH.MM.SS/"
+)
 
 type prefs struct {
 	Alias                    string   `json:"alias"`
@@ -391,6 +394,13 @@ func (a *airApp) currentBus() *airpipe.Bus {
 	return a.bus
 }
 
+func (a *airApp) inboundBatchSubdirThreshold() int {
+	if desktop.IsAvailable(a.cx) {
+		return defaultDesktopBatchSubdirThreshold
+	}
+	return 0
+}
+
 func (a *airApp) startBus() {
 	known := slices.Clone(a.prefs.GetUntracked().KnownEndpoints)
 	go func() {
@@ -399,14 +409,18 @@ func (a *airApp) startBus() {
 			return
 		}
 		bus, err := airpipe.StartBus(airpipe.BusConfig{
-			Identity:       id,
-			Alias:          func() string { s, _ := a.aliasAtomic.Load().(string); return s },
-			Model:          a.model,
-			Platform:       a.plat,
-			ReceiveDir:     a.receiveDir,
-			PublishDir:     a.publishStagingDir,
-			AutoAccept:     a.autoAtomic.Load,
-			KnownEndpoints: known,
+			Identity:             id,
+			Alias:                func() string { s, _ := a.aliasAtomic.Load().(string); return s },
+			Model:                a.model,
+			Platform:             a.plat,
+			ReceiveDir:           a.receiveDir,
+			PublishDir:           a.publishStagingDir,
+			AutoAccept:           a.autoAtomic.Load,
+			BatchSubdirThreshold: a.inboundBatchSubdirThreshold(),
+			KnownEndpoints:       known,
+			OnFilesRelocated: func(moves map[string]string) {
+				a.cx.Post(func() { a.relocateFeedPaths(moves) })
+			},
 			OnPeersChanged: func(list []airpipe.PeerInfo) {
 				ips := localDisplayAddresses()
 				a.cx.Post(func() {
@@ -602,12 +616,16 @@ func (a *airApp) startBonjour(bus *airpipe.Bus) {
 				return
 			}
 			for _, ipStr := range ips {
-				ip := net.ParseIP(ipStr)
+				cleanIP := ipStr
+				if idx := strings.IndexByte(cleanIP, '%'); idx >= 0 {
+					cleanIP = cleanIP[:idx]
+				}
+				ip := net.ParseIP(cleanIP)
 				if ip == nil || ip.IsLoopback() {
 					continue
 				}
-				if ip.To4() != nil || !ip.IsLinkLocalUnicast() {
-					bus.ConnectEndpoint(ip.String(), port)
+				if ip.To4() != nil || !ip.IsLinkLocalUnicast() || airpipe.IsDirectP2PZoneHost(ipStr) {
+					bus.ConnectEndpoint(ipStr, port)
 				}
 			}
 		}()
@@ -849,11 +867,6 @@ func (a *airApp) onRemoteClipTextReq(peer airpipe.PeerInfo, req airpipe.ClipText
 		Body:   singleLinePreview(req.Text, 90),
 		Silent: true,
 	})
-	a.toaster.Show(ui.ToastContent{
-		Type:        ui.ToastSuccess,
-		Title:       locales.ReceivedText(a.cx, peer.Alias),
-		Description: singleLinePreview(req.Text, 44),
-	})
 }
 
 func (a *airApp) onRemoteClipText(peer airpipe.PeerInfo, text string) {
@@ -880,10 +893,6 @@ func (a *airApp) onRemoteClipImage(peer airpipe.PeerInfo, png []byte) {
 		Title:  locales.ReceivedImage(a.cx, peer.Alias),
 		Body:   title,
 		Silent: true,
-	})
-	a.toaster.Show(ui.ToastContent{
-		Type:  ui.ToastSuccess,
-		Title: locales.ReceivedImage(a.cx, peer.Alias),
 	})
 }
 
@@ -1257,11 +1266,6 @@ func (a *airApp) onRemoteFileBatch(peer airpipe.PeerInfo, rfs []airpipe.Received
 		Body:   desc,
 		Silent: true,
 	})
-	a.toaster.Show(ui.ToastContent{
-		Type:        ui.ToastSuccess,
-		Title:       locales.ReceivedFile(a.cx, peer.Alias),
-		Description: desc,
-	})
 }
 
 func (a *airApp) recordIncomingFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFile) {
@@ -1292,11 +1296,6 @@ func (a *airApp) recordIncomingFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFi
 		Title:  locales.ReceivedFile(a.cx, peer.Alias),
 		Body:   title,
 		Silent: true,
-	})
-	a.toaster.Show(ui.ToastContent{
-		Type:        ui.ToastSuccess,
-		Title:       locales.ReceivedFile(a.cx, peer.Alias),
-		Description: title,
 	})
 }
 
@@ -1383,6 +1382,46 @@ func (a *airApp) clearFeedPaths(paths ...string) {
 				changed = true
 			}
 			next[i].Path = ""
+		}
+	}
+	if changed {
+		a.feed.Set(next)
+	}
+}
+
+func (a *airApp) relocateFeedPaths(moves map[string]string) {
+	if len(moves) == 0 {
+		return
+	}
+	normalized := make(map[string]string, len(moves)*2)
+	for oldP, newP := range moves {
+		if oldP == "" || newP == "" {
+			continue
+		}
+		normalized[filepath.Clean(oldP)] = newP
+		if abs, err := filepath.Abs(oldP); err == nil {
+			normalized[filepath.Clean(abs)] = newP
+		}
+	}
+	cur := a.feed.GetUntracked()
+	changed := false
+	var next []feedItem
+	for i, it := range cur {
+		if it.Path == "" {
+			continue
+		}
+		dst, ok := normalized[filepath.Clean(it.Path)]
+		if !ok {
+			if abs, err := filepath.Abs(it.Path); err == nil {
+				dst, ok = normalized[filepath.Clean(abs)]
+			}
+		}
+		if ok {
+			if !changed {
+				next = slices.Clone(cur)
+				changed = true
+			}
+			next[i].Path = dst
 		}
 	}
 	if changed {
@@ -1494,7 +1533,6 @@ func (a *airApp) pushTextNow(txt string, showFeedback, autoSync bool) {
 			})
 			if showFeedback {
 				a.haptic(core.HapticSuccess)
-				a.toaster.Show(ui.ToastContent{Type: ui.ToastSuccess, Title: locales.SentText(a.cx, targetLabel)})
 			}
 		})
 	}()
@@ -1540,7 +1578,6 @@ func (a *airApp) pushClipboardImageNow(png []byte, showFeedback, autoSync bool) 
 			})
 			if showFeedback {
 				a.haptic(core.HapticSuccess)
-				a.toaster.Show(ui.ToastContent{Type: ui.ToastSuccess, Title: locales.SentText(a.cx, targetLabel)})
 			}
 		})
 	}()
@@ -1777,10 +1814,21 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 	a.transferring.Set(&activeProgress{Preparing: true, Index: 1, Total: expectedTotal, Outgoing: true})
 
 	go func() {
+		var cleanMu sync.Mutex
+		var fallbackCleanups []func()
 		defer func() {
 			for leftover := range stream {
 				if leftover.Cleanup != nil {
 					leftover.Cleanup()
+				}
+			}
+			cleanMu.Lock()
+			rem := fallbackCleanups
+			fallbackCleanups = nil
+			cleanMu.Unlock()
+			for _, fn := range rem {
+				if fn != nil {
+					fn()
 				}
 			}
 			cancel()
@@ -1793,20 +1841,20 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 			name string
 			size int64
 		}
-		var sentItems []sentMeta
-		var sendErr error
+		var (
+			sentMu    sync.Mutex
+			sentItems []sentMeta
+		)
 		total := expectedTotal
-		idx := 0
+		batchID := ""
+		if expectedTotal >= 2 {
+			batchID = "b-" + airpipe.RandomHex(6)
+		}
 
-		// Coalesce available staged photos & Live Photo pairs into micro-batches (up to 6 files / <= 12 MiB)
-		// without blocking when only 1 item is ready, so 300+ picked photos fly via FrameMediaBatch while
-		// deleting each staged batch from flash storage immediately after its single batch ACK!
-		flushMicroBatch := func(batch []pickedMediaFile) error {
-			if len(batch) == 0 {
-				return nil
-			}
-			outBatch := make([]airpipe.OutgoingFile, len(batch))
-			for k, it := range batch {
+		outCh := make(chan airpipe.OutgoingFile, 8)
+		go func() {
+			defer close(outCh)
+			for it := range stream {
 				fp := it.Path
 				name := it.Name
 				if name == "" {
@@ -1816,19 +1864,60 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 				if mime == "" {
 					mime = airpipe.GuessMIME(name)
 				}
-				outBatch[k] = airpipe.OutgoingFile{
-					Name:    name,
-					Size:    it.Size,
-					ModUnix: it.ModUnix,
-					MIME:    mime,
-					GroupID: it.GroupID,
-					SubRole: it.SubRole,
-					Open:    func() (io.ReadCloser, error) { return os.Open(fp) },
+				rawClean := it.Cleanup
+				var cleanFn func()
+				var itemAcked atomic.Bool
+				if rawClean != nil {
+					var once sync.Once
+					cleanFn = func() { once.Do(rawClean) }
+					cleanMu.Lock()
+					fallbackCleanups = append(fallbackCleanups, cleanFn)
+					cleanMu.Unlock()
+				}
+				of := airpipe.OutgoingFile{
+					Name:       name,
+					Size:       it.Size,
+					ModUnix:    it.ModUnix,
+					MIME:       mime,
+					GroupID:    it.GroupID,
+					SubRole:    it.SubRole,
+					BatchID:    batchID,
+					BatchTotal: expectedTotal,
+					Open:       func() (io.ReadCloser, error) { return os.Open(fp) },
+					OnAck: func() {
+						itemAcked.Store(true)
+						if cleanFn != nil {
+							cleanFn()
+						}
+						sentMu.Lock()
+						sentItems = append(sentItems, sentMeta{name: filepath.Base(name), size: it.Size})
+						sentMu.Unlock()
+					},
+				}
+				select {
+				case <-ctx.Done():
+					if cleanFn != nil {
+						cleanFn()
+					}
+					return
+				case outCh <- of:
 				}
 			}
-			last := outBatch[len(outBatch)-1]
-			curIdx, curTotal, curName := idx, total, filepath.Base(last.Name)
+		}()
+
+		var pipelineDone atomic.Bool
+		sendErr := b.SendFileChannel(ctx, targetID, outCh, func(curIdx int, of airpipe.OutgoingFile) {
+			curTotal := max(total, curIdx)
+			// Only update the header label synchronously before chunks stream; never resurrect a cleared banner
+			// on the final item after its chunks already finished!
+			if curIdx >= curTotal {
+				return
+			}
+			curName := filepath.Base(of.Name)
 			a.cx.Post(func() {
+				if pipelineDone.Load() {
+					return
+				}
 				a.transferring.Set(&activeProgress{
 					Name:     curName,
 					Percent:  0,
@@ -1837,133 +1926,12 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 					Outgoing: true,
 				})
 			})
-			err := b.SendFiles(ctx, targetID, outBatch, nil)
-			for _, it := range batch {
-				if it.Cleanup != nil {
-					it.Cleanup()
-				}
-			}
-			if err != nil {
-				return err
-			}
-			for _, of := range outBatch {
-				sentItems = append(sentItems, sentMeta{name: filepath.Base(of.Name), size: of.Size})
-			}
-			return nil
-		}
+		})
+		pipelineDone.Store(true)
 
-		var micro []pickedMediaFile
-		var microBytes int64
-
-		for {
-			if len(micro) == 0 {
-				item, ok := <-stream
-				if !ok {
-					break
-				}
-				idx++
-				if idx > total {
-					total = idx
-				}
-				micro = append(micro, item)
-				microBytes = item.Size
-				if item.Size > airpipe.MediaFileMaxBytes {
-					if err := flushMicroBatch(micro); err != nil {
-						sendErr = err
-						break
-					}
-					micro = micro[:0]
-					microBytes = 0
-					continue
-				}
-			}
-
-			// Opportunistically pull already-staged sibling items (e.g. paired Live Photo .MOV or prefetched HEICs)
-			// without stalling if the exporter is still working on the next asset.
-			drainedAll := false
-			for len(micro) < 6 && microBytes < airpipe.MediaBatchMaxBytes {
-				// If the last item is a Live Photo still image, wait briefly (up to 40ms) for its paired .MOV
-				// so the pair stays inside the exact same atomic FrameMediaBatch!
-				last := micro[len(micro)-1]
-				if last.SubRole == airpipe.MediaRoleLiveStill {
-					timer := time.NewTimer(40 * time.Millisecond)
-					select {
-					case next, ok := <-stream:
-						timer.Stop()
-						if !ok {
-							drainedAll = true
-						} else {
-							idx++
-							if idx > total {
-								total = idx
-							}
-							micro = append(micro, next)
-							microBytes += next.Size
-						}
-					case <-timer.C:
-					}
-					if drainedAll {
-						break
-					}
-					if micro[len(micro)-1].SubRole == airpipe.MediaRoleLiveStill {
-						break
-					}
-					continue
-				}
-
-				select {
-				case next, ok := <-stream:
-					if !ok {
-						drainedAll = true
-					} else {
-						idx++
-						if idx > total {
-							total = idx
-						}
-						if next.Size > airpipe.MediaFileMaxBytes {
-							// Flush accumulated photos first, then stream the large 4K video solo
-							if err := flushMicroBatch(micro); err != nil {
-								if next.Cleanup != nil {
-									next.Cleanup()
-								}
-								sendErr = err
-								break
-							}
-							micro = micro[:0]
-							microBytes = 0
-							if err := flushMicroBatch([]pickedMediaFile{next}); err != nil {
-								sendErr = err
-								break
-							}
-						} else {
-							micro = append(micro, next)
-							microBytes += next.Size
-						}
-					}
-				default:
-					drainedAll = true
-				}
-				if sendErr != nil || drainedAll {
-					break
-				}
-			}
-			if sendErr != nil {
-				for _, rem := range micro {
-					if rem.Cleanup != nil {
-						rem.Cleanup()
-					}
-				}
-				break
-			}
-			if len(micro) > 0 {
-				if err := flushMicroBatch(micro); err != nil {
-					sendErr = err
-					break
-				}
-				micro = micro[:0]
-				microBytes = 0
-			}
-		}
+		sentMu.Lock()
+		completed := slices.Clone(sentItems)
+		sentMu.Unlock()
 
 		a.cx.Post(func() {
 			a.transferring.Set(nil)
@@ -1975,14 +1943,14 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 				a.toaster.Show(ui.ToastContent{Type: ui.ToastError, Title: a.friendlySendError(sendErr)})
 				return
 			}
-			if len(sentItems) == 0 {
+			if len(completed) == 0 {
 				return
 			}
 			now := time.Now().Unix()
-			startIdx := max(0, len(sentItems)-25)
-			batchFeed := make([]feedItem, 0, len(sentItems)-startIdx)
-			for i := len(sentItems) - 1; i >= startIdx; i-- {
-				f := sentItems[i]
+			startIdx := max(0, len(completed)-25)
+			batchFeed := make([]feedItem, 0, len(completed)-startIdx)
+			for i := len(completed) - 1; i >= startIdx; i-- {
+				f := completed[i]
 				kind := "file"
 				if isImagePath(f.name) {
 					kind = "image"
@@ -2000,16 +1968,7 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 				})
 			}
 			a.prependFeedBatch(batchFeed)
-			desc := sentItems[0].name
-			if len(sentItems) > 1 {
-				desc = fmt.Sprintf("%s (+%d)", desc, len(sentItems)-1)
-			}
 			a.haptic(core.HapticSuccess)
-			a.toaster.Show(ui.ToastContent{
-				Type:        ui.ToastSuccess,
-				Title:       locales.SentFile(a.cx, targetLabel),
-				Description: desc,
-			})
 		})
 	}()
 }
@@ -2218,6 +2177,23 @@ func (a *airApp) sendOutgoingFilesWithPaths(files []airpipe.OutgoingFile, localP
 		}
 		return
 	}
+	looseCount := 0
+	for i := range files {
+		if !files[i].Clipboard && !files[i].Gallery && !strings.Contains(filepath.ToSlash(files[i].Name), "/") {
+			looseCount++
+		}
+	}
+	if looseCount >= 2 {
+		files = slices.Clone(files)
+		bid := "b-" + airpipe.RandomHex(6)
+		for i := range files {
+			if !files[i].Clipboard && !files[i].Gallery && !strings.Contains(filepath.ToSlash(files[i].Name), "/") {
+				files[i].BatchID = bid
+				files[i].BatchTotal = looseCount
+			}
+		}
+	}
+
 	// Use Cancel (without a hard 60-minute wall-clock cap) so multi-hour 20 GB+ 4K video transfers
 	// stay alive as long as chunks make progress, while per-frame socket deadlines detect real stalls.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -2285,16 +2261,7 @@ func (a *airApp) sendOutgoingFilesWithPaths(files []airpipe.OutgoingFile, localP
 				})
 			}
 			a.prependFeedBatch(batchFeed)
-			desc := filepath.Base(files[0].Name)
-			if len(files) > 1 {
-				desc = fmt.Sprintf("%s (+%d)", desc, len(files)-1)
-			}
 			a.haptic(core.HapticSuccess)
-			a.toaster.Show(ui.ToastContent{
-				Type:        ui.ToastSuccess,
-				Title:       locales.SentFile(a.cx, targetLabel),
-				Description: desc,
-			})
 		})
 	}()
 }
@@ -2309,7 +2276,6 @@ func (a *airApp) cancelTransfer() {
 	}
 	a.transferring.Set(nil)
 	a.haptic(core.HapticWarning)
-	a.toaster.Show(ui.ToastContent{Type: ui.ToastInfo, Title: locales.TransferCanceledToast(a.cx)})
 }
 
 func (a *airApp) copyFeedItem(item feedItem) {

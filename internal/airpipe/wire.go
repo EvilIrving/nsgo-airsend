@@ -238,6 +238,8 @@ type StreamMeta struct {
 	Offset     int64      `json:"offset,omitempty"`
 	GroupID    string     `json:"gid,omitempty"`  // links Live Photo pair (still + mov) or burst sequence
 	SubRole    string     `json:"role,omitempty"` // "live_still" | "live_video" | "motion_photo" | "burst"
+	BatchID    string     `json:"bid,omitempty"`  // sender batch token for grouping multi-file drops
+	BatchTotal int        `json:"btot,omitempty"` // total loose top-level files in sender's batch
 }
 
 type StreamResume struct {

@@ -125,16 +125,24 @@ func ComputeTransferID(sender NodeID, name string, size, modUnix int64) string {
 	return hex.EncodeToString(h.Sum(nil)[:12])
 }
 
-func PlanDestination(baseDir, rawName string) (finalPath, relSlash string, err error) {
+var (
+	destReserveMu sync.Mutex
+	destReserved  = map[string]bool{}
+)
+
+// ReserveDestination plans a unique path inside baseDir and holds an in-memory reservation until
+// release() is called so back-to-back pipelined streams with identical filenames never collide while
+// earlier streams are flushing asynchronously to disk.
+func ReserveDestination(baseDir, rawName string) (finalPath, relSlash string, release func(), err error) {
 	if baseDir == "" {
-		return "", "", errors.New("airpipe: empty receive directory")
+		return "", "", func() {}, errors.New("airpipe: empty receive directory")
 	}
 	absDir, err := filepath.Abs(baseDir)
 	if err != nil {
-		return "", "", err
+		return "", "", func() {}, err
 	}
 	if err := os.MkdirAll(absDir, 0o755); err != nil {
-		return "", "", err
+		return "", "", func() {}, err
 	}
 	rel, err := SafeRelativePath(rawName)
 	if err != nil {
@@ -143,21 +151,87 @@ func PlanDestination(baseDir, rawName string) (finalPath, relSlash string, err e
 	full := filepath.Join(absDir, filepath.FromSlash(rel))
 	cleanRoot := filepath.Clean(absDir) + string(os.PathSeparator)
 	if !strings.HasPrefix(filepath.Clean(full)+string(os.PathSeparator), cleanRoot) {
-		return "", "", errors.New("airpipe: path escapes receive directory")
+		return "", "", func() {}, errors.New("airpipe: path escapes receive directory")
+	}
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return "", "", func() {}, err
 	}
 	ext := filepath.Ext(full)
 	stem := strings.TrimSuffix(full, ext)
+
+	destReserveMu.Lock()
 	for i := 0; i < 10000; i++ {
 		cand := full
 		if i > 0 {
 			cand = fmt.Sprintf("%s (%d)%s", stem, i, ext)
 		}
+		cleanCand := filepath.Clean(cand)
+		if destReserved[cleanCand] {
+			continue
+		}
 		if _, err := os.Lstat(cand); errors.Is(err, os.ErrNotExist) {
+			destReserved[cleanCand] = true
+			destReserveMu.Unlock()
 			relOut, _ := filepath.Rel(absDir, cand)
-			return cand, filepath.ToSlash(relOut), nil
+			var once sync.Once
+			relFn := func() {
+				once.Do(func() {
+					destReserveMu.Lock()
+					delete(destReserved, cleanCand)
+					destReserveMu.Unlock()
+				})
+			}
+			return cand, filepath.ToSlash(relOut), relFn, nil
 		}
 	}
-	return "", "", errors.New("airpipe: too many duplicate file names")
+	destReserveMu.Unlock()
+	return "", "", func() {}, errors.New("airpipe: too many duplicate file names")
+}
+
+func PlanDestination(baseDir, rawName string) (finalPath, relSlash string, err error) {
+	p, r, release, err := ReserveDestination(baseDir, rawName)
+	if err != nil {
+		return "", "", err
+	}
+	release()
+	return p, r, nil
+}
+
+// AllocateBatchSubdir reserves and creates a clean "<Peer> YYYY-MM-DD HH.MM.SS" subdirectory inside baseDir
+// for multi-file transfers so large photo/video drops never clutter the top-level Downloads folder.
+func AllocateBatchSubdir(baseDir, peerAlias string, at time.Time) (string, error) {
+	if baseDir == "" {
+		return "", errors.New("airpipe: empty receive directory")
+	}
+	absDir, err := filepath.Abs(baseDir)
+	if err != nil {
+		return "", err
+	}
+	label := cleanSegment(strings.TrimSpace(peerAlias))
+	if label == "" || label == "_" {
+		label = "AirSend"
+	}
+	if at.IsZero() {
+		at = time.Now()
+	}
+	baseStem := fmt.Sprintf("%s %s", label, at.Format("2006-01-02 15.04.05"))
+
+	destReserveMu.Lock()
+	defer destReserveMu.Unlock()
+	for i := 0; i < 1000; i++ {
+		candName := baseStem
+		if i > 0 {
+			candName = fmt.Sprintf("%s (%d)", baseStem, i)
+		}
+		full := filepath.Join(absDir, candName)
+		if _, err := os.Lstat(full); errors.Is(err, os.ErrNotExist) {
+			if mkErr := os.MkdirAll(full, 0o755); mkErr != nil {
+				return "", mkErr
+			}
+			return candName, nil
+		}
+	}
+	return "", errors.New("airpipe: could not allocate batch directory")
 }
 
 // WriteAtomicSmallFile verifies expectedSHA256 in memory and writes small files (<= 256 KiB).
@@ -251,6 +325,14 @@ func CommitSmallBatch(baseDir string, entries []SmallBatchEntry) ([]PreparedBatc
 		for _, de := range dents {
 			set[de.Name()] = true
 		}
+		cleanDir := filepath.Clean(dir)
+		destReserveMu.Lock()
+		for rp := range destReserved {
+			if filepath.Dir(rp) == cleanDir {
+				set[filepath.Base(rp)] = true
+			}
+		}
+		destReserveMu.Unlock()
 		dirSets[dir] = set
 		return set, nil
 	}
@@ -373,7 +455,11 @@ func PruneStaleParts(dir string, maxAge time.Duration) {
 }
 
 type partWriter struct {
+	destMu         sync.Mutex
 	finalPath      string
+	relSlash       string
+	releaseDest    func()
+	committed      bool
 	tmpPath        string
 	resumable      bool
 	file           *os.File
@@ -384,6 +470,56 @@ type partWriter struct {
 	resumeOffset   int64
 	resumeHeadHash []byte
 	lastFlushAt    int64
+}
+
+func (w *partWriter) releaseReservation() {
+	w.destMu.Lock()
+	fn := w.releaseDest
+	w.releaseDest = nil
+	w.destMu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+func (w *partWriter) destination() (finalPath, relSlash string) {
+	w.destMu.Lock()
+	defer w.destMu.Unlock()
+	return w.finalPath, w.relSlash
+}
+
+// TryRelocateSubdir redirects an in-flight or queued-for-commit stream into baseDir/subdir
+// before its final os.Rename runs, returning false if Commit already completed.
+func (w *partWriter) TryRelocateSubdir(baseDir, subdir string) (bool, error) {
+	w.destMu.Lock()
+	if w.committed {
+		w.destMu.Unlock()
+		return false, nil
+	}
+	baseName := filepath.Base(w.finalPath)
+	oldRel := w.releaseDest
+	w.destMu.Unlock()
+
+	newFinal, newRel, newRelease, err := ReserveDestination(baseDir, subdir+"/"+baseName)
+	if err != nil {
+		return false, err
+	}
+
+	w.destMu.Lock()
+	if w.committed {
+		w.destMu.Unlock()
+		newRelease()
+		return false, nil
+	}
+	w.finalPath = newFinal
+	w.relSlash = newRel
+	w.releaseDest = newRelease
+	w.destMu.Unlock()
+
+	if oldRel != nil {
+		oldRel()
+	}
+	return true, nil
 }
 
 func deterministicPartPath(baseDir, rawName, tid string) (string, bool) {
@@ -407,8 +543,12 @@ func deterministicPartPath(baseDir, rawName, tid string) (string, bool) {
 	return full + ".part." + tok, true
 }
 
-func openPartWriter(baseDir, rawName, finalPath string, expected int64, tid string, allowResume bool) (*partWriter, error) {
+func openPartWriter(baseDir, rawName, finalPath, relSlash string, releaseDest func(), expected int64, tid string, allowResume bool) (*partWriter, error) {
+	if releaseDest == nil {
+		releaseDest = func() {}
+	}
 	if err := os.MkdirAll(filepath.Dir(finalPath), 0o755); err != nil {
+		releaseDest()
 		return nil, err
 	}
 	resumable := false
@@ -457,11 +597,14 @@ func openPartWriter(baseDir, rawName, finalPath string, expected int64, tid stri
 		f, err = os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	}
 	if err != nil {
+		releaseDest()
 		return nil, err
 	}
 
 	return &partWriter{
 		finalPath:      finalPath,
+		relSlash:       relSlash,
+		releaseDest:    releaseDest,
 		tmpPath:        tmp,
 		resumable:      resumable,
 		file:           f,
@@ -547,7 +690,22 @@ func (w *partWriter) Commit(expectedSHA256 []byte, modUnix int64) error {
 		mt := time.Unix(modUnix, 0)
 		_ = os.Chtimes(w.tmpPath, mt, mt)
 	}
-	if err := os.Rename(w.tmpPath, w.finalPath); err != nil {
+	w.destMu.Lock()
+	dstPath := w.finalPath
+	w.committed = true
+	relFn := w.releaseDest
+	w.releaseDest = nil
+	w.destMu.Unlock()
+	defer func() {
+		if relFn != nil {
+			relFn()
+		}
+	}()
+	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
+		_ = os.Remove(w.tmpPath)
+		return err
+	}
+	if err := os.Rename(w.tmpPath, dstPath); err != nil {
 		_ = os.Remove(w.tmpPath)
 		return err
 	}
@@ -568,6 +726,7 @@ func (w *partWriter) Pause() {
 		_ = w.file.Close()
 		w.file = nil
 	}
+	w.releaseReservation()
 }
 
 func (w *partWriter) Abort() {
@@ -578,6 +737,7 @@ func (w *partWriter) Abort() {
 	if w.tmpPath != "" {
 		_ = os.Remove(w.tmpPath)
 	}
+	w.releaseReservation()
 }
 
 func equalBytes(a, b []byte) bool {

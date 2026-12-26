@@ -155,17 +155,19 @@ func TestEndpointTierPrefersPhysicalLANOverLinkLocalAndVPN(t *testing.T) {
 	nets := []InterfaceNetwork{lanNet}
 
 	tierLoop := endpointTierWithNets("127.0.0.1", nets)
+	tierAWDL := endpointTierWithNets("fe80::1%awdl0", nets)
+	tierLLW := endpointTierWithNets("fe80::2%llw0", nets)
 	tierLAN := endpointTierWithNets("192.168.3.18", nets)
 	tierRoutedPriv := endpointTierWithNets("10.20.30.40", nets)
 	tierOverlay := endpointTierWithNets("100.65.117.57", nets)
 	tierLinkLocal := endpointTierWithNets("169.254.123.72", nets)
 	tierIPv6LL := endpointTierWithNets("fe80::1%en0", nets)
 
-	if !(tierLoop > tierLAN && tierLAN > tierRoutedPriv && tierRoutedPriv > tierOverlay && tierOverlay > tierLinkLocal) {
-		t.Fatalf("unexpected tier order: loop=%d lan=%d priv=%d overlay=%d ll=%d",
-			tierLoop, tierLAN, tierRoutedPriv, tierOverlay, tierLinkLocal)
+	if !(tierLoop > tierAWDL && tierAWDL == tierLLW && tierAWDL > tierLAN && tierLAN > tierRoutedPriv && tierRoutedPriv > tierOverlay && tierOverlay > tierLinkLocal) {
+		t.Fatalf("unexpected tier order: loop=%d awdl=%d lan=%d priv=%d overlay=%d ll=%d",
+			tierLoop, tierAWDL, tierLAN, tierRoutedPriv, tierOverlay, tierLinkLocal)
 	}
 	if tierLinkLocal != 0 || tierIPv6LL != 0 {
-		t.Fatalf("expected link-local tier 0, got v4=%d v6=%d", tierLinkLocal, tierIPv6LL)
+		t.Fatalf("expected non-AWDL link-local tier 0, got v4=%d v6=%d", tierLinkLocal, tierIPv6LL)
 	}
 }

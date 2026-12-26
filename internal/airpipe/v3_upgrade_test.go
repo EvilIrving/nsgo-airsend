@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -402,5 +406,390 @@ func TestAirPipeV3ZeroCopyArchiveBatchFramingAndPooling(t *testing.T) {
 	gotBytes, err := os.ReadFile(filepath.Join(recvDirB, "Trip", "IMG_2001.HEIC"))
 	if err != nil || !bytes.Equal(gotBytes, photoA) {
 		t.Fatalf("received HEIC corrupted: err=%v len=%d", err, len(gotBytes))
+	}
+}
+
+func TestAirPipeV3LargeVideoPipelineThroughputAndMidFlightResume(t *testing.T) {
+	const (
+		videoCount  = 8
+		videoBytes  = 9 << 20 // 9 MiB (> MediaFileMaxBytes 8 MiB -> forces Tier-D large video stream)
+		oneWayDelay = 6 * time.Millisecond
+		sampleRuns  = 3
+	)
+
+	dirSrc := t.TempDir()
+	videoPaths := make([]string, videoCount)
+	videoSums := make([][32]byte, videoCount)
+	for i := 0; i < videoCount; i++ {
+		buf := make([]byte, videoBytes)
+		for j := 0; j < len(buf); j += 4096 {
+			buf[j] = byte(i*17 + (j>>12)&0xff)
+		}
+		videoSums[i] = sha256.Sum256(buf)
+		p := filepath.Join(dirSrc, fmt.Sprintf("IMG_%04d.mov", 5000+i))
+		if err := os.WriteFile(p, buf, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		videoPaths[i] = p
+	}
+
+	runTrial := func(serialLegacy bool) time.Duration {
+		dirA, dirB := t.TempDir(), t.TempDir()
+		idA, err := LoadIdentity(filepath.Join(dirA, "id"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		idB, err := LoadIdentity(filepath.Join(dirB, "id"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		recvDir := filepath.Join(dirB, "dl")
+		busA, err := StartBus(BusConfig{
+			Identity:     idA,
+			Alias:        func() string { return "iPhone-Air" },
+			Platform:     "iOS",
+			Addr:         "127.0.0.1:0",
+			ReceiveDir:   func() string { return filepath.Join(dirA, "dl") },
+			DisableRadar: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer busA.Stop()
+
+		busB, err := StartBus(BusConfig{
+			Identity:             idB,
+			Alias:                func() string { return "MacBook-Pro" },
+			Platform:             "macOS",
+			Addr:                 "127.0.0.1:0",
+			ReceiveDir:           func() string { return recvDir },
+			BatchSubdirThreshold: 4,
+			DisableRadar:         true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer busB.Stop()
+
+		proxyLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer proxyLn.Close()
+		go func() {
+			for {
+				c1, err := proxyLn.Accept()
+				if err != nil {
+					return
+				}
+				c2, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", busB.Port()))
+				if err != nil {
+					_ = c1.Close()
+					return
+				}
+				go pipeWithDelay(c1, c2, oneWayDelay)
+				go pipeWithDelay(c2, c1, oneWayDelay)
+			}
+		}()
+
+		busA.ConnectEndpoint("127.0.0.1", proxyLn.Addr().(*net.TCPAddr).Port)
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) && busA.PeerCount() == 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if busA.PeerCount() == 0 {
+			t.Fatal("proxy tunnel did not connect")
+		}
+
+		ctx := context.Background()
+		var acked atomic.Int32
+		start := time.Now()
+		if serialLegacy {
+			// Baseline before optimization: 1-RTT SendStreamResume handshake + synchronous per-video SendFiles call
+			sess := busA.targetSessions(busB.NodeID())[0]
+			for i, vp := range videoPaths {
+				fp := vp
+				name := filepath.Base(fp)
+				f, err := os.Open(fp)
+				if err != nil {
+					t.Fatal(err)
+				}
+				meta := StreamMeta{
+					Kind:       StreamFile,
+					Name:       name,
+					Size:       videoBytes,
+					ModUnix:    1735200000 + int64(i),
+					MIME:       "video/quicktime",
+					BatchID:    "b-legacy",
+					BatchTotal: videoCount,
+				}
+				_, serr := sess.SendStreamResume(ctx, meta, 0, f, nil)
+				_ = f.Close()
+				if serr != nil {
+					t.Fatalf("serial baseline failed: %v", serr)
+				}
+				acked.Add(1)
+			}
+		} else {
+			ch := make(chan OutgoingFile, videoCount)
+			for i, vp := range videoPaths {
+				fp := vp
+				ch <- OutgoingFile{
+					Name:       filepath.Base(fp),
+					Size:       videoBytes,
+					ModUnix:    1735200000 + int64(i),
+					MIME:       "video/quicktime",
+					BatchID:    "b-pipe",
+					BatchTotal: videoCount,
+					Open:       func() (io.ReadCloser, error) { return os.Open(fp) },
+					OnAck:      func() { acked.Add(1) },
+				}
+			}
+			close(ch)
+			if err := busA.SendFileChannel(ctx, busB.NodeID(), ch, nil); err != nil {
+				t.Fatalf("SendFileChannel pipeline failed: %v", err)
+			}
+		}
+		elapsed := time.Since(start)
+		if got := acked.Load(); got != videoCount {
+			t.Fatalf("expected %d ACKs, got %d", videoCount, got)
+		}
+
+		// Verify all 8 videos landed inside a single "<Peer> YYYY-MM-DD HH.MM.SS" batch subdirectory intact!
+		topEntries, err := os.ReadDir(recvDir)
+		if err != nil || len(topEntries) != 1 || !topEntries[0].IsDir() {
+			t.Fatalf("expected exactly 1 auto-created batch folder in recvDir, got %+v (err=%v)", topEntries, err)
+		}
+		batchFolder := filepath.Join(recvDir, topEntries[0].Name())
+		for i, vp := range videoPaths {
+			got, rerr := os.ReadFile(filepath.Join(batchFolder, filepath.Base(vp)))
+			if rerr != nil {
+				t.Fatalf("missing received video %d: %v", i, rerr)
+			}
+			if sha256.Sum256(got) != videoSums[i] {
+				t.Fatalf("SHA-256 mismatch on video %d", i)
+			}
+		}
+		return elapsed
+	}
+
+	var baseSamples, pipeSamples []time.Duration
+	for r := 0; r < sampleRuns; r++ {
+		baseSamples = append(baseSamples, runTrial(true))
+		pipeSamples = append(pipeSamples, runTrial(false))
+	}
+	minDur, maxDur := func(ds []time.Duration) (time.Duration, time.Duration) {
+		lo, hi := ds[0], ds[0]
+		for _, d := range ds[1:] {
+			if d < lo {
+				lo = d
+			}
+			if d > hi {
+				hi = d
+			}
+		}
+		return lo, hi
+	}, func(ds []time.Duration) time.Duration {
+		var sum time.Duration
+		for _, d := range ds {
+			sum += d
+		}
+		return sum / time.Duration(len(ds))
+	}
+	bLo, bHi := minDur(baseSamples)
+	pLo, pHi := minDur(pipeSamples)
+	bAvg, pAvg := maxDur(baseSamples), maxDur(pipeSamples)
+	t.Logf("8 x 9MiB (72 MiB) over 12ms Wi-Fi RTT (%d runs): serial_1rtt avg=%v [%v..%v] | pipelined_0rtt avg=%v [%v..%v] (%.2fx faster)",
+		sampleRuns, bAvg, bLo, bHi, pAvg, pLo, pHi, float64(bAvg)/float64(pAvg))
+	if pAvg >= bAvg {
+		t.Fatalf("expected 0-RTT pipelined SendFileChannel (%v) to beat serial 1-RTT baseline (%v)", pAvg, bAvg)
+	}
+
+	// Verify mid-pipeline Wi-Fi drop while multiple large videos are in flight recovers cleanly via `.part.<tid>` resume!
+	dirA, dirB := t.TempDir(), t.TempDir()
+	idA, _ := LoadIdentity(filepath.Join(dirA, "id"))
+	idB, _ := LoadIdentity(filepath.Join(dirB, "id"))
+	recvB := filepath.Join(dirB, "dl")
+	busA, err := StartBus(BusConfig{
+		Identity:     idA,
+		Alias:        func() string { return "iPhone-Air" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(dirA, "dl") },
+		DisableRadar: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busA.Stop()
+	busB, err := StartBus(BusConfig{
+		Identity:     idB,
+		Alias:        func() string { return "MacBook" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return recvB },
+		DisableRadar: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busB.Stop()
+
+	busA.ConnectEndpoint("127.0.0.1", busB.Port())
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && busA.PeerCount() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	var droppedOnce atomic.Bool
+	var dummyReadCount atomic.Int64
+	var ackHits [4]atomic.Int32
+	ch := make(chan OutgoingFile, 4)
+	for i := 0; i < 4; i++ {
+		slot := i
+		fp := videoPaths[i]
+		openFn := func() (io.ReadCloser, error) {
+			f, err := os.Open(fp)
+			if err != nil {
+				return nil, err
+			}
+			if slot == 1 {
+				return &dropOnceReadSeekCloser{
+					f:         f,
+					count:     &dummyReadCount,
+					dropAfter: 5 << 20,
+					dropped:   &droppedOnce,
+					onDrop: func() {
+						busB.SuspendSessions()
+						go func() {
+							time.Sleep(100 * time.Millisecond)
+							busA.ConnectEndpoint("127.0.0.1", busB.Port())
+						}()
+					},
+				}, nil
+			}
+			return f, nil
+		}
+		ch <- OutgoingFile{
+			Name:    filepath.Base(fp),
+			Size:    videoBytes,
+			ModUnix: 1735200500 + int64(slot),
+			MIME:    "video/quicktime",
+			Open:    openFn,
+			OnAck:   func() { ackHits[slot].Add(1) },
+		}
+	}
+	close(ch)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := busA.SendFileChannel(ctx, busB.NodeID(), ch, nil); err != nil {
+		t.Fatalf("expected pipelined SendFileChannel to auto-resume on mid-flight socket drop, got %v", err)
+	}
+	if !droppedOnce.Load() {
+		t.Fatal("expected mid-pipeline socket drop to fire")
+	}
+	for i := 0; i < 4; i++ {
+		if got := ackHits[i].Load(); got != 1 {
+			t.Fatalf("video %d OnAck fired %d times, want 1", i, got)
+		}
+		data, err := os.ReadFile(filepath.Join(recvB, filepath.Base(videoPaths[i])))
+		if err != nil || sha256.Sum256(data) != videoSums[i] {
+			t.Fatalf("resumed video %d corrupted: err=%v", i, err)
+		}
+	}
+}
+
+func TestAirPipeV3BatchSubdirGroupingAndLegacyPromotion(t *testing.T) {
+	dirA, dirB := t.TempDir(), t.TempDir()
+	idA, _ := LoadIdentity(filepath.Join(dirA, "id"))
+	idB, _ := LoadIdentity(filepath.Join(dirB, "id"))
+	recvB := filepath.Join(dirB, "Downloads")
+
+	var relocatedMu sync.Mutex
+	relocated := map[string]string{}
+
+	busA, err := StartBus(BusConfig{
+		Identity:     idA,
+		Alias:        func() string { return "iPhone Air" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(dirA, "dl") },
+		DisableRadar: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busA.Stop()
+
+	curRecvDir := filepath.Join(dirB, "SmallDrops")
+	busB, err := StartBus(BusConfig{
+		Identity:             idB,
+		Alias:                func() string { return "Mac" },
+		Addr:                 "127.0.0.1:0",
+		ReceiveDir:           func() string { return curRecvDir },
+		BatchSubdirThreshold: 4,
+		DisableRadar:         true,
+		OnFilesRelocated: func(moves map[string]string) {
+			relocatedMu.Lock()
+			for k, v := range moves {
+				relocated[k] = v
+			}
+			relocatedMu.Unlock()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busB.Stop()
+
+	busA.ConnectEndpoint("127.0.0.1", busB.Port())
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && busA.PeerCount() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	ctx := context.Background()
+
+	// 1. Sending 2 loose files (< threshold 4) without BatchID keeps them directly inside Downloads/ without extra folder nesting.
+	recvSmall := curRecvDir
+	twoFiles := []OutgoingFile{
+		{Name: "doc1.pdf", Size: 8, Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("%PDF-1.1")), nil }},
+		{Name: "doc2.pdf", Size: 8, Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("%PDF-1.2")), nil }},
+	}
+	if err := busA.SendFiles(ctx, busB.NodeID(), twoFiles, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(recvSmall, "doc1.pdf")); err != nil {
+		t.Fatalf("expected <4 loose files to stay flat in Downloads, got %v", err)
+	}
+
+	// 2. Legacy sender streaming 5 individual files WITHOUT BatchID: first 3 land flat, 4th promotes all 5 into one batch folder!
+	curRecvDir = recvB
+	for i := 0; i < 5; i++ {
+		body := fmt.Sprintf("legacy-video-payload-%d", i)
+		err := busA.SendFiles(ctx, busB.NodeID(), []OutgoingFile{{
+			Name: fmt.Sprintf("VID_%02d.mov", i+1),
+			Size: int64(len(body)),
+			Open: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(body)), nil },
+		}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	dents, err := os.ReadDir(recvB)
+	if err != nil || len(dents) != 1 || !dents[0].IsDir() || !strings.HasPrefix(dents[0].Name(), "iPhone Air ") {
+		t.Fatalf("expected single promoted batch folder 'iPhone Air ...', got %+v (err=%v)", dents, err)
+	}
+	subPath := filepath.Join(recvB, dents[0].Name())
+	for i := 0; i < 5; i++ {
+		p := filepath.Join(subPath, fmt.Sprintf("VID_%02d.mov", i+1))
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("expected VID_%02d.mov inside batch folder, stat err=%v", i+1, err)
+		}
+	}
+	relocatedMu.Lock()
+	relocCount := len(relocated)
+	relocatedMu.Unlock()
+	if relocCount != 3 {
+		t.Fatalf("expected first 3 early files reported via OnFilesRelocated, got %d", relocCount)
 	}
 }

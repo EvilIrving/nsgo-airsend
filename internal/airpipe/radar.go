@@ -762,19 +762,30 @@ func discoverLocalTailnetPeerIPs(ctx context.Context) []string {
 }
 
 // EndpointTier scores a peer IP address so AirPipe automatically upgrades from slower
-// USB NCM link-local (169.254.0.0/16) or overlay/VPN paths to direct physical Wi-Fi / Ethernet LAN.
+// USB NCM link-local (169.254.0.0/16), overlay/VPN paths, or router-relayed Wi-Fi to the fastest direct link:
 //
-//	4: Loopback (127.0.0.0/8, ::1)
+//	5: Loopback (127.0.0.0/8, ::1)
+//	4: Apple Wireless Direct Link / Low-Latency WLAN peer-to-peer Wi-Fi (fe80::/10%awdl*, fe80::/10%llw*)
 //	3: Direct physical LAN subnet matching an active non-virtual local interface (e.g. 192.168.3.x Wi-Fi / Hotspot)
 //	2: Routed RFC1918 private network (10/8, 172.16/12, 192.168/16, IPv6 ULA except Tailscale)
 //	1: Carrier-grade NAT / Tailscale / overlay VPN (100.64.0.0/10, fd7a:115c:a1e0::/48) or global unicast
-//	0: IPv4/IPv6 link-local (169.254.0.0/16, fe80::/10 — e.g. throttled iOS USB NCM interface)
+//	0: Ordinary IPv4/IPv6 link-local (169.254.0.0/16, non-AWDL fe80::/10 — e.g. throttled iOS USB NCM interface)
 func EndpointTier(peerIP string) int {
 	return endpointTierWithNets(peerIP, PhysicalLANNetworks())
 }
 
+func IsDirectP2PZoneHost(rawHost string) bool {
+	i := strings.IndexByte(rawHost, '%')
+	if i < 0 {
+		return false
+	}
+	zone := strings.ToLower(strings.TrimSpace(rawHost[i+1:]))
+	return strings.HasPrefix(zone, "awdl") || strings.HasPrefix(zone, "llw")
+}
+
 func endpointTierWithNets(peerIP string, nets []InterfaceNetwork) int {
-	host := strings.TrimSpace(peerIP)
+	trimmed := strings.TrimSpace(peerIP)
+	host := trimmed
 	if i := strings.IndexByte(host, '%'); i >= 0 {
 		host = host[:i]
 	}
@@ -783,9 +794,12 @@ func endpointTierWithNets(peerIP string, nets []InterfaceNetwork) int {
 		return 0
 	}
 	if parsed.IsLoopback() {
-		return 4
+		return 5
 	}
 	if parsed.IsLinkLocalUnicast() || parsed.IsLinkLocalMulticast() {
+		if parsed.To4() == nil && IsDirectP2PZoneHost(trimmed) {
+			return 4
+		}
 		return 0
 	}
 	ip4 := parsed.To4()
