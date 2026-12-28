@@ -1581,6 +1581,7 @@ func (a *airApp) reclaimMigratedSandboxFiles(baseDir string, paths ...string) {
 		}
 	}
 	if len(removed) > 0 {
+		invalidateLocalFileCache(removed...)
 		a.clearFeedPaths(removed...)
 	}
 }

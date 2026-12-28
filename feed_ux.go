@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -135,6 +136,7 @@ func generateImageThumbnail(cacheDir, srcPath string, raw []byte) string {
 	if err := os.WriteFile(dst, out.Bytes(), 0o644); err != nil {
 		return ""
 	}
+	invalidateLocalFileCache(dst)
 	pruneDirByModTime(cacheDir, maxThumbCacheFiles)
 	return dst
 }
@@ -264,12 +266,82 @@ func isExecutableOrInstallerPath(path string) bool {
 	}
 }
 
+const localFileCacheTTL = 2 * time.Second
+
+type localFileCacheEntry struct {
+	exists    bool
+	checkedAt time.Time
+}
+
+var localFileCache struct {
+	mu      sync.RWMutex
+	entries map[string]localFileCacheEntry
+}
+
 func hasLocalFile(path string) bool {
 	if path == "" {
 		return false
 	}
+	now := time.Now()
+	localFileCache.mu.RLock()
+	if ent, ok := localFileCache.entries[path]; ok && now.Sub(ent.checkedAt) < localFileCacheTTL {
+		localFileCache.mu.RUnlock()
+		return ent.exists
+	}
+	localFileCache.mu.RUnlock()
+
 	st, err := os.Stat(path)
-	return err == nil && st.Mode().IsRegular()
+	exists := err == nil && st.Mode().IsRegular()
+
+	localFileCache.mu.Lock()
+	if localFileCache.entries == nil {
+		localFileCache.entries = make(map[string]localFileCacheEntry, 64)
+	} else if len(localFileCache.entries) >= 256 {
+		clear(localFileCache.entries)
+	}
+	localFileCache.entries[path] = localFileCacheEntry{exists: exists, checkedAt: now}
+	localFileCache.mu.Unlock()
+	return exists
+}
+
+func invalidateLocalFileCache(paths ...string) {
+	localFileCache.mu.Lock()
+	for _, p := range paths {
+		if p != "" {
+			delete(localFileCache.entries, p)
+		}
+	}
+	localFileCache.mu.Unlock()
+}
+
+func resolveFeedThumbPath(item feedItem) string {
+	if item.ThumbPath != "" {
+		if hasLocalFile(item.ThumbPath) {
+			return item.ThumbPath
+		}
+		return ""
+	}
+	if isImageFeedItem(item) && item.Path != "" && hasLocalFile(item.Path) {
+		return item.Path
+	}
+	return ""
+}
+
+func feedItemEqual(a, b feedItem) bool {
+	return a.ID == b.ID &&
+		a.Kind == b.Kind &&
+		a.Direction == b.Direction &&
+		a.PeerAlias == b.PeerAlias &&
+		a.Title == b.Title &&
+		a.Text == b.Text &&
+		a.URL == b.URL &&
+		a.Path == b.Path &&
+		a.ThumbPath == b.ThumbPath &&
+		a.Size == b.Size &&
+		a.At == b.At &&
+		a.BatchCount == b.BatchCount &&
+		a.BatchDir == b.BatchDir &&
+		slices.Equal(a.BatchChildren, b.BatchChildren)
 }
 
 // canManualSaveToGallery reports whether an incoming media item still has a local
