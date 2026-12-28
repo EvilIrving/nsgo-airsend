@@ -3,6 +3,7 @@ package airpipe
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -169,5 +170,96 @@ func TestEndpointTierPrefersPhysicalLANOverLinkLocalAndVPN(t *testing.T) {
 	}
 	if tierLinkLocal != 0 || tierIPv6LL != 0 {
 		t.Fatalf("expected non-AWDL link-local tier 0, got v4=%d v6=%d", tierLinkLocal, tierIPv6LL)
+	}
+}
+
+func TestSameTierDualStackRedialNeverDropsHealthySessionOrTransfer(t *testing.T) {
+	dirA, dirB := t.TempDir(), t.TempDir()
+	idA, err := LoadIdentity(filepath.Join(dirA, "id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	idB, err := LoadIdentity(filepath.Join(dirB, "id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Ensure idSmall < idLarge so idSmall owns the outbound tie-breaker (matching Mac mini -> MacBook).
+	idSmall, idLarge := idA, idB
+	dirSmall, dirLarge := dirA, dirB
+	if bytes.Compare(idA.ID[:], idB.ID[:]) > 0 {
+		idSmall, idLarge = idB, idA
+		dirSmall, dirLarge = dirB, dirA
+	}
+
+	busSmall, err := StartBus(BusConfig{
+		Identity:     idSmall,
+		Alias:        func() string { return "Mac mini" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(dirSmall, "dl") },
+		DisableRadar: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busSmall.Stop()
+
+	busLarge, err := StartBus(BusConfig{
+		Identity:     idLarge,
+		Alias:        func() string { return "MacBook" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(dirLarge, "dl") },
+		DisableRadar: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busLarge.Stop()
+
+	// Establish initial healthy connection initiated by the smaller-ID owner.
+	busSmall.ConnectEndpoint("127.0.0.1", busLarge.Port())
+	deadline := time.Now().Add(3 * time.Second)
+	for (len(busSmall.Peers()) == 0 || len(busLarge.Peers()) == 0) && time.Now().Before(deadline) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if len(busSmall.Peers()) == 0 || len(busLarge.Peers()) == 0 {
+		t.Fatal("initial handshake did not complete")
+	}
+
+	busLarge.mu.Lock()
+	origLargeSess := busLarge.sessions[idSmall.ID]
+	busLarge.mu.Unlock()
+	busSmall.mu.Lock()
+	origSmallSess := busSmall.sessions[idLarge.ID]
+	busSmall.mu.Unlock()
+	if origLargeSess == nil || origSmallSess == nil {
+		t.Fatal("missing initial sessions")
+	}
+
+	// Simulate a dual-stack radar sweep where the smaller-ID owner dials a second same-tier
+	// TCP+TLS connection directly into the already-healthy receiver.
+	for i := 0; i < 3; i++ {
+		rawConn, dialErr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", busLarge.Port()), 2*time.Second)
+		if dialErr != nil {
+			t.Fatalf("duplicate dial %d failed: %v", i, dialErr)
+		}
+		busSmall.admitExternalConn(rawConn, true, "127.0.0.1")
+		time.Sleep(40 * time.Millisecond)
+	}
+
+	busLarge.mu.Lock()
+	curLargeSess := busLarge.sessions[idSmall.ID]
+	busLarge.mu.Unlock()
+	busSmall.mu.Lock()
+	curSmallSess := busSmall.sessions[idLarge.ID]
+	busSmall.mu.Unlock()
+
+	if curLargeSess != origLargeSess {
+		t.Fatal("same-tier duplicate redial replaced healthy inbound session on receiver")
+	}
+	if curSmallSess != origSmallSess {
+		t.Fatal("same-tier duplicate redial replaced healthy outbound session on sender")
+	}
+	if origLargeSess.retiring.Load() || origSmallSess.retiring.Load() {
+		t.Fatal("healthy sessions must not be retired by same-tier duplicate redials")
 	}
 }

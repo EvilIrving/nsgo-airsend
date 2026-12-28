@@ -127,6 +127,7 @@ func TestGenerateAppStoreRawScreens(t *testing.T) {
 					Alias:              alias,
 					AutoClipboard:      true,
 					AutoAccept:         true,
+					TrustedPeers:       map[string]string{idMac.Hex(): sp.peerMac, idPix.Hex(): sp.peerPix},
 					SaveMediaToGallery: &vTrue,
 					ShowRecent:         true,
 				})
@@ -172,15 +173,13 @@ func TestGenerateAppStoreRawScreens(t *testing.T) {
 			})
 			save(app, locDir, dv.prefix+"-03.png")
 
-			// Screen 4: Open multi-device target picker menu
-			app.Press("id:mesh-picker")
+			// Screen 4: Switch target directly on top bar pills, then save
 			app.WaitFor("id:peer-"+idMac.Hex(), 2*time.Second)
+			app.Press("id:peer-" + idMac.Hex())
 			time.Sleep(240 * time.Millisecond)
 			save(app, locDir, dv.prefix+"-04.png")
 
-			// Close picker menu, then Screen 5: iOS Settings sheet (auto-save to Photo Library, choose target, local IP)
-			app.Press("id:peer-" + idMac.Hex())
-			time.Sleep(220 * time.Millisecond)
+			// Screen 5: iOS Settings sheet (auto-save to Photo Library, choose target, local IP)
 			app.Post(func() {
 				inst.settingsOpen.Set(true)
 			})

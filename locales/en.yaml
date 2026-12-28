@@ -94,5 +94,37 @@ errCanceled: Transfer canceled
 errTimeout: Send timed out, check your Wi-Fi connection
 preparingMedia: Preparing selected media…
 errFailed: Send failed, please try again
+undoBtn: Undo
+removedItemToast: Item removed
+clearedFeedToast: History cleared
+openLinkBtn: Open Link
+batchFilesTitle: "{name} · {count} items"
+batchExpandBtn: Expand
+batchCollapseBtn: Collapse
+openBatchFolderBtn: Open Folder
+previewTitle: Preview
+queuedSuffix: " · {n} queued"
+etaSeconds: "{n}s left"
+etaMinutes: "{m}m {s}s left"
+retryBtn: Retry
+trustBtn: Trust
+ignoreBtn: Ignore
+untrustBtn: Remove
+trustNewPeerTitle: "New device {peer}"
+trustedDevicesLabel: Trusted devices
+requireTrustLabel: Only auto-receive from trusted devices
+errPeerUntrusted: Receiver has not trusted this device yet
+shareChooseTargetTitle: Send to device
+shareSummaryFiles: "{count} files"
+renamePlaceholder: Device name
+saveBtn: Save
+savedNameToast: Device name updated
+manualConnectLabel: Direct Connect
+manualConnectPlaceholder: Enter LAN IP (e.g. 192.168.1.20)
+connectBtn: Connect
+connectingToast: Connecting to {addr}…
+invalidAddrToast: Enter a valid IP address
+dropCardDragHint: Drag directly into any app
+receivingProgress: "Receiving {name} · {percent}%"
 NSLocalNetworkUsageDescription: Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.
 NSPhotoLibraryAddUsageDescription: Saves received photos, videos, and Live Photos to your Photo Library.

@@ -74,6 +74,7 @@ type sessionCallbacks struct {
 	receiveDir       func() string
 	publishDir       func() string
 	autoAccept       func() bool
+	canAcceptPeer    func(PeerInfo) bool
 	batchThreshold   func() int
 	onFilesRelocated func(map[string]string)
 	onRTT            func()
@@ -583,9 +584,9 @@ func (s *PeerSession) dispatchFrame(f Frame) {
 		}
 	case FrameClipText:
 		wantAck := f.Flags&FlagWantAck != 0 && f.StreamID != 0
-		if s.cb.autoAccept != nil && !s.cb.autoAccept() {
+		if ok, reason := s.acceptsIncoming(); !ok {
 			if wantAck {
-				s.replyAck(f.StreamID, StreamAck{OK: false, Error: "auto-receive paused"})
+				s.replyAck(f.StreamID, StreamAck{OK: false, Error: reason})
 			}
 			return
 		}
@@ -834,12 +835,22 @@ func (s *PeerSession) routeBatchInboundEntries(baseDir string, entries []SmallBa
 	return slots
 }
 
+func (s *PeerSession) acceptsIncoming() (bool, string) {
+	if s.cb.autoAccept != nil && !s.cb.autoAccept() {
+		return false, "auto-receive paused"
+	}
+	if s.cb.canAcceptPeer != nil && !s.cb.canAcceptPeer(s.Info()) {
+		return false, "peer not trusted"
+	}
+	return true, ""
+}
+
 func (s *PeerSession) handleSmallFile(f Frame) {
 	if f.StreamID == 0 {
 		return
 	}
-	if s.cb.autoAccept != nil && !s.cb.autoAccept() {
-		s.replyAck(f.StreamID, StreamAck{OK: false, Error: "auto-receive paused"})
+	if ok, reason := s.acceptsIncoming(); !ok {
+		s.replyAck(f.StreamID, StreamAck{OK: false, Error: reason})
 		return
 	}
 	meta, shaSum, data, err := decodeSmallFilePayload(f.Payload)
@@ -905,8 +916,8 @@ func (s *PeerSession) handleSmallBatch(f Frame) {
 	if f.StreamID == 0 {
 		return
 	}
-	if s.cb.autoAccept != nil && !s.cb.autoAccept() {
-		s.replyAck(f.StreamID, StreamAck{OK: false, Error: "auto-receive paused"})
+	if ok, reason := s.acceptsIncoming(); !ok {
+		s.replyAck(f.StreamID, StreamAck{OK: false, Error: reason})
 		return
 	}
 	entries, err := decodeSmallBatchPayload(f.Payload, sha256.Sum256)
@@ -1039,8 +1050,8 @@ func (s *PeerSession) handleStreamOpen(f Frame) {
 	if f.StreamID == 0 {
 		return
 	}
-	if s.cb.autoAccept != nil && !s.cb.autoAccept() {
-		s.replyAck(f.StreamID, StreamAck{OK: false, Error: "auto-receive paused"})
+	if ok, reason := s.acceptsIncoming(); !ok {
+		s.replyAck(f.StreamID, StreamAck{OK: false, Error: reason})
 		return
 	}
 	var meta StreamMeta
@@ -1322,6 +1333,10 @@ func (s *PeerSession) handlePublishDraft(f Frame) {
 		if sid != 0 {
 			s.replyPublishAck(sid, a)
 		}
+	}
+	if ok, reason := s.acceptsIncoming(); !ok {
+		reply(PublishAck{Status: "failed", Error: reason})
+		return
 	}
 	var d PublishDraft
 	if err := json.Unmarshal(f.Payload, &d); err != nil {

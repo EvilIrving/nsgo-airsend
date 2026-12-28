@@ -75,6 +75,14 @@ var Parameters = map[string][]string{
 	"AgentInstalledToast":  {"path"},
 	"SendingProgress":      {"name", "percent"},
 	"SendingMultiProgress": {"index", "total", "name", "percent"},
+	"BatchFilesTitle":      {"name", "count"},
+	"QueuedSuffix":         {"n"},
+	"EtaSeconds":           {"n"},
+	"EtaMinutes":           {"m", "s_"},
+	"TrustNewPeerTitle":    {"peer"},
+	"ShareSummaryFiles":    {"count"},
+	"ConnectingToast":      {"addr"},
+	"ReceivingProgress":    {"name", "percent"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -99,6 +107,14 @@ type Translation struct {
 	AgentInstalledToast  func(path string) string
 	SendingProgress      func(name string, percent string) string
 	SendingMultiProgress func(index string, total string, name string, percent string) string
+	BatchFilesTitle      func(name string, count string) string
+	QueuedSuffix         func(n string) string
+	EtaSeconds           func(n string) string
+	EtaMinutes           func(m string, s_ string) string
+	TrustNewPeerTitle    func(peer string) string
+	ShareSummaryFiles    func(count string) string
+	ConnectingToast      func(addr string) string
+	ReceivingProgress    func(name string, percent string) string
 }
 
 var supplyMu sync.Mutex
@@ -187,6 +203,30 @@ const (
 	textErrTimeout
 	textPreparingMedia
 	textErrFailed
+	textUndoBtn
+	textRemovedItemToast
+	textClearedFeedToast
+	textOpenLinkBtn
+	textBatchExpandBtn
+	textBatchCollapseBtn
+	textOpenBatchFolderBtn
+	textPreviewTitle
+	textRetryBtn
+	textTrustBtn
+	textIgnoreBtn
+	textUntrustBtn
+	textTrustedDevicesLabel
+	textRequireTrustLabel
+	textErrPeerUntrusted
+	textShareChooseTargetTitle
+	textRenamePlaceholder
+	textSaveBtn
+	textSavedNameToast
+	textManualConnectLabel
+	textManualConnectPlaceholder
+	textConnectBtn
+	textInvalidAddrToast
+	textDropCardDragHint
 	textNSLocalNetworkUsageDescription
 	textNSPhotoLibraryAddUsageDescription
 	numTexts
@@ -275,30 +315,56 @@ var keyOfText = [numTexts]string{
 	"errTimeout",
 	"preparingMedia",
 	"errFailed",
+	"undoBtn",
+	"removedItemToast",
+	"clearedFeedToast",
+	"openLinkBtn",
+	"batchExpandBtn",
+	"batchCollapseBtn",
+	"openBatchFolderBtn",
+	"previewTitle",
+	"retryBtn",
+	"trustBtn",
+	"ignoreBtn",
+	"untrustBtn",
+	"trustedDevicesLabel",
+	"requireTrustLabel",
+	"errPeerUntrusted",
+	"shareChooseTargetTitle",
+	"renamePlaceholder",
+	"saveBtn",
+	"savedNameToast",
+	"manualConnectLabel",
+	"manualConnectPlaceholder",
+	"connectBtn",
+	"invalidAddrToast",
+	"dropCardDragHint",
 	"NSLocalNetworkUsageDescription",
 	"NSPhotoLibraryAddUsageDescription",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstChoose FilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyChoose receiving deviceAllow incoming transfersSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsChange FolderResetCheck for Updates…This deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeEnableReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try againFinds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.Saves received photos, videos, and Live Photos to your Photo Library.",
+var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstChoose FilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyChoose receiving deviceAllow incoming transfersSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsChange FolderResetCheck for Updates…This deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeEnableReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try againUndoItem removedHistory clearedOpen LinkExpandCollapseOpen FolderPreviewRetryTrustIgnoreRemoveTrusted devicesOnly auto-receive from trusted devicesReceiver has not trusted this device yetSend to deviceDevice nameSaveDevice name updatedDirect ConnectEnter LAN IP (e.g. 192.168.1.20)ConnectEnter a valid IP addressDrag directly into any appFinds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.Saves received photos, videos, and Live Photos to your Photo Library.",
 	[]uint16{
 		7, 29, 39, 12, 5, 12, 5, 5, 5, 32, 40, 51, 29, 37, 20, 4,
 		6, 5, 4, 8, 6, 55, 59, 4, 10, 9, 19, 12, 11, 10, 15, 5,
 		4, 4, 6, 13, 10, 9, 5, 5, 19, 17, 8, 8, 21, 11, 19, 17,
 		19, 16, 28, 23, 24, 40, 34, 15, 26, 14, 13, 5, 20, 11, 13, 17,
 		12, 14, 12, 18, 27, 31, 50, 27, 55, 6, 38, 27, 17, 43, 27, 29,
-		108, 69,
+		4, 12, 15, 9, 6, 8, 11, 7, 5, 5, 6, 6, 15, 38, 40, 14,
+		11, 4, 19, 14, 32, 7, 24, 26, 108, 69,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备选文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板指定接收设备允许接收文件与剪贴板收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录更改目录恢复默认检查更新…本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒去开启对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。用于将收到的照片、视频和实况照片保存到系统相册。",
+var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备选文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板指定接收设备允许接收文件与剪贴板收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录更改目录恢复默认检查更新…本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒去开启对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试撤销已移除记录已清空记录打开链接展开收起打开目录预览重试信任忽略移除已信任设备仅信任设备自动收发对方尚未信任此设备发送到哪台设备输入本机名称保存已更新本机名称手动连接输入局域网 IP（如 192.168.1.20）连接请输入有效的 IP 地址可直接拖到其他应用用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。用于将收到的照片、视频和实况照片保存到系统相册。",
 	[]uint16{
 		6, 27, 33, 9, 9, 12, 6, 6, 6, 39, 42, 37, 42, 54, 24, 6,
 		6, 6, 6, 6, 12, 60, 69, 6, 12, 12, 21, 15, 15, 9, 18, 6,
 		6, 6, 6, 9, 12, 12, 6, 6, 15, 15, 6, 6, 18, 18, 24, 22,
 		15, 15, 21, 18, 30, 39, 36, 18, 18, 18, 12, 12, 15, 12, 15, 15,
 		12, 18, 12, 15, 24, 30, 56, 54, 54, 9, 21, 24, 15, 36, 27, 24,
-		100, 72,
+		6, 15, 15, 12, 6, 6, 12, 6, 6, 6, 6, 6, 15, 27, 27, 21,
+		18, 6, 21, 12, 40, 6, 28, 27, 100, 72,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -387,6 +453,14 @@ func init() {
 		i18n.MessageSpec{Key: "agentInstalledToast", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sendingProgress", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "percent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sendingMultiProgress", Params: []i18n.Param{{Name: "index", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}, {Name: "name", Kind: i18n.ParamString}, {Name: "percent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "batchFilesTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "queuedSuffix", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "etaSeconds", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "etaMinutes", Params: []i18n.Param{{Name: "m", Kind: i18n.ParamString}, {Name: "s", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "trustNewPeerTitle", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "shareSummaryFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "connectingToast", Params: []i18n.Param{{Name: "addr", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "receivingProgress", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "percent", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -467,6 +541,30 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SendingMultiProgress != nil {
 		s.SendingMultiProgress = t.SendingMultiProgress
+	}
+	if t.BatchFilesTitle != nil {
+		s.BatchFilesTitle = t.BatchFilesTitle
+	}
+	if t.QueuedSuffix != nil {
+		s.QueuedSuffix = t.QueuedSuffix
+	}
+	if t.EtaSeconds != nil {
+		s.EtaSeconds = t.EtaSeconds
+	}
+	if t.EtaMinutes != nil {
+		s.EtaMinutes = t.EtaMinutes
+	}
+	if t.TrustNewPeerTitle != nil {
+		s.TrustNewPeerTitle = t.TrustNewPeerTitle
+	}
+	if t.ShareSummaryFiles != nil {
+		s.ShareSummaryFiles = t.ShareSummaryFiles
+	}
+	if t.ConnectingToast != nil {
+		s.ConnectingToast = t.ConnectingToast
+	}
+	if t.ReceivingProgress != nil {
+		s.ReceivingProgress = t.ReceivingProgress
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -1741,6 +1839,526 @@ func ErrFailed(cx *core.Scope) string { return textFor(cx, textErrFailed) }
 
 // ErrFailed is the package's ErrFailed in the language of msgs.
 func (msgs Messages) ErrFailed() string { return msgs.text(textErrFailed) }
+
+// UndoBtn says "Undo"
+// in the language the app shows under cx.
+func UndoBtn(cx *core.Scope) string { return textFor(cx, textUndoBtn) }
+
+// UndoBtn is the package's UndoBtn in the language of msgs.
+func (msgs Messages) UndoBtn() string { return msgs.text(textUndoBtn) }
+
+// RemovedItemToast says "Item removed"
+// in the language the app shows under cx.
+func RemovedItemToast(cx *core.Scope) string { return textFor(cx, textRemovedItemToast) }
+
+// RemovedItemToast is the package's RemovedItemToast in the language of msgs.
+func (msgs Messages) RemovedItemToast() string { return msgs.text(textRemovedItemToast) }
+
+// ClearedFeedToast says "History cleared"
+// in the language the app shows under cx.
+func ClearedFeedToast(cx *core.Scope) string { return textFor(cx, textClearedFeedToast) }
+
+// ClearedFeedToast is the package's ClearedFeedToast in the language of msgs.
+func (msgs Messages) ClearedFeedToast() string { return msgs.text(textClearedFeedToast) }
+
+// OpenLinkBtn says "Open Link"
+// in the language the app shows under cx.
+func OpenLinkBtn(cx *core.Scope) string { return textFor(cx, textOpenLinkBtn) }
+
+// OpenLinkBtn is the package's OpenLinkBtn in the language of msgs.
+func (msgs Messages) OpenLinkBtn() string { return msgs.text(textOpenLinkBtn) }
+
+// BatchFilesTitle says "{name} · {count} items"
+// in the language the app shows under cx.
+func BatchFilesTitle(cx *core.Scope, name string, count string) string {
+	return For(cx).BatchFilesTitle(name, count)
+}
+
+// BatchFilesTitle is the package's BatchFilesTitle in the language of msgs.
+func (msgs Messages) BatchFilesTitle(name string, count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BatchFilesTitle(name, count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "batchFilesTitle", name, count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BatchFilesTitle; f != nil {
+					return f(name, count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "batchFilesTitle", name, count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BatchFilesTitle; f != nil {
+					return f(name, count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " · " + msgs.arg(count) + " items"
+		case "zh-Hans":
+			return name + " 等 " + count + " 项"
+		}
+	}
+}
+
+// BatchExpandBtn says "Expand"
+// in the language the app shows under cx.
+func BatchExpandBtn(cx *core.Scope) string { return textFor(cx, textBatchExpandBtn) }
+
+// BatchExpandBtn is the package's BatchExpandBtn in the language of msgs.
+func (msgs Messages) BatchExpandBtn() string { return msgs.text(textBatchExpandBtn) }
+
+// BatchCollapseBtn says "Collapse"
+// in the language the app shows under cx.
+func BatchCollapseBtn(cx *core.Scope) string { return textFor(cx, textBatchCollapseBtn) }
+
+// BatchCollapseBtn is the package's BatchCollapseBtn in the language of msgs.
+func (msgs Messages) BatchCollapseBtn() string { return msgs.text(textBatchCollapseBtn) }
+
+// OpenBatchFolderBtn says "Open Folder"
+// in the language the app shows under cx.
+func OpenBatchFolderBtn(cx *core.Scope) string { return textFor(cx, textOpenBatchFolderBtn) }
+
+// OpenBatchFolderBtn is the package's OpenBatchFolderBtn in the language of msgs.
+func (msgs Messages) OpenBatchFolderBtn() string { return msgs.text(textOpenBatchFolderBtn) }
+
+// PreviewTitle says "Preview"
+// in the language the app shows under cx.
+func PreviewTitle(cx *core.Scope) string { return textFor(cx, textPreviewTitle) }
+
+// PreviewTitle is the package's PreviewTitle in the language of msgs.
+func (msgs Messages) PreviewTitle() string { return msgs.text(textPreviewTitle) }
+
+// QueuedSuffix says " · {n} queued"
+// in the language the app shows under cx.
+func QueuedSuffix(cx *core.Scope, n string) string { return For(cx).QueuedSuffix(n) }
+
+// QueuedSuffix is the package's QueuedSuffix in the language of msgs.
+func (msgs Messages) QueuedSuffix(n string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.QueuedSuffix(n))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "queuedSuffix", n); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].QueuedSuffix; f != nil {
+					return f(n)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "queuedSuffix", n); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].QueuedSuffix; f != nil {
+					return f(n)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return " · " + msgs.arg(n) + " queued"
+		case "zh-Hans":
+			return " · " + n + " 项排队"
+		}
+	}
+}
+
+// EtaSeconds says "{n}s left"
+// in the language the app shows under cx.
+func EtaSeconds(cx *core.Scope, n string) string { return For(cx).EtaSeconds(n) }
+
+// EtaSeconds is the package's EtaSeconds in the language of msgs.
+func (msgs Messages) EtaSeconds(n string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EtaSeconds(n))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "etaSeconds", n); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].EtaSeconds; f != nil {
+					return f(n)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "etaSeconds", n); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].EtaSeconds; f != nil {
+					return f(n)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(n) + "s left"
+		case "zh-Hans":
+			return "剩余 " + n + " 秒"
+		}
+	}
+}
+
+// EtaMinutes says "{m}m {s}s left"
+// in the language the app shows under cx.
+func EtaMinutes(cx *core.Scope, m string, s_ string) string { return For(cx).EtaMinutes(m, s_) }
+
+// EtaMinutes is the package's EtaMinutes in the language of msgs.
+func (msgs Messages) EtaMinutes(m string, s_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.EtaMinutes(m, s_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "etaMinutes", m, s_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].EtaMinutes; f != nil {
+					return f(m, s_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "etaMinutes", m, s_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].EtaMinutes; f != nil {
+					return f(m, s_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(m) + "m " + msgs.arg(s_) + "s left"
+		case "zh-Hans":
+			return "剩余 " + m + " 分 " + s_ + " 秒"
+		}
+	}
+}
+
+// RetryBtn says "Retry"
+// in the language the app shows under cx.
+func RetryBtn(cx *core.Scope) string { return textFor(cx, textRetryBtn) }
+
+// RetryBtn is the package's RetryBtn in the language of msgs.
+func (msgs Messages) RetryBtn() string { return msgs.text(textRetryBtn) }
+
+// TrustBtn says "Trust"
+// in the language the app shows under cx.
+func TrustBtn(cx *core.Scope) string { return textFor(cx, textTrustBtn) }
+
+// TrustBtn is the package's TrustBtn in the language of msgs.
+func (msgs Messages) TrustBtn() string { return msgs.text(textTrustBtn) }
+
+// IgnoreBtn says "Ignore"
+// in the language the app shows under cx.
+func IgnoreBtn(cx *core.Scope) string { return textFor(cx, textIgnoreBtn) }
+
+// IgnoreBtn is the package's IgnoreBtn in the language of msgs.
+func (msgs Messages) IgnoreBtn() string { return msgs.text(textIgnoreBtn) }
+
+// UntrustBtn says "Remove"
+// in the language the app shows under cx.
+func UntrustBtn(cx *core.Scope) string { return textFor(cx, textUntrustBtn) }
+
+// UntrustBtn is the package's UntrustBtn in the language of msgs.
+func (msgs Messages) UntrustBtn() string { return msgs.text(textUntrustBtn) }
+
+// TrustNewPeerTitle says "New device {peer}"
+// in the language the app shows under cx.
+func TrustNewPeerTitle(cx *core.Scope, peer string) string { return For(cx).TrustNewPeerTitle(peer) }
+
+// TrustNewPeerTitle is the package's TrustNewPeerTitle in the language of msgs.
+func (msgs Messages) TrustNewPeerTitle(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrustNewPeerTitle(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "trustNewPeerTitle", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TrustNewPeerTitle; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "trustNewPeerTitle", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TrustNewPeerTitle; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "New device " + msgs.arg(peer)
+		case "zh-Hans":
+			return "发现新设备 " + peer
+		}
+	}
+}
+
+// TrustedDevicesLabel says "Trusted devices"
+// in the language the app shows under cx.
+func TrustedDevicesLabel(cx *core.Scope) string { return textFor(cx, textTrustedDevicesLabel) }
+
+// TrustedDevicesLabel is the package's TrustedDevicesLabel in the language of msgs.
+func (msgs Messages) TrustedDevicesLabel() string { return msgs.text(textTrustedDevicesLabel) }
+
+// RequireTrustLabel says "Only auto-receive from trusted devices"
+// in the language the app shows under cx.
+func RequireTrustLabel(cx *core.Scope) string { return textFor(cx, textRequireTrustLabel) }
+
+// RequireTrustLabel is the package's RequireTrustLabel in the language of msgs.
+func (msgs Messages) RequireTrustLabel() string { return msgs.text(textRequireTrustLabel) }
+
+// ErrPeerUntrusted says "Receiver has not trusted this device yet"
+// in the language the app shows under cx.
+func ErrPeerUntrusted(cx *core.Scope) string { return textFor(cx, textErrPeerUntrusted) }
+
+// ErrPeerUntrusted is the package's ErrPeerUntrusted in the language of msgs.
+func (msgs Messages) ErrPeerUntrusted() string { return msgs.text(textErrPeerUntrusted) }
+
+// ShareChooseTargetTitle says "Send to device"
+// in the language the app shows under cx.
+func ShareChooseTargetTitle(cx *core.Scope) string { return textFor(cx, textShareChooseTargetTitle) }
+
+// ShareChooseTargetTitle is the package's ShareChooseTargetTitle in the language of msgs.
+func (msgs Messages) ShareChooseTargetTitle() string { return msgs.text(textShareChooseTargetTitle) }
+
+// ShareSummaryFiles says "{count} files"
+// in the language the app shows under cx.
+func ShareSummaryFiles(cx *core.Scope, count string) string { return For(cx).ShareSummaryFiles(count) }
+
+// ShareSummaryFiles is the package's ShareSummaryFiles in the language of msgs.
+func (msgs Messages) ShareSummaryFiles(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShareSummaryFiles(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "shareSummaryFiles", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ShareSummaryFiles; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "shareSummaryFiles", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ShareSummaryFiles; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " files"
+		case "zh-Hans":
+			return count + " 个文件"
+		}
+	}
+}
+
+// RenamePlaceholder says "Device name"
+// in the language the app shows under cx.
+func RenamePlaceholder(cx *core.Scope) string { return textFor(cx, textRenamePlaceholder) }
+
+// RenamePlaceholder is the package's RenamePlaceholder in the language of msgs.
+func (msgs Messages) RenamePlaceholder() string { return msgs.text(textRenamePlaceholder) }
+
+// SaveBtn says "Save"
+// in the language the app shows under cx.
+func SaveBtn(cx *core.Scope) string { return textFor(cx, textSaveBtn) }
+
+// SaveBtn is the package's SaveBtn in the language of msgs.
+func (msgs Messages) SaveBtn() string { return msgs.text(textSaveBtn) }
+
+// SavedNameToast says "Device name updated"
+// in the language the app shows under cx.
+func SavedNameToast(cx *core.Scope) string { return textFor(cx, textSavedNameToast) }
+
+// SavedNameToast is the package's SavedNameToast in the language of msgs.
+func (msgs Messages) SavedNameToast() string { return msgs.text(textSavedNameToast) }
+
+// ManualConnectLabel says "Direct Connect"
+// in the language the app shows under cx.
+func ManualConnectLabel(cx *core.Scope) string { return textFor(cx, textManualConnectLabel) }
+
+// ManualConnectLabel is the package's ManualConnectLabel in the language of msgs.
+func (msgs Messages) ManualConnectLabel() string { return msgs.text(textManualConnectLabel) }
+
+// ManualConnectPlaceholder says "Enter LAN IP (e.g. 192.168.1.20)"
+// in the language the app shows under cx.
+func ManualConnectPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textManualConnectPlaceholder)
+}
+
+// ManualConnectPlaceholder is the package's ManualConnectPlaceholder in the language of msgs.
+func (msgs Messages) ManualConnectPlaceholder() string {
+	return msgs.text(textManualConnectPlaceholder)
+}
+
+// ConnectBtn says "Connect"
+// in the language the app shows under cx.
+func ConnectBtn(cx *core.Scope) string { return textFor(cx, textConnectBtn) }
+
+// ConnectBtn is the package's ConnectBtn in the language of msgs.
+func (msgs Messages) ConnectBtn() string { return msgs.text(textConnectBtn) }
+
+// ConnectingToast says "Connecting to {addr}…"
+// in the language the app shows under cx.
+func ConnectingToast(cx *core.Scope, addr string) string { return For(cx).ConnectingToast(addr) }
+
+// ConnectingToast is the package's ConnectingToast in the language of msgs.
+func (msgs Messages) ConnectingToast(addr string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ConnectingToast(addr))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "connectingToast", addr); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ConnectingToast; f != nil {
+					return f(addr)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "connectingToast", addr); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ConnectingToast; f != nil {
+					return f(addr)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Connecting to " + msgs.arg(addr) + "…"
+		case "zh-Hans":
+			return "正在连接 " + addr + "…"
+		}
+	}
+}
+
+// InvalidAddrToast says "Enter a valid IP address"
+// in the language the app shows under cx.
+func InvalidAddrToast(cx *core.Scope) string { return textFor(cx, textInvalidAddrToast) }
+
+// InvalidAddrToast is the package's InvalidAddrToast in the language of msgs.
+func (msgs Messages) InvalidAddrToast() string { return msgs.text(textInvalidAddrToast) }
+
+// DropCardDragHint says "Drag directly into any app"
+// in the language the app shows under cx.
+func DropCardDragHint(cx *core.Scope) string { return textFor(cx, textDropCardDragHint) }
+
+// DropCardDragHint is the package's DropCardDragHint in the language of msgs.
+func (msgs Messages) DropCardDragHint() string { return msgs.text(textDropCardDragHint) }
+
+// ReceivingProgress says "Receiving {name} · {percent}%"
+// in the language the app shows under cx.
+func ReceivingProgress(cx *core.Scope, name string, percent string) string {
+	return For(cx).ReceivingProgress(name, percent)
+}
+
+// ReceivingProgress is the package's ReceivingProgress in the language of msgs.
+func (msgs Messages) ReceivingProgress(name string, percent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ReceivingProgress(name, percent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "receivingProgress", name, percent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ReceivingProgress; f != nil {
+					return f(name, percent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "receivingProgress", name, percent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ReceivingProgress; f != nil {
+					return f(name, percent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Receiving " + msgs.arg(name) + " · " + msgs.arg(percent) + "%"
+		case "zh-Hans":
+			return "正在接收 " + name + " · " + percent + "%"
+		}
+	}
+}
 
 // NSLocalNetworkUsageDescription says "Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly."
 // in the language the app shows under cx.

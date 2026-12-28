@@ -92,6 +92,8 @@ func TestAirPipeZeroQRAutoMeshAndZeroStepStream(t *testing.T) {
 	inst.busMu.Unlock()
 
 	busA.ConnectEndpoint("127.0.0.1", busB.Port())
+	app.WaitFor("id:btn-trust-"+idB.ID.Hex(), 5*time.Second)
+	app.Press("id:btn-trust-" + idB.ID.Hex())
 	app.WaitFor("id:peer-"+idB.ID.Hex(), 5*time.Second)
 
 	// 1. Stream file at 0-RTT over the persistent binary tunnel
@@ -360,6 +362,10 @@ func TestBidirectionalClipboardSyncZeroEcho(t *testing.T) {
 	instB.busMu.Unlock()
 
 	busA.ConnectEndpoint("127.0.0.1", busB.Port())
+	appA.WaitFor("id:btn-trust-"+idB.ID.Hex(), 3*time.Second)
+	appB.WaitFor("id:btn-trust-"+idA.ID.Hex(), 3*time.Second)
+	appA.Press("id:btn-trust-" + idB.ID.Hex())
+	appB.Press("id:btn-trust-" + idA.ID.Hex())
 	appA.WaitFor("id:peer-"+idB.ID.Hex(), 3*time.Second)
 	appB.WaitFor("id:peer-"+idA.ID.Hex(), 3*time.Second)
 
@@ -475,33 +481,20 @@ func TestMultiPeerTopBarSwitcherNoHorizontalScroll(t *testing.T) {
 	}, panelOpts...)
 
 	panel.Post(func() {
+		for _, p := range peers3 {
+			panelInst.trustPeer(p.ID.Hex(), p.Alias)
+		}
 		panelInst.onPeersUpdated(peers3)
 	})
-	panel.WaitFor("id:mesh-picker", 2*time.Second)
+	panel.WaitFor("id:mesh-pills", 2*time.Second)
 	panel.Settle()
 
-	pickerFrame := panel.Find("id:mesh-picker").Frame
+	pillsFrame := panel.Find("id:mesh-pills").Frame
 	gearFrame := panel.Find("id:btn-settings").Frame
-	if pickerFrame.Origin.X+pickerFrame.Size.Width > gearFrame.Origin.X {
-		t.Fatalf("picker %v overlaps settings button %v", pickerFrame, gearFrame)
+	if pillsFrame.Origin.X+pillsFrame.Size.Width > gearFrame.Origin.X {
+		t.Fatalf("pills %v overlaps settings button %v", pillsFrame, gearFrame)
 	}
-	saveShot(panel, "panel_3peers_closed.png")
-
-	panel.Press("id:mesh-picker")
-	panel.WaitFor("id:peer-all", 2*time.Second)
-	panel.WaitFor("id:peer-"+idPhone.Hex(), 2*time.Second)
-	saveShot(panel, "panel_3peers_menu_open.png")
-
-	// Simulate 4s PING/PONG RTT heartbeat while menu is open: menu must remain open!
-	panel.Post(func() {
-		updated := append([]airpipe.PeerInfo(nil), peers3...)
-		updated[1].RTT = 4 * time.Millisecond
-		panelInst.onPeersUpdated(updated)
-	})
-	panel.Settle()
-	if !panel.Exists("id:peer-" + idPhone.Hex()) {
-		t.Fatal("RTT update unexpectedly closed the open multi-peer menu")
-	}
+	saveShot(panel, "panel_3peers_pills.png")
 
 	readSelected := func(app *nsgotest.App, inst *airApp) string {
 		var got string
@@ -510,7 +503,62 @@ func TestMultiPeerTopBarSwitcherNoHorizontalScroll(t *testing.T) {
 		return got
 	}
 
-	// Select iPhone Air
+	// 1-tap direct switch to iPhone Air without opening a dropdown menu
+	panel.WaitFor("id:peer-all", 2*time.Second)
+	panel.WaitFor("id:peer-"+idPhone.Hex(), 2*time.Second)
+	panel.Press("id:peer-" + idPhone.Hex())
+	panel.Settle()
+	if got := readSelected(panel, panelInst); got != idPhone.Hex() {
+		t.Fatalf("selectedHex = %q, want %q", got, idPhone.Hex())
+	}
+	saveShot(panel, "panel_3peers_selected_iphone.png")
+
+	// 1-tap switch back to All (3)
+	panel.Press("id:peer-all")
+	panel.Settle()
+	if got := readSelected(panel, panelInst); got != "" {
+		t.Fatalf("selectedHex after choosing All = %q, want empty", got)
+	}
+
+	// 5+ peers automatically fall back to anchored dropdown picker without overlapping settings
+	var idPad, idLinux airpipe.NodeID
+	copy(idPad[:], []byte{5, 6, 7, 8})
+	copy(idLinux[:], []byte{9, 10, 11, 12})
+	peers5 := append(append([]airpipe.PeerInfo(nil), peers3...),
+		airpipe.PeerInfo{ID: idPad, Alias: "iPad Pro", Model: "iPad16,6", Platform: "iOS", RTT: 4 * time.Millisecond},
+		airpipe.PeerInfo{ID: idLinux, Alias: "Workstation", Model: "Linux", Platform: "Linux", RTT: 6 * time.Millisecond},
+	)
+	panel.Post(func() {
+		for _, p := range peers5 {
+			panelInst.trustPeer(p.ID.Hex(), p.Alias)
+		}
+		panelInst.onPeersUpdated(peers5)
+	})
+	panel.WaitFor("id:mesh-picker", 2*time.Second)
+	panel.Settle()
+
+	pickerFrame := panel.Find("id:mesh-picker").Frame
+	gearFrame = panel.Find("id:btn-settings").Frame
+	if pickerFrame.Origin.X+pickerFrame.Size.Width > gearFrame.Origin.X {
+		t.Fatalf("picker %v overlaps settings button %v", pickerFrame, gearFrame)
+	}
+
+	panel.Press("id:mesh-picker")
+	panel.WaitFor("id:peer-all", 2*time.Second)
+	panel.WaitFor("id:peer-"+idPhone.Hex(), 2*time.Second)
+	saveShot(panel, "panel_5peers_menu_open.png")
+
+	// Simulate 4s PING/PONG RTT heartbeat while menu is open: menu must remain open!
+	panel.Post(func() {
+		updated := append([]airpipe.PeerInfo(nil), peers5...)
+		updated[1].RTT = 7 * time.Millisecond
+		panelInst.onPeersUpdated(updated)
+	})
+	panel.Settle()
+	if !panel.Exists("id:peer-" + idPhone.Hex()) {
+		t.Fatal("RTT update unexpectedly closed the open multi-peer menu")
+	}
+
 	panel.Press("id:peer-" + idPhone.Hex())
 	panel.Settle()
 	if got := readSelected(panel, panelInst); got != idPhone.Hex() {
@@ -519,22 +567,12 @@ func TestMultiPeerTopBarSwitcherNoHorizontalScroll(t *testing.T) {
 	if panel.Exists("id:peer-all") {
 		t.Fatal("expected menu to close after selecting peer")
 	}
-	saveShot(panel, "panel_3peers_selected_iphone.png")
-
-	// Re-open and switch back to All (3)
-	panel.Press("id:mesh-picker")
-	panel.WaitFor("id:peer-all", 2*time.Second)
-	panel.Press("id:peer-all")
-	panel.Settle()
-	if got := readSelected(panel, panelInst); got != "" {
-		t.Fatalf("selectedHex after choosing All = %q, want empty", got)
-	}
 
 	if nsgotest.Target() != "" {
 		return
 	}
 
-	// 2. iOS touch form (390x780): tapping picker opens bottom sheet cleanly
+	// 2. iOS touch form (390x780): 3 peers show 1-tap direct pills, 5 peers show picker sheet
 	var iosInst *airApp
 	iosApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		iosInst = newAirApp(cx)
@@ -542,13 +580,12 @@ func TestMultiPeerTopBarSwitcherNoHorizontalScroll(t *testing.T) {
 	}, nsgotest.Environment(core.Environment{OS: core.OSIOS, SafeArea: core.Edges{Top: 54, Bottom: 34}}), nsgotest.Size(390, 780))
 
 	iosApp.Post(func() {
+		for _, p := range peers3 {
+			iosInst.trustPeer(p.ID.Hex(), p.Alias)
+		}
 		iosInst.onPeersUpdated(peers3)
 	})
-	iosApp.WaitFor("id:mesh-picker", 2*time.Second)
-	iosApp.Settle()
-
-	iosApp.Press("id:mesh-picker")
-	iosApp.WaitFor("id:peer-"+idMac.Hex(), 2*time.Second)
+	iosApp.WaitFor("id:mesh-pills", 2*time.Second)
 	iosApp.Press("id:peer-" + idMac.Hex())
 	iosApp.Settle()
 	if got := iosInst.selectedHex.GetUntracked(); got != idMac.Hex() {
@@ -625,7 +662,9 @@ func TestStreamingMediaPipelineDeletesEachStagedFileImmediately(t *testing.T) {
 	inst.busMu.Unlock()
 
 	busA.ConnectEndpoint("127.0.0.1", busB.Port())
-	// Wait for busA <-> busB TLS 1.3 handshake and peer list propagation
+	// Wait for busA <-> busB TLS 1.3 handshake and trust confirmation
+	app.WaitFor("id:btn-trust-"+idB.ID.Hex(), 3*time.Second)
+	app.Press("id:btn-trust-" + idB.ID.Hex())
 	app.WaitFor("id:peer-"+idB.ID.Hex(), 3*time.Second)
 
 	stageDir := t.TempDir()
@@ -779,7 +818,11 @@ func TestManualSingleTargetBlocksDefaultAndAllBroadcast(t *testing.T) {
 	})
 	appA.Settle()
 
-	// 1. Even when ONLY 1 peer (V2454DA) is online, picker must require explicit selection (no default send!)
+	// 1. Even when ONLY 1 trusted peer (V2454DA) is online, picker must require explicit selection (no default send!)
+	appA.Post(func() {
+		instA.trustPeer(idB.ID.Hex(), "V2454DA")
+		instA.trustPeer(idC.ID.Hex(), "iPhone 17 Pro")
+	})
 	busA.ConnectEndpoint("127.0.0.1", busB.Port())
 	appA.WaitFor("id:mesh-picker", 3*time.Second)
 

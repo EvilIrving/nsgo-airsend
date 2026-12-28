@@ -94,5 +94,37 @@ errCanceled: 传输已取消
 errTimeout: 发送超时，请检查网络连接
 preparingMedia: 正在准备所选媒体…
 errFailed: 发送失败，请重试
+undoBtn: 撤销
+removedItemToast: 已移除记录
+clearedFeedToast: 已清空记录
+openLinkBtn: 打开链接
+batchFilesTitle: "{name} 等 {count} 项"
+batchExpandBtn: 展开
+batchCollapseBtn: 收起
+openBatchFolderBtn: 打开目录
+previewTitle: 预览
+queuedSuffix: " · {n} 项排队"
+etaSeconds: "剩余 {n} 秒"
+etaMinutes: "剩余 {m} 分 {s} 秒"
+retryBtn: 重试
+trustBtn: 信任
+ignoreBtn: 忽略
+untrustBtn: 移除
+trustNewPeerTitle: "发现新设备 {peer}"
+trustedDevicesLabel: 已信任设备
+requireTrustLabel: 仅信任设备自动收发
+errPeerUntrusted: 对方尚未信任此设备
+shareChooseTargetTitle: 发送到哪台设备
+shareSummaryFiles: "{count} 个文件"
+renamePlaceholder: 输入本机名称
+saveBtn: 保存
+savedNameToast: 已更新本机名称
+manualConnectLabel: 手动连接
+manualConnectPlaceholder: 输入局域网 IP（如 192.168.1.20）
+connectBtn: 连接
+connectingToast: 正在连接 {addr}…
+invalidAddrToast: 请输入有效的 IP 地址
+dropCardDragHint: 可直接拖到其他应用
+receivingProgress: "正在接收 {name} · {percent}%"
 NSLocalNetworkUsageDescription: 用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。
 NSPhotoLibraryAddUsageDescription: 用于将收到的照片、视频和实况照片保存到系统相册。

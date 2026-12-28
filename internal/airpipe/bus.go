@@ -44,6 +44,7 @@ type BusConfig struct {
 	ReceiveDir           func() string
 	PublishDir           func() string // private staging for draft media; falls back to ReceiveDir
 	AutoAccept           func() bool
+	CanAcceptPeer        func(peer PeerInfo) bool
 	BatchSubdirThreshold int // when > 1, auto-groups >= N loose top-level incoming files into "<Peer> YYYY-MM-DD HH.MM.SS/"
 	DisableRadar         bool
 	KnownEndpoints       []string // persisted "ip:port" hints for instant <5ms reconnect
@@ -219,15 +220,32 @@ func (b *Bus) RoamNow() {
 	}()
 }
 
-func (b *Bus) isEndpointOnline(host string, port int) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+func (b *Bus) isEndpointCoveredLocked(host string, port int) bool {
+	candTier := EndpointTier(host)
 	for _, s := range b.sessions {
-		if s.ip == host && s.Info().ListenPort == port && s.SinceLastRecv() < 8*time.Second {
+		if s.retiring.Load() || s.SinceLastRecv() >= 10*time.Second {
+			continue
+		}
+		if s.ip == host && s.Info().ListenPort == port {
 			return true
+		}
+		// If host:port is another advertised address of an already-healthy peer at the same
+		// or lower tier (e.g. Tailscale IPv6 when IPv4 is already connected), do not redial.
+		if candTier <= EndpointTier(s.ip) {
+			for _, ep := range s.peerEndpoints() {
+				if h, p, ok := normalizePeerEndpoint(ep); ok && h == host && p == port {
+					return true
+				}
+			}
 		}
 	}
 	return false
+}
+
+func (b *Bus) isEndpointOnline(host string, port int) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.isEndpointCoveredLocked(host, port)
 }
 
 func (b *Bus) ConnectEndpoint(host string, port int) {
@@ -240,12 +258,9 @@ func (b *Bus) ConnectEndpoint(host string, port int) {
 		b.mu.Unlock()
 		return
 	}
-	// Skip dial if already connected to a healthy session at this exact IP:port
-	for _, s := range b.sessions {
-		if s.ip == host && s.Info().ListenPort == port && s.SinceLastRecv() < 8*time.Second {
-			b.mu.Unlock()
-			return
-		}
+	if b.isEndpointCoveredLocked(host, port) {
+		b.mu.Unlock()
+		return
 	}
 	b.dialing[target] = true
 	b.mu.Unlock()
@@ -384,6 +399,7 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 		receiveDir:       b.cfg.ReceiveDir,
 		publishDir:       b.cfg.PublishDir,
 		autoAccept:       b.cfg.AutoAccept,
+		canAcceptPeer:    b.cfg.CanAcceptPeer,
 		batchThreshold:   func() int { return b.cfg.BatchSubdirThreshold },
 		onFilesRelocated: b.cfg.OnFilesRelocated,
 		onPublish:        b.cfg.OnPublish,
@@ -476,7 +492,7 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 		return
 	}
 	if existing := b.sessions[peerID]; existing != nil {
-		if existing.SinceLastRecv() <= 5*time.Second {
+		if !existing.retiring.Load() && existing.SinceLastRecv() <= 10*time.Second {
 			newTier := EndpointTier(ip)
 			oldTier := EndpointTier(existing.ip)
 			if newTier < oldTier {
@@ -486,7 +502,15 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 				return
 			}
 			if newTier == oldTier {
-				// Same transport tier: simultaneous cross-dial tie-breaker (smaller NodeID owns outbound).
+				// Same transport tier: never kick an already healthy session for a duplicate redial
+				// (such as Tailscale IPv4 vs IPv6 alternating on radar sweeps) or during active transfers.
+				// Only apply the simultaneous cross-dial tie-breaker within the initial handshake window
+				// when opposite directions race on a fresh idle session.
+				if existing.outbound == outbound || existing.HasActiveTransfers() || time.Since(existing.connected) > 3*time.Second {
+					b.mu.Unlock()
+					_ = tlsConn.Close()
+					return
+				}
 				selfOwnsOutbound := bytes.Compare(b.id.ID[:], peerID[:]) < 0
 				if outbound != selfOwnsOutbound {
 					b.mu.Unlock()
@@ -852,12 +876,25 @@ func (b *Bus) targetSessions(target NodeID) []*PeerSession {
 	}
 	out := make([]*PeerSession, 0, len(b.sessions))
 	for _, s := range b.sessions {
+		if b.cfg.CanAcceptPeer != nil && !b.cfg.CanAcceptPeer(s.Info()) {
+			continue
+		}
 		out = append(out, s)
 	}
 	return out
 }
 
 func (b *Bus) waitForPeerSession(ctx context.Context, peerID NodeID, maxWait time.Duration) *PeerSession {
+	b.mu.Lock()
+	cur := b.sessions[peerID]
+	closed := b.closed
+	b.mu.Unlock()
+	if closed {
+		return nil
+	}
+	if cur != nil && !cur.retiring.Load() && cur.SinceLastRecv() < 12*time.Second {
+		return cur
+	}
 	if b.radar != nil {
 		b.RoamNow()
 	}
@@ -870,7 +907,7 @@ func (b *Bus) waitForPeerSession(ctx context.Context, peerID NodeID, maxWait tim
 		if closed {
 			return nil
 		}
-		if s != nil {
+		if s != nil && !s.retiring.Load() {
 			return s
 		}
 		select {
@@ -1091,7 +1128,7 @@ func (b *Bus) sendOneFileWithResumeAt(
 ) (*PeerSession, StreamAck, error) {
 	const maxResumeRetries = 3
 	for attempt := 0; attempt <= maxResumeRetries; attempt++ {
-		if s == nil {
+		if s == nil || s.retiring.Load() {
 			s = b.waitForPeerSession(ctx, peerID, 12*time.Second)
 			if s == nil {
 				return nil, StreamAck{}, errors.New("airpipe: peer disconnected during transfer")
