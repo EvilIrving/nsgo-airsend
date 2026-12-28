@@ -209,7 +209,7 @@ func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node 
 				core.Image{
 					Source:     core.Src(photo.ThumbPath),
 					ResizeMode: core.Cover,
-					Style:      core.Style{Width: core.Pt(64), Height: core.Pt(64), CornerRadius: 12},
+					Style:      core.Style{Width: core.Pt(64), Height: core.Pt(64), CornerRadius: 10, BorderCurve: core.BorderCurveContinuous},
 				},
 			}
 			if sent {
@@ -221,7 +221,8 @@ func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node 
 						Left:           core.Pt(0),
 						Width:          core.Pt(64),
 						Height:         core.Pt(64),
-						CornerRadius:   12,
+						CornerRadius:   10,
+						BorderCurve:    core.BorderCurveContinuous,
 						AlignItems:     core.AlignCenter,
 						JustifyContent: core.JustifyCenter,
 						Background:     core.RGBA(0x000000, 0.45),
@@ -247,9 +248,17 @@ func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node 
 				Style: core.Style{
 					Width:        core.Pt(64),
 					Height:       core.Pt(64),
-					CornerRadius: 12,
+					CornerRadius: 10,
+					BorderCurve:  core.BorderCurveContinuous,
 					FlexShrink:   core.NoShrink,
 					Cursor:       core.CursorPointer,
+					Transition:   tactileTransition(cx),
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Hover:  &core.Style{Shadows: ui.FinOf(cx).Raised().Shadows},
+						Active: &core.Style{Transform: tactilePressTransform(cx)},
+					}
 				},
 				OnPress: func(core.PressEvent) {
 					a.sendRecentPhoto(photo)

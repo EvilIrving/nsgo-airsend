@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -109,6 +108,7 @@ type airApp struct {
 	portalDropMode     *core.Signal[bool]
 	portalSentLabel    *core.Signal[string]
 	tempOpenUntil      *core.Signal[int64]
+	clipPauseUntil     *core.Signal[int64]
 	recentPhotos       *core.Signal[[]recentPhotoItem]
 	sentRecentIDs      *core.Signal[map[string]bool]
 	contextMenuEnabled *core.Signal[bool]
@@ -125,9 +125,12 @@ type airApp struct {
 	dropCardHovered   atomic.Bool
 	dropCardGen       atomic.Uint64
 	portalPointerStop func()
-	portalIntent      portalEdgeIntent
-	tempOpenUntilUnix atomic.Int64
-	tempOpenGen       atomic.Uint64
+	portalIntent         portalEdgeIntent
+	tempOpenUntilUnix    atomic.Int64
+	tempOpenGen          atomic.Uint64
+	clipPauseUntilUnix   atomic.Int64
+	clipPauseGen         atomic.Uint64
+	inboundClipStartNano atomic.Int64
 
 	trustMu          sync.RWMutex
 	requireTrustSnap bool
@@ -222,7 +225,42 @@ func App(root *core.Scope) {
 		a.startDesktopPortalWatcher(root)
 		desktop.OnReopen(root, openMain)
 		desktop.OnOpenFiles(root, func(paths []string) {
-			a.sendLocalPaths(paths, false, false)
+			if a.hasReadyTargetUntracked() && a.currentBus() != nil {
+				a.sendLocalPaths(paths, false, false)
+				return
+			}
+			var items []core.SharedItem
+			for _, raw := range paths {
+				p := strings.TrimSpace(raw)
+				if p == "" {
+					continue
+				}
+				st, err := os.Stat(p)
+				if err != nil {
+					continue
+				}
+				if st.Mode().IsRegular() {
+					items = append(items, core.SharedItem{Path: p, Name: filepath.Base(p)})
+					continue
+				}
+				if st.IsDir() {
+					base := filepath.Dir(filepath.Clean(p))
+					_ = filepath.WalkDir(p, func(cur string, d fs.DirEntry, werr error) error {
+						if werr != nil || d.IsDir() || !d.Type().IsRegular() {
+							return nil
+						}
+						rel, rerr := filepath.Rel(base, cur)
+						if rerr != nil {
+							rel = filepath.Base(cur)
+						}
+						items = append(items, core.SharedItem{Path: cur, Name: filepath.ToSlash(rel)})
+						return nil
+					})
+				}
+			}
+			if len(items) > 0 {
+				a.handleSharedItems(items)
+			}
 		})
 		if !desktop.LaunchedAtLogin(root) {
 			openMain()
@@ -259,6 +297,7 @@ func newAirApp(cx *core.Scope) *airApp {
 	a.portalDropMode = core.NewSignal(cx, false)
 	a.portalSentLabel = core.NewSignal(cx, "")
 	a.tempOpenUntil = core.NewSignal[int64](cx, 0)
+	a.clipPauseUntil = core.NewSignal[int64](cx, 0)
 	a.recentPhotos = core.NewSignalFunc(cx, []recentPhotoItem(nil), nil)
 	a.sentRecentIDs = core.NewSignalFunc(cx, map[string]bool{}, nil)
 	a.contextMenuEnabled = core.NewSignal(cx, desktopContextMenuInstalled())
@@ -464,10 +503,7 @@ func (a *airApp) currentBus() *airpipe.Bus {
 }
 
 func (a *airApp) inboundBatchSubdirThreshold() int {
-	if desktop.IsAvailable(a.cx) {
-		return defaultDesktopBatchSubdirThreshold
-	}
-	return 0
+	return surfaceProfileOf(a.cx).AutoBatchSubdirThreshold
 }
 
 func (a *airApp) startBus() {
@@ -569,6 +605,9 @@ func (a *airApp) startBus() {
 			return
 		}
 		a.bus = bus
+		if surfaceProfileOf(a.cx).SupportsLowPowerLifecycle {
+			bus.SetLowPowerMode(core.Untracked(a.cx, a.cx.Env().Lifecycle) != core.LifecycleActive)
+		}
 		if desktop.IsAvailable(a.cx) && a.cx.DataDir() != "" {
 			if srv, ipcErr := bus.StartIPCServer(filepath.Join(a.cx.DataDir(), "ctl.sock")); ipcErr == nil {
 				a.ipc = srv
@@ -741,11 +780,63 @@ func (a *airApp) startBonjour(bus *airpipe.Bus) {
 	a.busMu.Unlock()
 }
 
-// startClipboardWatcher monitors OS pasteboard sequence count on non-iOS hosts
-// (avoiding iOS background paste banners) and pushes newly copied text, screenshots,
+func (a *airApp) isClipboardPauseActive() bool {
+	until := a.clipPauseUntilUnix.Load()
+	return until > 0 && time.Now().Unix() < until
+}
+
+func (a *airApp) isClipboardPauseTracked() bool {
+	until := a.clipPauseUntil.Get()
+	return until > 0 && time.Now().Unix() < until
+}
+
+func (a *airApp) isAutoClipboardEffectiveUntracked() bool {
+	return surfaceProfileOf(a.cx).SupportsAutoClipboardSync && a.prefs.GetUntracked().AutoClipboard && !a.isClipboardPauseActive()
+}
+
+func (a *airApp) isAutoClipboardEffectiveTracked() bool {
+	return surfaceProfileOf(a.cx).SupportsAutoClipboardSync && a.prefs.Get().AutoClipboard && !a.isClipboardPauseTracked()
+}
+
+func (a *airApp) pauseClipboardSyncFor(d time.Duration) {
+	if d <= 0 {
+		a.resumeClipboardSync()
+		return
+	}
+	until := time.Now().Add(d).Unix()
+	a.clipPauseUntilUnix.Store(until)
+	a.clipPauseUntil.Set(until)
+	gen := a.clipPauseGen.Add(1)
+	a.cx.ClipboardChangeCount(a.clip.PassiveSyncChangeCount)
+	a.cx.AfterFunc(d, func() {
+		if a.shuttingDown.Load() || a.clipPauseGen.Load() != gen {
+			return
+		}
+		a.resumeClipboardSync()
+	})
+	a.haptic(core.HapticSelection)
+}
+
+func (a *airApp) resumeClipboardSync() {
+	a.clipPauseGen.Add(1)
+	a.clipPauseUntilUnix.Store(0)
+	a.clipPauseUntil.Set(0)
+	a.cx.ClipboardChangeCount(a.clip.PassiveSyncChangeCount)
+	a.haptic(core.HapticSelection)
+}
+
+func (a *airApp) consumeInboundClipStart() time.Time {
+	if ns := a.inboundClipStartNano.Swap(0); ns > 0 {
+		return time.Unix(0, ns)
+	}
+	return time.Time{}
+}
+
+// startClipboardWatcher monitors OS pasteboard sequence count on desktop hosts
+// (avoiding mobile OS paste banners) and pushes newly copied text, screenshots,
 // or Finder files automatically over the persistent AirPipe tunnel.
 func (a *airApp) startClipboardWatcher() {
-	if a.cx.Env().OS() == core.OSIOS {
+	if !surfaceProfileOf(a.cx).SupportsAutoClipboardSync {
 		return
 	}
 	a.pollClipboardOnce()
@@ -764,7 +855,7 @@ func (a *airApp) pollClipboardOnce() {
 	if a.shuttingDown.Load() {
 		return
 	}
-	if !a.prefs.GetUntracked().AutoClipboard || !a.hasReadyTargetFor(true) || a.currentBus() == nil {
+	if !a.isAutoClipboardEffectiveUntracked() || !a.hasReadyTargetFor(true) || a.currentBus() == nil {
 		// Passively track OS clipboard sequence count while idle/offline or before a manual target
 		// is chosen so connecting or selecting a peer never blasts stale clipboard contents.
 		a.cx.ClipboardChangeCount(func(cnt int64) {
@@ -838,11 +929,13 @@ func (a *airApp) writeLocalClipboardText(text string, onCommitted func()) {
 		// HasClipboardText reads only primary ClipDescription (no Android 12+ paste toast)
 		// and executes FIFO right after SetClipboard on the Android UI thread.
 		a.cx.HasClipboardText(func(bool) {
+			a.clip.FinishProgrammaticWrite(-1)
 			if onCommitted != nil {
 				onCommitted()
 			}
 		})
 	case core.OSIOS:
+		a.clip.FinishProgrammaticWrite(-1)
 		if onCommitted != nil {
 			onCommitted()
 		}
@@ -989,12 +1082,19 @@ func (a *airApp) requireReadyTargetFor(showFeedback, autoSync bool) (airpipe.Nod
 }
 
 func (a *airApp) onRemoteClipTextReq(peer airpipe.PeerInfo, req airpipe.ClipTextRequest) {
+	paused := a.isClipboardPauseActive()
 	writeNow := func(prevLocal string) {
-		a.writeLocalClipboardText(req.Text, func() {
+		if paused {
 			if req.Ack != nil {
 				req.Ack(nil)
 			}
-		})
+		} else {
+			a.writeLocalClipboardText(req.Text, func() {
+				if req.Ack != nil {
+					req.Ack(nil)
+				}
+			})
+		}
 		if req.Quiet {
 			return
 		}
@@ -1010,7 +1110,7 @@ func (a *airApp) onRemoteClipTextReq(peer airpipe.PeerInfo, req airpipe.ClipText
 			At:        time.Now().Unix(),
 		})
 		a.haptic(core.HapticSuccess)
-		if prevLocal != "" && prevLocal != req.Text {
+		if !paused && prevLocal != "" && prevLocal != req.Text {
 			restorable := prevLocal
 			a.toaster.Show(ui.ToastContent{
 				Type:     ui.ToastInfo,
@@ -1038,7 +1138,7 @@ func (a *airApp) onRemoteClipTextReq(peer airpipe.PeerInfo, req airpipe.ClipText
 			})
 		}
 	}
-	if desktop.IsAvailable(a.cx) && !req.Quiet {
+	if !paused && desktop.IsAvailable(a.cx) && !req.Quiet {
 		a.cx.ReadClipboard(func(prev string) {
 			writeNow(prev)
 		})
@@ -1051,36 +1151,82 @@ func (a *airApp) onRemoteClipText(peer airpipe.PeerInfo, text string) {
 	a.onRemoteClipTextReq(peer, airpipe.ClipTextRequest{Text: text})
 }
 
-func (a *airApp) onRemoteClipImage(peer airpipe.PeerInfo, png []byte) {
-	a.writeLocalClipboardImage(png)
-	savedPath := a.storeClipboardImage(png)
-	thumbPath := generateImageThumbnail(a.thumbCacheDir(), savedPath, png)
-	title := locales.ClipboardImageTitle(a.cx, formatSize(int64(len(png))))
-	a.prependFeed(feedItem{
-		ID:        airpipe.RandomHex(6),
-		Kind:      "image",
-		Direction: "in",
-		PeerAlias: peer.Alias,
-		Title:     title,
-		Path:      savedPath,
-		ThumbPath: thumbPath,
-		Size:      int64(len(png)),
-		At:        time.Now().Unix(),
-	})
-	a.haptic(core.HapticSuccess)
-	if savedPath != "" {
-		a.showDesktopDropCard(dropCardState{
-			Title:     title,
-			Meta:      locales.DirIn(a.cx, peer.Alias),
-			Kind:      "image",
-			ThumbPath: thumbPath,
-			Paths:     []string{savedPath},
-			OpenPath:  savedPath,
-		})
+func (a *airApp) maybeWriteIncomingClipboardFiles(paths []string, arrivedAt time.Time) {
+	if len(paths) == 0 || !surfaceProfileOf(a.cx).DirectFilesystem || a.isClipboardPauseActive() {
+		return
 	}
+	pathsCopy := slices.Clone(paths)
+	a.cx.ClipboardChangeCount(func(curCnt int64) {
+		if a.shuttingDown.Load() || a.isClipboardPauseActive() {
+			return
+		}
+		if a.clip.CanWriteRemoteClipboard(curCnt, curCnt, arrivedAt) {
+			a.writeLocalClipboardFiles(pathsCopy, nil)
+		}
+	})
+}
+
+func (a *airApp) onRemoteClipImage(peer airpipe.PeerInfo, png []byte) {
+	arrivedAt := a.consumeInboundClipStart()
+	pngCopy := slices.Clone(png)
+	a.cx.ClipboardChangeCount(func(preCnt int64) {
+		if a.shuttingDown.Load() {
+			return
+		}
+		preAllowed := !a.isClipboardPauseActive() && a.clip.CanWriteRemoteClipboard(preCnt, preCnt, arrivedAt)
+		saveDownloads := a.prefs.GetUntracked().SaveClipImageToDownloads
+		recvDir := a.receiveDir()
+		clipDir := a.clipCacheDir()
+		thumbDir := a.thumbCacheDir()
+
+		go func() {
+			savedPath := storeClipboardImageAt(pngCopy, saveDownloads, recvDir, clipDir)
+			thumbPath := generateImageThumbnail(thumbDir, savedPath, pngCopy)
+			a.cx.Post(func() {
+				if a.shuttingDown.Load() {
+					return
+				}
+				title := locales.ClipboardImageTitle(a.cx, formatSize(int64(len(pngCopy))))
+				a.prependFeed(feedItem{
+					ID:        airpipe.RandomHex(6),
+					Kind:      "image",
+					Direction: "in",
+					PeerAlias: peer.Alias,
+					Title:     title,
+					Path:      savedPath,
+					ThumbPath: thumbPath,
+					Size:      int64(len(pngCopy)),
+					At:        time.Now().Unix(),
+				})
+				a.haptic(core.HapticSuccess)
+				if savedPath != "" {
+					a.showDesktopDropCard(dropCardState{
+						Title:     title,
+						Meta:      locales.DirIn(a.cx, peer.Alias),
+						Kind:      "image",
+						ThumbPath: thumbPath,
+						Paths:     []string{savedPath},
+						OpenPath:  savedPath,
+					})
+				}
+				if !preAllowed || a.isClipboardPauseActive() {
+					return
+				}
+				a.cx.ClipboardChangeCount(func(postCnt int64) {
+					if a.shuttingDown.Load() || a.isClipboardPauseActive() {
+						return
+					}
+					if a.clip.CanWriteRemoteClipboard(preCnt, postCnt, arrivedAt) {
+						a.writeLocalClipboardImage(pngCopy)
+					}
+				})
+			})
+		}()
+	})
 }
 
 func (a *airApp) onRemoteFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFile) {
+	arrivedAt := a.consumeInboundClipStart()
 	a.transferring.Set(nil)
 	recvDir := a.receiveDir()
 	if rf.Gallery {
@@ -1123,8 +1269,8 @@ func (a *airApp) onRemoteFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFile) {
 			})
 		}
 	}
-	if rf.Clipboard && rf.Path != "" && desktop.IsAvailable(a.cx) {
-		a.writeLocalClipboardFiles([]string{rf.Path}, nil)
+	if rf.Clipboard && rf.Path != "" {
+		a.maybeWriteIncomingClipboardFiles([]string{rf.Path}, arrivedAt)
 	}
 	if a.cx.Env().OS() == core.OSIOS && !rf.Clipboard && !rf.Gallery && strings.Contains(filepath.ToSlash(rf.Relative), "/") && !(a.prefs.GetUntracked().saveMediaToGalleryEnabled() && (isImagePath(rf.Path) || isVideoPath(rf.Path))) {
 		if zipPath, zipSize, _ := packIOSReceivedFolders(recvDir, []airpipe.ReceivedFile{rf}); zipPath != "" {
@@ -1241,6 +1387,7 @@ func (a *airApp) onRemoteFileBatch(peer airpipe.PeerInfo, rfs []airpipe.Received
 		a.onRemoteFile(peer, rfs[0])
 		return
 	}
+	arrivedAt := a.consumeInboundClipStart()
 	a.transferring.Set(nil)
 
 	// Index paired Live Photo companion videos by GroupID and normalized stem inside this batch
@@ -1358,8 +1505,8 @@ func (a *airApp) onRemoteFileBatch(peer airpipe.PeerInfo, rfs []airpipe.Received
 			loud = append(loud, rf)
 		}
 	}
-	if len(clipPaths) > 0 && desktop.IsAvailable(a.cx) {
-		a.writeLocalClipboardFiles(clipPaths, nil)
+	if len(clipPaths) > 0 {
+		a.maybeWriteIncomingClipboardFiles(clipPaths, arrivedAt)
 	}
 	if a.cx.Env().OS() == core.OSIOS {
 		// Only pack non-media folder items (or all folder items when auto-gallery is off) into a clean shareable .zip
@@ -2005,6 +2152,7 @@ func (a *airApp) pickAndSendPhotos() {
 							once.Do(func() {
 								if strings.Contains(filepath.ToSlash(cleanPath), "/airsend-picked/") {
 									_ = os.Remove(cleanPath)
+									_ = os.Remove(filepath.Dir(cleanPath))
 								}
 							})
 						},
@@ -2287,6 +2435,7 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 				BatchChildren: children,
 			})
 			a.haptic(core.HapticSuccess)
+			a.notifyDesktopPortalSent(targetLabel)
 		})
 	})
 }
@@ -2569,11 +2718,6 @@ func (a *airApp) sendOutgoingFilesWithPaths(files []airpipe.OutgoingFile, localP
 	pathsCopy := slices.Clone(localPaths)
 
 	a.enqueueTransferJob(func(ctx context.Context) {
-		defer func() {
-			if onDone != nil {
-				onDone()
-			}
-		}()
 		a.cx.Post(func() {
 			a.transferring.Set(&activeProgress{
 				Name:     filepath.Base(filesCopy[0].Name),
@@ -2589,15 +2733,24 @@ func (a *airApp) sendOutgoingFilesWithPaths(files []airpipe.OutgoingFile, localP
 			a.transferring.Set(nil)
 			if err != nil {
 				if errors.Is(err, context.Canceled) {
+					if onDone != nil {
+						onDone()
+					}
 					return
 				}
 				retryFiles := slices.Clone(filesCopy)
 				retryPaths := slices.Clone(pathsCopy)
+				retryCleanup := onDone
 				a.showSendFailure(err, func() {
-					a.sendOutgoingFilesWithPaths(retryFiles, retryPaths, nil)
+					a.sendOutgoingFilesWithPaths(retryFiles, retryPaths, retryCleanup)
 				})
 				return
 			}
+			defer func() {
+				if onDone != nil {
+					onDone()
+				}
+			}()
 			now := time.Now().Unix()
 			if len(filesCopy) == 1 {
 				f := filesCopy[0]
@@ -2692,6 +2845,7 @@ func (a *airApp) sendOutgoingFilesWithPaths(files []airpipe.OutgoingFile, localP
 				BatchChildren: children,
 			})
 			a.haptic(core.HapticSuccess)
+			a.notifyDesktopPortalSent(targetLabel)
 		})
 	})
 }
@@ -2848,15 +3002,31 @@ func (a *airApp) clipCacheDir() string {
 	return dir
 }
 
-func (a *airApp) storeClipboardImage(png []byte) string {
-	if a.prefs.GetUntracked().SaveClipImageToDownloads {
-		if dst, _, err := airpipe.PlanDestination(a.receiveDir(), "clipboard-"+time.Now().Format("150405")+".png"); err == nil {
+func storeClipboardImageAt(png []byte, saveToDownloads bool, recvDir, clipDir string) string {
+	if saveToDownloads && recvDir != "" {
+		if dst, _, err := airpipe.PlanDestination(recvDir, "clipboard-"+time.Now().Format("150405")+".png"); err == nil {
 			if os.WriteFile(dst, png, 0o644) == nil {
 				return dst
 			}
 		}
 	}
-	return a.cacheClipboardImage(png)
+	return cacheBytesAt(clipDir, "clipboard-"+time.Now().Format("150405")+".png", png)
+}
+
+func cacheBytesAt(dir, name string, data []byte) string {
+	if dir == "" {
+		return ""
+	}
+	dst := filepath.Join(dir, fmt.Sprintf("%d-%s", time.Now().UnixNano(), filepath.Base(name)))
+	if os.WriteFile(dst, data, 0o644) != nil {
+		return ""
+	}
+	pruneDirByModTime(dir, 20)
+	return dst
+}
+
+func (a *airApp) storeClipboardImage(png []byte) string {
+	return storeClipboardImageAt(png, a.prefs.GetUntracked().SaveClipImageToDownloads, a.receiveDir(), a.clipCacheDir())
 }
 
 func (a *airApp) cacheClipboardImage(png []byte) string {
@@ -2864,34 +3034,7 @@ func (a *airApp) cacheClipboardImage(png []byte) string {
 }
 
 func (a *airApp) cacheBytes(name string, data []byte) string {
-	dir := a.clipCacheDir()
-	dst := filepath.Join(dir, fmt.Sprintf("%d-%s", time.Now().UnixNano(), filepath.Base(name)))
-	if os.WriteFile(dst, data, 0o644) != nil {
-		return ""
-	}
-	a.pruneClipCache(dir, 20)
-	return dst
-}
-
-func (a *airApp) pruneClipCache(dir string, keep int) {
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) <= keep {
-		return
-	}
-	type dated struct {
-		path string
-		mod  time.Time
-	}
-	var list []dated
-	for _, e := range entries {
-		if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
-			list = append(list, dated{path: filepath.Join(dir, e.Name()), mod: info.ModTime()})
-		}
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].mod.After(list[j].mod) })
-	for i := keep; i < len(list); i++ {
-		_ = os.Remove(list[i].path)
-	}
+	return cacheBytesAt(a.clipCacheDir(), name, data)
 }
 
 func isImagePath(p string) bool {

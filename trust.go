@@ -237,8 +237,9 @@ func shortPeerCode(hexID string) string {
 func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Dynamic(func(cx *core.Scope) core.Node {
-		if until := a.tempOpenUntil.Get(); until > 0 {
-			rem := max(1, int((until-time.Now().Unix()+59)/60))
+		now := time.Now().Unix()
+		if until := a.tempOpenUntil.Get(); until > now {
+			rem := max(1, int((until-now+59)/60))
 			return core.View{
 				TestID: "banner-temp-open",
 				Style: core.Style{
@@ -247,6 +248,7 @@ func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 					Gap:          8,
 					Padding:      core.Symmetric(8, 12),
 					CornerRadius: 12,
+					BorderCurve:  core.BorderCurveContinuous,
 					BorderWidth:  1,
 				},
 				StyleFunc: func() core.Style {
@@ -260,7 +262,7 @@ func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 					core.Text{
 						ContentFunc: func() string { return locales.TempOpenActiveLabel(cx, fmt.Sprintf("%d", rem)) },
 						MaxLines:    1,
-						Style:       core.Style{FontSize: m.subSize, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						Style:       core.Style{FontSize: m.subSize, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc:   ui.Colored(colors.Text),
 					},
 					ui.Button{
@@ -288,6 +290,7 @@ func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 				Gap:          8,
 				Padding:      core.Symmetric(8, 12),
 				CornerRadius: 12,
+				BorderCurve:  core.BorderCurveContinuous,
 				BorderWidth:  1,
 			},
 			StyleFunc: func() core.Style {

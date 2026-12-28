@@ -141,6 +141,12 @@ contextMenuLabel: System Right-Click Menu
 contextMenuSub: Add “Send with AirSend” to Finder / Explorer
 contextMenuInstalledToast: Context menu added
 contextMenuRemovedToast: Context menu removed
+linkBadgeUSB: USB
+linkBadgeDirect: P2P
+linkBadgeOverlay: Mesh
+clipPause15mBtn: Pause Clip 15m
+clipPausedActiveLabel: "Clipboard sync paused ({mins}m left)"
+clipResumeBtn: Resume
 NSLocalNetworkUsageDescription: Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.
 NSPhotoLibraryUsageDescription: Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.
 NSPhotoLibraryAddUsageDescription: Saves received photos, videos, and Live Photos to your Photo Library.

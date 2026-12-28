@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
-	"unsafe"
 
+	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/apple"
 
@@ -17,98 +19,173 @@ import (
 
 const phAccessLevelReadWrite = int64(2)
 
+var (
+	iosThumbOnce                sync.Once
+	cgImgSrcCreateWithData      func(data, options uintptr) uintptr
+	cgImgSrcCreateThumbnailAt   func(isrc, index, options uintptr) uintptr
+	cgImgDestAddImage           func(idst, image, properties uintptr)
+)
+
+func initIOSThumbnailFunctions() {
+	initIOSMediaFrameworks()
+	iosThumbOnce.Do(func() {
+		if iioLib, err := purego.Dlopen("/System/Library/Frameworks/ImageIO.framework/ImageIO", purego.RTLD_NOW|purego.RTLD_GLOBAL); err == nil && iioLib != 0 {
+			if sym, err := purego.Dlsym(iioLib, "CGImageSourceCreateWithData"); err == nil && sym != 0 {
+				purego.RegisterFunc(&cgImgSrcCreateWithData, sym)
+			}
+			if sym, err := purego.Dlsym(iioLib, "CGImageSourceCreateThumbnailAtIndex"); err == nil && sym != 0 {
+				purego.RegisterFunc(&cgImgSrcCreateThumbnailAt, sym)
+			}
+			if sym, err := purego.Dlsym(iioLib, "CGImageDestinationAddImage"); err == nil && sym != 0 {
+				purego.RegisterFunc(&cgImgDestAddImage, sym)
+			}
+		}
+	})
+}
+
+// writeIOSImageDataThumbnail decodes HEIC, ProRAW/DNG, JPEG, PNG, and WebP bytes natively
+// via Apple ImageIO (honoring EXIF orientation) into a compact cached JPEG preview.
+func writeIOSImageDataThumbnail(cacheDir string, dataObj objc.ID) string {
+	if cacheDir == "" || dataObj == 0 {
+		return ""
+	}
+	initIOSThumbnailFunctions()
+	if cgImgSrcCreateWithData == nil || cgImgSrcCreateThumbnailAt == nil || cgImageDestCreateWithURL == nil || cgImgDestAddImage == nil || cgImageDestFinalize == nil || cfRelease == nil {
+		return ""
+	}
+	urlCls := objc.GetClass("NSURL")
+	dictCls := objc.GetClass("NSMutableDictionary")
+	numCls := objc.GetClass("NSNumber")
+	if urlCls == 0 || dictCls == 0 || numCls == 0 {
+		return ""
+	}
+	isrc := cgImgSrcCreateWithData(uintptr(dataObj), 0)
+	if isrc == 0 {
+		return ""
+	}
+	defer cfRelease(isrc)
+
+	opts := objc.ID(dictCls).Send(objc.RegisterName("dictionaryWithCapacity:"), uint(3))
+	yesNum := objc.ID(numCls).Send(objc.RegisterName("numberWithBool:"), true)
+	maxPxNum := objc.ID(numCls).Send(objc.RegisterName("numberWithInt:"), int32(thumbMaxEdge))
+	opts.Send(objc.RegisterName("setObject:forKey:"), yesNum, nsStr("kCGImageSourceCreateThumbnailFromImageAlways"))
+	opts.Send(objc.RegisterName("setObject:forKey:"), yesNum, nsStr("kCGImageSourceCreateThumbnailWithTransform"))
+	opts.Send(objc.RegisterName("setObject:forKey:"), maxPxNum, nsStr("kCGImageSourceThumbnailMaxPixelSize"))
+
+	cgThumb := cgImgSrcCreateThumbnailAt(isrc, 0, uintptr(opts))
+	if cgThumb == 0 {
+		return ""
+	}
+	defer cfRelease(cgThumb)
+
+	_ = os.MkdirAll(cacheDir, 0o755)
+	dst := filepath.Join(cacheDir, fmt.Sprintf("thumb-%d-%s.jpg", time.Now().UnixNano(), airpipe.RandomHex(4)))
+	dstURL := objc.ID(urlCls).Send(objc.RegisterName("fileURLWithPath:"), nsStr(dst))
+	if dstURL == 0 {
+		return ""
+	}
+	idst := cgImageDestCreateWithURL(uintptr(dstURL), uintptr(nsStr("public.jpeg")), 1, 0)
+	if idst == 0 {
+		return ""
+	}
+	cgImgDestAddImage(idst, cgThumb, 0)
+	ok := cgImageDestFinalize(idst)
+	cfRelease(idst)
+	if !ok {
+		_ = os.Remove(dst)
+		return ""
+	}
+	pruneDirByModTime(cacheDir, maxThumbCacheFiles)
+	return dst
+}
+
 func loadRecentPhotosPlatform(cacheDir string, limit int) []recentPhotoItem {
 	if limit <= 0 || cacheDir == "" {
 		return nil
 	}
-	initIOSMediaFrameworks()
-	libCls := objc.GetClass("PHPhotoLibrary")
-	assetCls := objc.GetClass("PHAsset")
-	optsCls := objc.GetClass("PHFetchOptions")
-	sortCls := objc.GetClass("NSSortDescriptor")
-	arrCls := objc.GetClass("NSArray")
-	mgrCls := objc.GetClass("PHImageManager")
-	reqOptCls := objc.GetClass("PHImageRequestOptions")
-	if libCls == 0 || assetCls == 0 || optsCls == 0 || sortCls == 0 || mgrCls == 0 || reqOptCls == 0 {
-		return nil
-	}
-	// Never prompt cold on startup: only populate the strip when the user has already granted access.
-	status := objc.Send[int64](objc.ID(libCls), objc.RegisterName("authorizationStatusForAccessLevel:"), phAccessLevelReadWrite)
-	if status != phAuthAuthorized && status != phAuthLimited {
-		return nil
-	}
-
-	_ = os.MkdirAll(cacheDir, 0o755)
-	opts := objc.ID(optsCls).Send(objc.RegisterName("new"))
-	defer opts.Send(objc.RegisterName("release"))
-	opts.Send(objc.RegisterName("setFetchLimit:"), uint(limit))
-
-	keyStr := nsStr("creationDate")
-	sd := objc.ID(sortCls).Send(objc.RegisterName("sortDescriptorWithKey:ascending:"), keyStr, false)
-	sortArr := objc.ID(arrCls).Send(objc.RegisterName("arrayWithObject:"), sd)
-	opts.Send(objc.RegisterName("setSortDescriptors:"), sortArr)
-
-	// PHAssetMediaTypeImage = 1
-	fetchRes := objc.ID(assetCls).Send(objc.RegisterName("fetchAssetsWithMediaType:options:"), int64(1), opts)
-	if fetchRes == 0 {
-		return nil
-	}
-	count := objc.Send[uint](fetchRes, objc.RegisterName("count"))
-	if count == 0 {
-		return nil
-	}
-
-	mgr := objc.ID(mgrCls).Send(objc.RegisterName("defaultManager"))
-	reqOpt := objc.ID(reqOptCls).Send(objc.RegisterName("new"))
-	defer reqOpt.Send(objc.RegisterName("release"))
-	reqOpt.Send(objc.RegisterName("setSynchronous:"), true)
-	reqOpt.Send(objc.RegisterName("setNetworkAccessAllowed:"), false)
-	// PHImageRequestOptionsDeliveryModeFastFormat = 2
-	reqOpt.Send(objc.RegisterName("setDeliveryMode:"), int64(2))
-
-	items := make([]recentPhotoItem, 0, count)
-	for i := uint(0); i < count; i++ {
-		asset := fetchRes.Send(objc.RegisterName("objectAtIndex:"), i)
-		if asset == 0 {
-			continue
+	var items []recentPhotoItem
+	apple.WithAutoreleasePool(func() {
+		initIOSThumbnailFunctions()
+		libCls := objc.GetClass("PHPhotoLibrary")
+		assetCls := objc.GetClass("PHAsset")
+		optsCls := objc.GetClass("PHFetchOptions")
+		sortCls := objc.GetClass("NSSortDescriptor")
+		arrCls := objc.GetClass("NSArray")
+		mgrCls := objc.GetClass("PHImageManager")
+		reqOptCls := objc.GetClass("PHImageRequestOptions")
+		if libCls == 0 || assetCls == 0 || optsCls == 0 || sortCls == 0 || mgrCls == 0 || reqOptCls == 0 {
+			return
 		}
-		idObj := asset.Send(objc.RegisterName("localIdentifier"))
-		localID := goStr(idObj)
-		if localID == "" {
-			continue
+		// Never prompt cold on startup: only populate the strip when the user has already granted access.
+		status := objc.Send[int64](objc.ID(libCls), objc.RegisterName("authorizationStatusForAccessLevel:"), phAccessLevelReadWrite)
+		if status != phAuthAuthorized && status != phAuthLimited {
+			return
 		}
-		var imgData []byte
-		cb := apple.NewBlock(func(_ objc.Block, dataObj, _ objc.ID, _ int64, _ objc.ID) {
-			if dataObj == 0 {
-				return
-			}
-			n := objc.Send[uint](dataObj, objc.RegisterName("length"))
-			if n == 0 || n > 16<<20 {
-				return
-			}
-			ptr := objc.Send[unsafe.Pointer](dataObj, objc.RegisterName("bytes"))
-			if ptr == nil {
-				return
-			}
-			raw := unsafe.Slice((*byte)(ptr), n)
-			imgData = make([]byte, n)
-			copy(imgData, raw)
-		})
-		mgr.Send(objc.RegisterName("requestImageDataAndOrientationForAsset:options:resultHandler:"), asset, reqOpt, cb)
-		cb.Release()
-		if len(imgData) == 0 {
-			continue
+
+		_ = os.MkdirAll(cacheDir, 0o755)
+		opts := objc.ID(optsCls).Send(objc.RegisterName("new"))
+		defer opts.Send(objc.RegisterName("release"))
+		opts.Send(objc.RegisterName("setFetchLimit:"), uint(limit))
+
+		keyStr := nsStr("creationDate")
+		sd := objc.ID(sortCls).Send(objc.RegisterName("sortDescriptorWithKey:ascending:"), keyStr, false)
+		sortArr := objc.ID(arrCls).Send(objc.RegisterName("arrayWithObject:"), sd)
+		opts.Send(objc.RegisterName("setSortDescriptors:"), sortArr)
+
+		// PHAssetMediaTypeImage = 1
+		fetchRes := objc.ID(assetCls).Send(objc.RegisterName("fetchAssetsWithMediaType:options:"), int64(1), opts)
+		if fetchRes == 0 {
+			return
 		}
-		thumb := generateImageThumbnail(cacheDir, "", imgData)
-		if thumb == "" {
-			continue
+		count := objc.Send[uint](fetchRes, objc.RegisterName("count"))
+		if count == 0 {
+			return
 		}
-		items = append(items, recentPhotoItem{
-			ID:        localID,
-			ThumbPath: thumb,
-			Name:      fmt.Sprintf("IMG_%d.jpg", i+1),
-		})
-	}
+
+		mgr := objc.ID(mgrCls).Send(objc.RegisterName("defaultManager"))
+		reqOpt := objc.ID(reqOptCls).Send(objc.RegisterName("new"))
+		defer reqOpt.Send(objc.RegisterName("release"))
+		reqOpt.Send(objc.RegisterName("setSynchronous:"), true)
+		reqOpt.Send(objc.RegisterName("setNetworkAccessAllowed:"), false)
+		// PHImageRequestOptionsDeliveryModeFastFormat = 2
+		reqOpt.Send(objc.RegisterName("setDeliveryMode:"), int64(2))
+
+		items = make([]recentPhotoItem, 0, count)
+		for i := uint(0); i < count; i++ {
+			apple.WithAutoreleasePool(func() {
+				asset := fetchRes.Send(objc.RegisterName("objectAtIndex:"), i)
+				if asset == 0 {
+					return
+				}
+				idObj := asset.Send(objc.RegisterName("localIdentifier"))
+				localID := goStr(idObj)
+				if localID == "" {
+					return
+				}
+				var thumb string
+				cb := apple.NewBlock(func(_ objc.Block, dataObj, _ objc.ID, _ int64, _ objc.ID) {
+					if dataObj == 0 {
+						return
+					}
+					n := objc.Send[uint](dataObj, objc.RegisterName("length"))
+					if n == 0 || n > maxThumbSourceSize {
+						return
+					}
+					thumb = writeIOSImageDataThumbnail(cacheDir, dataObj)
+				})
+				mgr.Send(objc.RegisterName("requestImageDataAndOrientationForAsset:options:resultHandler:"), asset, reqOpt, cb)
+				cb.Release()
+				if thumb == "" {
+					return
+				}
+				items = append(items, recentPhotoItem{
+					ID:        localID,
+					ThumbPath: thumb,
+					Name:      fmt.Sprintf("IMG_%d.HEIC", i+1),
+				})
+			})
+		}
+	})
 	return items
 }
 
@@ -116,125 +193,136 @@ func exportRecentPhotoByID(localID, tempDir string) []pickedMediaFile {
 	if localID == "" {
 		return nil
 	}
-	initIOSMediaFrameworks()
-	assetCls := objc.GetClass("PHAsset")
-	arrCls := objc.GetClass("NSArray")
-	resCls := objc.GetClass("PHAssetResource")
-	mgrCls := objc.GetClass("PHAssetResourceManager")
-	optCls := objc.GetClass("PHAssetResourceRequestOptions")
-	urlCls := objc.GetClass("NSURL")
-	if assetCls == 0 || arrCls == 0 || resCls == 0 || mgrCls == 0 || optCls == 0 || urlCls == 0 {
-		return nil
-	}
+	var out []pickedMediaFile
+	apple.WithAutoreleasePool(func() {
+		initIOSMediaFrameworks()
+		assetCls := objc.GetClass("PHAsset")
+		arrCls := objc.GetClass("NSArray")
+		resCls := objc.GetClass("PHAssetResource")
+		mgrCls := objc.GetClass("PHAssetResourceManager")
+		optCls := objc.GetClass("PHAssetResourceRequestOptions")
+		urlCls := objc.GetClass("NSURL")
+		if assetCls == 0 || arrCls == 0 || resCls == 0 || mgrCls == 0 || optCls == 0 || urlCls == 0 {
+			return
+		}
 
-	idStr := nsStr(localID)
-	idArr := objc.ID(arrCls).Send(objc.RegisterName("arrayWithObject:"), idStr)
-	fetchRes := objc.ID(assetCls).Send(objc.RegisterName("fetchAssetsWithLocalIdentifiers:options:"), idArr, objc.ID(0))
-	if fetchRes == 0 || objc.Send[uint](fetchRes, objc.RegisterName("count")) == 0 {
-		return nil
-	}
-	asset := fetchRes.Send(objc.RegisterName("objectAtIndex:"), uint(0))
-	resources := objc.ID(resCls).Send(objc.RegisterName("assetResourcesForAsset:"), asset)
-	count := objc.Send[uint](resources, objc.RegisterName("count"))
-	if count == 0 {
-		return nil
-	}
+		idStr := nsStr(localID)
+		idArr := objc.ID(arrCls).Send(objc.RegisterName("arrayWithObject:"), idStr)
+		fetchRes := objc.ID(assetCls).Send(objc.RegisterName("fetchAssetsWithLocalIdentifiers:options:"), idArr, objc.ID(0))
+		if fetchRes == 0 || objc.Send[uint](fetchRes, objc.RegisterName("count")) == 0 {
+			return
+		}
+		asset := fetchRes.Send(objc.RegisterName("objectAtIndex:"), uint(0))
+		resources := objc.ID(resCls).Send(objc.RegisterName("assetResourcesForAsset:"), asset)
+		count := objc.Send[uint](resources, objc.RegisterName("count"))
+		if count == 0 {
+			return
+		}
 
-	var bestPhoto, bestVideo objc.ID
-	var photoRank, videoRank int
-	for i := uint(0); i < count; i++ {
-		r := resources.Send(objc.RegisterName("objectAtIndex:"), i)
-		rtype := objc.Send[int64](r, objc.RegisterName("type"))
-		switch rtype {
-		case phResourceTypeFullSizePhoto:
-			if photoRank < 2 {
-				bestPhoto, photoRank = r, 2
+		var bestPhoto, bestVideo objc.ID
+		var photoRank, videoRank int
+		for i := uint(0); i < count; i++ {
+			r := resources.Send(objc.RegisterName("objectAtIndex:"), i)
+			rtype := objc.Send[int64](r, objc.RegisterName("type"))
+			switch rtype {
+			case phResourceTypeFullSizePhoto:
+				if photoRank < 2 {
+					bestPhoto, photoRank = r, 2
+				}
+			case phResourceTypePhoto:
+				if photoRank < 1 {
+					bestPhoto, photoRank = r, 1
+				}
+			case phResourceTypeFullPairedVid:
+				if videoRank < 2 {
+					bestVideo, videoRank = r, 2
+				}
+			case phResourceTypePairedVideo:
+				if videoRank < 1 {
+					bestVideo, videoRank = r, 1
+				}
 			}
-		case phResourceTypePhoto:
-			if photoRank < 1 {
-				bestPhoto, photoRank = r, 1
-			}
-		case phResourceTypeFullPairedVid:
-			if videoRank < 2 {
-				bestVideo, videoRank = r, 2
-			}
-		case phResourceTypePairedVideo:
-			if videoRank < 1 {
-				bestVideo, videoRank = r, 1
-			}
 		}
-	}
-	if bestPhoto == 0 {
-		return nil
-	}
+		if bestPhoto == 0 {
+			return
+		}
 
-	if tempDir == "" {
-		tempDir = os.TempDir()
-	}
-	itemDir := filepath.Join(tempDir, "recent-export-"+airpipe.RandomHex(5))
-	if err := os.MkdirAll(itemDir, 0o755); err != nil {
-		return nil
-	}
-	cleanup := func() { _ = os.RemoveAll(itemDir) }
-
-	mgr := objc.ID(mgrCls).Send(objc.RegisterName("defaultManager"))
-	reqOpt := objc.ID(optCls).Send(objc.RegisterName("new"))
-	defer reqOpt.Send(objc.RegisterName("release"))
-	reqOpt.Send(objc.RegisterName("setNetworkAccessAllowed:"), true)
-
-	writeRes := func(res objc.ID, fallbackName string) (pickedMediaFile, bool) {
-		origName := goStr(res.Send(objc.RegisterName("originalFilename")))
-		if origName == "" {
-			origName = fallbackName
+		if tempDir == "" {
+			tempDir = os.TempDir()
 		}
-		dst := filepath.Join(itemDir, filepath.Base(origName))
-		urlObj := objc.ID(urlCls).Send(objc.RegisterName("fileURLWithPath:"), nsStr(dst))
-		if urlObj == 0 {
-			return pickedMediaFile{}, false
+		itemDir := filepath.Join(tempDir, "recent-export-"+airpipe.RandomHex(5))
+		if err := os.MkdirAll(itemDir, 0o755); err != nil {
+			return
 		}
-		var writeErr bool
-		done := make(chan struct{})
-		cb := apple.NewBlock(func(_ objc.Block, errObj objc.ID) {
-			if errObj != 0 {
-				writeErr = true
+		cleanup := func() { _ = os.RemoveAll(itemDir) }
+
+		mgr := objc.ID(mgrCls).Send(objc.RegisterName("defaultManager"))
+		reqOpt := objc.ID(optCls).Send(objc.RegisterName("new"))
+		defer reqOpt.Send(objc.RegisterName("release"))
+		reqOpt.Send(objc.RegisterName("setNetworkAccessAllowed:"), true)
+
+		writeRes := func(res objc.ID, fallbackName string) (pickedMediaFile, bool) {
+			origName := assetResourceFilename(res)
+			if origName == "" {
+				origName = fallbackName
 			}
-			close(done)
-		})
-		mgr.Send(objc.RegisterName("writeDataForAssetResource:toFile:options:completionHandler:"), res, urlObj, reqOpt, cb)
-		<-done
-		cb.Release()
-		if writeErr {
-			return pickedMediaFile{}, false
+			dst := filepath.Join(itemDir, filepath.Base(origName))
+			urlObj := objc.ID(urlCls).Send(objc.RegisterName("fileURLWithPath:"), nsStr(dst))
+			if urlObj == 0 {
+				return pickedMediaFile{}, false
+			}
+			var writeErr bool
+			done := make(chan struct{})
+			cb := apple.NewBlock(func(_ objc.Block, errObj objc.ID) {
+				if errObj != 0 {
+					writeErr = true
+				}
+				close(done)
+			})
+			mgr.Send(objc.RegisterName("writeDataForAssetResource:toFile:options:completionHandler:"), res, urlObj, reqOpt, cb)
+			<-done
+			cb.Release()
+			if writeErr {
+				return pickedMediaFile{}, false
+			}
+			st, err := os.Stat(dst)
+			if err != nil || st.Size() <= 0 {
+				return pickedMediaFile{}, false
+			}
+			return pickedMediaFile{
+				Path:    dst,
+				Name:    filepath.Base(dst),
+				MIME:    airpipe.GuessMIME(dst),
+				Size:    st.Size(),
+				ModUnix: time.Now().Unix(),
+				Cleanup: cleanup,
+			}, true
 		}
-		st, err := os.Stat(dst)
-		if err != nil || st.Size() <= 0 {
-			return pickedMediaFile{}, false
-		}
-		return pickedMediaFile{
-			Path:    dst,
-			Name:    filepath.Base(dst),
-			MIME:    airpipe.GuessMIME(dst),
-			Size:    st.Size(),
-			ModUnix: time.Now().Unix(),
-			Cleanup: cleanup,
-		}, true
-	}
 
-	photoItem, ok := writeRes(bestPhoto, "photo.heic")
-	if !ok {
-		cleanup()
-		return nil
-	}
-	if bestVideo != 0 {
-		if vidItem, ok := writeRes(bestVideo, "photo.mov"); ok {
-			gid := "lp-" + airpipe.RandomHex(6)
-			photoItem.GroupID = gid
-			photoItem.SubRole = "photo"
-			vidItem.GroupID = gid
-			vidItem.SubRole = "live_video"
-			vidItem.Cleanup = nil
-			return []pickedMediaFile{photoItem, vidItem}
+		photoItem, ok := writeRes(bestPhoto, "IMG_0001.HEIC")
+		if !ok {
+			cleanup()
+			return
 		}
-	}
-	return []pickedMediaFile{photoItem}
+		if bestVideo != 0 {
+			if vidItem, ok := writeRes(bestVideo, "IMG_0001.MOV"); ok {
+				photoStem := strings.TrimSuffix(photoItem.Name, filepath.Ext(photoItem.Name))
+				vidExt := filepath.Ext(vidItem.Name)
+				if vidExt == "" {
+					vidExt = ".MOV"
+				}
+				vidItem.Name = photoStem + vidExt
+				gid := "live:" + airpipe.RandomHex(6)
+				photoItem.GroupID = gid
+				photoItem.SubRole = airpipe.MediaRoleLiveStill
+				vidItem.GroupID = gid
+				vidItem.SubRole = airpipe.MediaRoleLiveVideo
+				vidItem.Cleanup = nil
+				out = []pickedMediaFile{photoItem, vidItem}
+				return
+			}
+		}
+		out = []pickedMediaFile{photoItem}
+	})
+	return out
 }

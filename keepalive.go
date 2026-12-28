@@ -65,6 +65,12 @@ func (a *airApp) setupBackgroundAndPermissions() {
 		prevLife = life
 		lifeSeeded = true
 
+		if surfaceProfileOf(cx).SupportsLowPowerLifecycle {
+			if b := a.currentBus(); b != nil {
+				b.SetLowPowerMode(life != core.LifecycleActive)
+			}
+		}
+
 		switch life {
 		case core.LifecycleActive:
 			a.keepAlive.iosLease.Release()

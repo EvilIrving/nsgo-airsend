@@ -8,6 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
 )
 
 func TestClipGuardBlocksEchoReencodedPNGInFlightEpochAndDoubleSend(t *testing.T) {
@@ -126,4 +129,53 @@ func TestClipGuardBlocksEchoReencodedPNGInFlightEpochAndDoubleSend(t *testing.T)
 		t.Fatal("B should send genuine new copy '收到，没问题' to A")
 	}
 	guardB.EndRead()
+}
+
+func TestRemoteHandoffFilterAndPreWriteChangeCountRaceGuard(t *testing.T) {
+	handoffItems := []core.ClipboardItem{
+		{
+			Representations: []core.ClipboardRepresentation{
+				{Type: "public.utf8-plain-text", Data: []byte("from-iphone-universal-clipboard")},
+				{Type: "com.apple.is-remote-clipboard", Data: []byte{1}},
+			},
+		},
+	}
+	if !isSensitiveClipboardItems(handoffItems) {
+		t.Fatal("expected macOS Handoff com.apple.is-remote-clipboard item to be filtered out")
+	}
+
+	g := newClipGuard()
+	// 1. Unseeded guard allows clean write when preCnt == postCnt, blocks when preCnt != postCnt (async staging race)
+	if !g.CanWriteRemoteClipboard(4, 4, time.Time{}) {
+		t.Fatal("expected unseeded guard to allow remote write when changeCount did not move")
+	}
+	if g.CanWriteRemoteClipboard(4, 5, time.Time{}) {
+		t.Fatal("expected guard to block remote write when user copied locally during async staging (4 -> 5)")
+	}
+
+	// 2. Seed guard at changeCount = 10
+	ep0, _ := g.TryBeginRead()
+	_ = g.ShouldInspectChangeCount(ep0, 10)
+	g.EndRead()
+
+	if !g.CanWriteRemoteClipboard(10, 10, time.Time{}) {
+		t.Fatal("expected seeded guard to allow remote write when changeCount remained 10")
+	}
+
+	// 3. Unpolled local copy race: OS pasteboard moved 10 -> 11 right before remote image/file landed
+	if g.CanWriteRemoteClipboard(11, 11, time.Time{}) {
+		t.Fatal("expected guard to block remote overwrite when OS changeCount (11) advanced past seeded count (10)")
+	}
+	// Crucially, blocking the overwrite must preserve the unpolled local copy so the next watcher poll still inspects 11!
+	ep1, ok := g.TryBeginRead()
+	if !ok || !g.ShouldInspectChangeCount(ep1, 11) {
+		t.Fatal("expected watcher poll after blocked remote overwrite to still detect local copy at count 11")
+	}
+	g.EndRead()
+
+	// 4. In-flight stream race: remote stream started BEFORE the user copied locally at count 11
+	streamStartedBeforeCopy := time.Now().Add(-500 * time.Millisecond)
+	if g.CanWriteRemoteClipboard(11, 11, streamStartedBeforeCopy) {
+		t.Fatal("expected guard to block remote overwrite when local copy happened after incoming stream started")
+	}
 }

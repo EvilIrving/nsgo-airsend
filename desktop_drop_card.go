@@ -13,7 +13,6 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 
-	"work.onecat.airsend/internal/airpipe"
 	"work.onecat.airsend/locales"
 )
 
@@ -130,19 +129,6 @@ func pointerHitsPortalEdge(osKind core.OS, pt core.Point, monitors []core.Displa
 	return false
 }
 
-func peerLinkTierColor(p airpipe.PeerInfo) core.Color {
-	switch {
-	case p.RTT > 0 && p.RTT < 15*time.Millisecond:
-		return core.RGB(0x28cd41) // direct / near-field high-speed link
-	case p.RTT > 0 && p.RTT < 60*time.Millisecond:
-		return core.RGB(0x0a84ff) // standard LAN Wi-Fi
-	case p.RTT >= 60*time.Millisecond:
-		return core.RGB(0xff9f0a) // overlay / remote mesh
-	default:
-		return core.RGB(0x28cd41)
-	}
-}
-
 func (a *airApp) startDesktopPortalWatcher(cx *core.Scope) {
 	if a.offline || !desktop.IsAvailable(cx) || !desktop.CanWatchPointer(cx) {
 		return
@@ -237,7 +223,7 @@ func (a *airApp) ensureDesktopDropPanel() {
 	osKind := a.cx.Env().OS()
 	w, h := core.Points(384), core.Points(168)
 	if osKind != core.OSMacOS {
-		w, h = 280, 360
+		h = 360
 	}
 	a.dropPanel = desktop.OpenPanel(a.cx, desktop.PanelOptions{
 		Key:         "airsend-drop-card",
@@ -258,7 +244,11 @@ func (a *airApp) scheduleDropCardHide(d time.Duration) {
 		if a.shuttingDown.Load() || a.dropCardGen.Load() != gen {
 			return
 		}
-		if a.dropCardHovered.Load() || a.transferring.GetUntracked() != nil {
+		if a.dropCardHovered.Load() {
+			return
+		}
+		if a.transferring.GetUntracked() != nil {
+			a.scheduleDropCardHide(1500 * time.Millisecond)
 			return
 		}
 		a.hideDesktopDropCard()
@@ -323,7 +313,7 @@ func (a *airApp) renderDesktopPortalOutbound(cx *core.Scope) core.Node {
 				core.Text{
 					Content:   meta,
 					MaxLines:  1,
-					Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold},
+					Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums},
 					StyleFunc: ui.Colored(colors.Text),
 				},
 				ui.Progress{
@@ -350,6 +340,19 @@ func (a *airApp) renderDesktopPortalOutbound(cx *core.Scope) core.Node {
 		for _, p := range peers {
 			peer := p
 			hexID := peer.ID.Hex()
+			slotChildren := []core.Node{
+				renderPeerStatusDot(cx, peer, 7),
+				ui.IconOf(peerIcon(peer), 15, colors.Accent),
+				core.Text{
+					Content:   peer.Alias,
+					MaxLines:  1,
+					Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+					StyleFunc: ui.Colored(colors.Text),
+				},
+			}
+			if badge := renderPeerLinkBadge(cx, peer); badge != nil {
+				slotChildren = append(slotChildren, badge)
+			}
 			slots = append(slots, core.View{
 				TestID: "portal-slot-" + hexID,
 				Style: core.Style{
@@ -359,16 +362,24 @@ func (a *airApp) renderDesktopPortalOutbound(cx *core.Scope) core.Node {
 					Gap:            6,
 					Padding:        core.Symmetric(10, 12),
 					CornerRadius:   12,
+					BorderCurve:    core.BorderCurveContinuous,
 					BorderWidth:    1.5,
 					FlexGrow:       1,
+					Transition:     tactileTransition(cx),
 				},
 				StyleFunc: func() core.Style {
 					curHover := hoveredHex.Get()
 					if curHover == hexID {
+						var tr core.Transform
+						if !ui.ReduceMotion(cx) {
+							tr = core.Transform{Scale: 1.015}
+						}
 						return core.Style{
 							Background:  ui.TintsOf(cx).Accent().Over(colors.Surface()),
 							BorderColor: colors.Accent(),
 							BorderStyle: core.BorderSolid,
+							Shadows:     ui.FinOf(cx).Raised().Shadows,
+							Transform:   tr,
 						}
 					}
 					var op core.Opacity
@@ -376,10 +387,12 @@ func (a *airApp) renderDesktopPortalOutbound(cx *core.Scope) core.Node {
 						op = core.Alpha(0.55)
 					}
 					return core.Style{
-						Background:  colors.Inset(),
+						Background:  colors.Inset().Faded(0.86),
 						BorderColor: colors.Border(),
 						BorderStyle: core.BorderDashed,
 						Opacity:     op,
+						Hover:       &core.Style{Shadows: ui.FinOf(cx).Raised().Shadows},
+						Active:      &core.Style{Transform: tactilePressTransform(cx)},
 					}
 				},
 				OnFileDragEnter: func() {
@@ -396,24 +409,7 @@ func (a *airApp) renderDesktopPortalOutbound(cx *core.Scope) core.Node {
 					a.dropCardHovered.Store(false)
 					a.dropURIsToPeer(uris, hexID)
 				},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{
-							Width:        core.Pt(7),
-							Height:       core.Pt(7),
-							CornerRadius: 99,
-							Background:   peerLinkTierColor(peer),
-							FlexShrink:   core.NoShrink,
-						},
-					},
-					ui.IconOf(peerIcon(peer), 15, colors.Accent),
-					core.Text{
-						Content:   peer.Alias,
-						MaxLines:  1,
-						Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-						StyleFunc: ui.Colored(colors.Text),
-					},
-				},
+				Children: slotChildren,
 			})
 		}
 		dir := core.Row
@@ -440,16 +436,20 @@ func (a *airApp) renderDesktopPortalOutbound(cx *core.Scope) core.Node {
 			a.scheduleDropCardHide(portalHoverLeaveHide)
 		},
 		Style: core.Style{
-			Width:        core.Pt(panelWidth),
-			Gap:          8,
-			Padding:      core.Symmetric(10, 12),
-			CornerRadius: 16,
-			BorderWidth:  1,
+			Width:           core.Pt(panelWidth),
+			Gap:             8,
+			Padding:         core.Symmetric(10, 12),
+			CornerRadius:    16,
+			BorderCurve:     core.BorderCurveContinuous,
+			BorderWidth:     1,
+			GlassEffect:     core.GlassRegular,
+			BackdropFilters: []core.Filter{core.Blur(24)},
 		},
 		StyleFunc: func() core.Style {
 			return core.Style{
-				Background:  colors.Surface(),
+				Background:  colors.Surface().Faded(0.80),
 				BorderColor: colors.Border(),
+				Shadows:     ui.FinOf(cx).Dialog().Shadows,
 			}
 		},
 		Children: []core.Node{
@@ -489,7 +489,7 @@ func (a *airApp) renderDesktopPortalInbound(cx *core.Scope, card *dropCardState)
 			leading = core.Image{
 				Source:     core.Src(card.ThumbPath),
 				ResizeMode: core.Cover,
-				Style:      core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 10, FlexShrink: core.NoShrink},
+				Style:      core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 10, BorderCurve: core.BorderCurveContinuous, FlexShrink: core.NoShrink},
 			}
 		}
 	}
@@ -510,6 +510,7 @@ func (a *airApp) renderDesktopPortalInbound(cx *core.Scope, card *dropCardState)
 				Width:          core.Pt(42),
 				Height:         core.Pt(42),
 				CornerRadius:   10,
+				BorderCurve:    core.BorderCurveContinuous,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
 				FlexShrink:     core.NoShrink,
@@ -610,18 +611,22 @@ func (a *airApp) renderDesktopPortalInbound(cx *core.Scope, card *dropCardState)
 			a.scheduleDropCardHide(portalHoverLeaveHide)
 		},
 		Style: core.Style{
-			Width:        core.Pt(372),
-			Direction:    core.Row,
-			AlignItems:   core.AlignCenter,
-			Gap:          10,
-			Padding:      core.Symmetric(10, 12),
-			CornerRadius: 16,
-			BorderWidth:  1,
+			Width:           core.Pt(372),
+			Direction:       core.Row,
+			AlignItems:      core.AlignCenter,
+			Gap:             10,
+			Padding:         core.Symmetric(10, 12),
+			CornerRadius:    16,
+			BorderCurve:     core.BorderCurveContinuous,
+			BorderWidth:     1,
+			GlassEffect:     core.GlassRegular,
+			BackdropFilters: []core.Filter{core.Blur(24)},
 		},
 		StyleFunc: func() core.Style {
 			return core.Style{
-				Background:  colors.Surface(),
+				Background:  colors.Surface().Faded(0.80),
 				BorderColor: colors.Border(),
+				Shadows:     ui.FinOf(cx).Dialog().Shadows,
 			}
 		},
 		Children: []core.Node{
@@ -646,7 +651,7 @@ func (a *airApp) renderDesktopPortalInbound(cx *core.Scope, card *dropCardState)
 					core.Text{
 						Content:   subText,
 						MaxLines:  1,
-						Style:     core.Style{FontSize: 11},
+						Style:     core.Style{FontSize: 11, FontVariant: core.FontTabularNums},
 						StyleFunc: ui.Colored(colors.Muted),
 					},
 				},

@@ -53,6 +53,18 @@ func TestSensitiveClipboardFilterAndManualEndpointParser(t *testing.T) {
 		t.Fatal("expected 1Password clipboard item to be flagged sensitive")
 	}
 
+	handoffRemote := []core.ClipboardItem{
+		{
+			Representations: []core.ClipboardRepresentation{
+				{Type: "public.utf8-plain-text", Data: []byte("handoff-echo")},
+				{Type: "com.apple.is-remote-clipboard", Data: []byte{}},
+			},
+		},
+	}
+	if !isSensitiveClipboardItems(handoffRemote) {
+		t.Fatal("expected macOS Handoff com.apple.is-remote-clipboard item to be suppressed")
+	}
+
 	normal := []core.ClipboardItem{
 		{
 			Representations: []core.ClipboardRepresentation{
@@ -872,5 +884,292 @@ func TestBatchPhotoGridAndRecentPhotoStripAndDeepLink(t *testing.T) {
 	app.WaitFor("id:settings-sheet", 2*time.Second)
 	if app.Exists("id:switch-clip-sync") || app.Exists("id:switch-save-clip-img") || app.Exists("id:switch-context-menu") {
 		t.Fatal("desktop-only settings leaked onto Android settings sheet")
+	}
+}
+
+func TestTimedClipboardPause15mSuppressesSyncAndResumesCleanly(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless desktop timed clipboard pause test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	var instA *airApp
+	appA := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		instA = newAirApp(cx)
+		return instA.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, ClipboardItems: true, ClipboardFiles: true}), nsgotest.Size(430, 540))
+
+	dirA, dirB := t.TempDir(), t.TempDir()
+	idA, _ := airpipe.LoadIdentity(filepath.Join(dirA, "id"))
+	idB, _ := airpipe.LoadIdentity(filepath.Join(dirB, "id"))
+
+	gotOnB := make(chan string, 4)
+	busA, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:     idA,
+		Alias:        func() string { return "Mac" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(dirA, "dl") },
+		DisableRadar: true,
+		OnPeersChanged: func(list []airpipe.PeerInfo) {
+			instA.cx.Post(func() { instA.onPeersUpdated(list) })
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busA.Stop()
+
+	busB, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:     idB,
+		Alias:        func() string { return "iPhone" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(dirB, "dl") },
+		DisableRadar: true,
+		OnClipText:   func(_ airpipe.PeerInfo, txt string) { gotOnB <- txt },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busB.Stop()
+
+	instA.busMu.Lock()
+	instA.bus = busA
+	instA.busMu.Unlock()
+
+	appA.Post(func() {
+		instA.trustPeer(idB.ID.Hex(), "iPhone")
+		instA.pollClipboardOnce()
+	})
+	busA.ConnectEndpoint("127.0.0.1", busB.Port())
+	appA.WaitFor("id:peer-"+idB.ID.Hex(), 3*time.Second)
+
+	// 1. Activate 15-minute clipboard pause via the desktop hero quick button
+	appA.WaitFor("id:btn-pause-clip-15m", 2*time.Second)
+	appA.Press("id:btn-pause-clip-15m")
+	appA.WaitFor("id:banner-clip-paused", 2*time.Second)
+	appA.WaitFor("id:btn-send-clipboard", 2*time.Second)
+
+	// 2. Copy private text locally while paused -> must NOT sync outbound
+	appA.Post(func() {
+		instA.cx.SetClipboard("private-api-secret")
+	})
+	appA.Settle()
+	appA.Post(func() {
+		instA.pollClipboardOnce()
+	})
+	appA.Settle()
+	time.Sleep(80 * time.Millisecond)
+	if len(gotOnB) != 0 {
+		t.Fatalf("expected 0 outbound clipboard messages during 15m pause, got %d", len(gotOnB))
+	}
+
+	// 3. Incoming remote clipboard during pause stays in Recent feed without overwriting local pasteboard
+	peerB := airpipe.PeerInfo{ID: idB.ID, Alias: "iPhone", Platform: "iOS"}
+	appA.Post(func() {
+		instA.onRemoteClipText(peerB, "remote-note-during-pause")
+	})
+	appA.Settle()
+	if appA.Clipboard != "private-api-secret" {
+		t.Fatalf("expected private local clipboard preserved during pause, got %q", appA.Clipboard)
+	}
+	feed := instA.feed.GetUntracked()
+	if len(feed) == 0 || feed[0].Text != "remote-note-during-pause" {
+		t.Fatalf("expected remote item recorded in Recent feed during pause, got %+v", feed)
+	}
+
+	// 4. Resume sync -> private clipboard copied during pause must NOT blast out, while subsequent new copies sync cleanly
+	appA.Press("id:btn-resume-clip")
+	appA.WaitForGone("id:banner-clip-paused", 2*time.Second)
+	appA.Post(func() {
+		instA.pollClipboardOnce()
+	})
+	appA.Settle()
+	time.Sleep(80 * time.Millisecond)
+	if len(gotOnB) != 0 {
+		t.Fatalf("expected pre-resume clipboard not blasted on resume, got %d", len(gotOnB))
+	}
+
+	appA.Post(func() {
+		instA.cx.SetClipboard("fresh-post-resume-copy")
+	})
+	appA.Settle()
+	appA.Post(func() {
+		instA.pollClipboardOnce()
+	})
+	appA.Settle()
+	select {
+	case txt := <-gotOnB:
+		if txt != "fresh-post-resume-copy" {
+			t.Fatalf("unexpected post-resume synced text: %q", txt)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for post-resume clipboard sync")
+	}
+}
+
+func TestIncomingClipboardImageAndFileRaceGuardPreservesFreshLocalCopy(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless incoming clipboard race guard test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	var inst *airApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		inst = newAirApp(cx)
+		return inst.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, ClipboardItems: true, ClipboardFiles: true}), nsgotest.Size(430, 540))
+
+	peer := airpipe.PeerInfo{ID: airpipe.NodeID{0x55, 0x66}, Alias: "iPhone 17 Pro", Platform: "iOS"}
+
+	// Seed initial pasteboard changeCount at "baseline-text"
+	app.Post(func() {
+		inst.cx.SetClipboard("baseline-text")
+		inst.pollClipboardOnce()
+	})
+	app.Settle()
+
+	// 1. Normal incoming remote clipboard image (no local copy race) updates clipboard image and Recent feed
+	png1 := makeSamplePNG(32, 32)
+	app.Post(func() {
+		inst.onRemoteClipImage(peer, png1)
+	})
+	app.WaitUntil(2*time.Second, func() bool {
+		return len(inst.feed.GetUntracked()) == 1 && len(app.ClipboardImage) > 0
+	})
+
+	// 2. Race condition: user copies fresh local text right before a large remote clipboard image finishes arriving
+	png2 := makeSamplePNG(48, 48)
+	app.Post(func() {
+		inst.cx.SetClipboard("fresh-local-copy-win")
+	})
+	app.Settle()
+	// Note: pollClipboardOnce has NOT run yet when remote image arrives!
+	app.Post(func() {
+		inst.onRemoteClipImage(peer, png2)
+	})
+	app.WaitUntil(2*time.Second, func() bool {
+		return len(inst.feed.GetUntracked()) == 2
+	})
+	app.Settle()
+
+	if app.Clipboard != "fresh-local-copy-win" {
+		t.Fatalf("race guard failed: incoming remote image overwrote fresh local text clipboard (%q)", app.Clipboard)
+	}
+	latestImg := inst.feed.GetUntracked()[0]
+	if latestImg.Kind != "image" || latestImg.Path == "" {
+		t.Fatalf("expected raced remote image still saved in Recent feed, got %+v", latestImg)
+	}
+
+	// 3. Race condition on incoming clipboard file: user copies fresh local text while clipboard file lands
+	tmpFile := filepath.Join(t.TempDir(), "diagram.pdf")
+	_ = os.WriteFile(tmpFile, []byte("%PDF-1.7"), 0o644)
+	app.Post(func() {
+		inst.pollClipboardOnce() // aligns changeCount to current state
+	})
+	app.Settle()
+	app.Post(func() {
+		inst.cx.SetClipboard("local-text-beats-remote-file")
+	})
+	app.Settle()
+	app.Post(func() {
+		inst.onRemoteFile(peer, airpipe.ReceivedFile{
+			Name:      "diagram.pdf",
+			Path:      tmpFile,
+			Relative:  "diagram.pdf",
+			Size:      8,
+			Clipboard: true,
+		})
+	})
+	app.WaitUntil(2*time.Second, func() bool {
+		return len(inst.feed.GetUntracked()) == 3
+	})
+	app.Settle()
+	if app.Clipboard != "local-text-beats-remote-file" || len(app.ClipboardFiles) != 0 {
+		t.Fatalf("race guard failed: incoming clipboard file overwrote fresh local copy (clip=%q files=%v)", app.Clipboard, app.ClipboardFiles)
+	}
+	if got := inst.feed.GetUntracked()[0].Title; got != "diagram.pdf" {
+		t.Fatalf("expected diagram.pdf recorded in Recent feed, got %q", got)
+	}
+}
+
+func TestAndroidSendTextDeepLinkAndMobileLifecycleLowPower(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless Android PROCESS_TEXT deep link & lifecycle low-power test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	var inst *airApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		inst = newAirApp(cx)
+		return inst.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSAndroid, Lifecycle: core.LifecycleActive}), nsgotest.Size(390, 844))
+
+	dirA, dirB := t.TempDir(), t.TempDir()
+	idA, _ := airpipe.LoadIdentity(filepath.Join(dirA, "id"))
+	idB, _ := airpipe.LoadIdentity(filepath.Join(dirB, "id"))
+
+	gotOnMac := make(chan string, 4)
+	busA, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:     idA,
+		Alias:        func() string { return "Pixel 9" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(dirA, "dl") },
+		DisableRadar: true,
+		OnPeersChanged: func(list []airpipe.PeerInfo) {
+			inst.cx.Post(func() { inst.onPeersUpdated(list) })
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busA.Stop()
+
+	busB, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:     idB,
+		Alias:        func() string { return "MacBook Pro" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(dirB, "dl") },
+		DisableRadar: true,
+		OnClipText:   func(_ airpipe.PeerInfo, txt string) { gotOnMac <- txt },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busB.Stop()
+
+	inst.busMu.Lock()
+	inst.bus = busA
+	inst.busMu.Unlock()
+
+	app.Post(func() {
+		inst.trustPeer(idB.ID.Hex(), "MacBook Pro")
+	})
+	busA.ConnectEndpoint("127.0.0.1", busB.Port())
+	app.WaitFor("id:peer-"+idB.ID.Hex(), 3*time.Second)
+
+	// 1. Android PROCESS_TEXT deep link delivers URL-encoded highlighted text directly to Mac
+	app.OpenLinks("airsend://send-text?text=%E9%80%89%E4%B8%AD%E6%96%87%E5%AD%97%20C%2B%2B%2020")
+	select {
+	case got := <-gotOnMac:
+		if got != "选中文字 C++ 20" {
+			t.Fatalf("unexpected PROCESS_TEXT payload delivered: %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for airsend://send-text payload on Mac")
+	}
+
+	// 2. Mobile lifecycle transitions toggle bus.LowPowerMode() automatically
+	if busA.LowPowerMode() {
+		t.Fatal("expected LowPowerMode() false while LifecycleActive")
+	}
+	app.SetEnvironment(core.Environment{OS: core.OSAndroid, Lifecycle: core.LifecycleBackground})
+	app.Settle()
+	if !busA.LowPowerMode() {
+		t.Fatal("expected LowPowerMode() true when mobile enters LifecycleBackground")
+	}
+	app.SetEnvironment(core.Environment{OS: core.OSAndroid, Lifecycle: core.LifecycleActive})
+	app.Settle()
+	if busA.LowPowerMode() {
+		t.Fatal("expected LowPowerMode() restored to false when mobile returns to LifecycleActive")
 	}
 }
