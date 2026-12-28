@@ -29,16 +29,35 @@ func (a *airApp) syncAndroidShareTargets(peers []airpipe.PeerInfo) {
 
 func (a *airApp) handleIncomingDeepLink(raw string) {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || strings.ToLower(u.Scheme) != "airsend" {
+	if err != nil || !strings.EqualFold(u.Scheme, "airsend") {
 		return
 	}
-	switch strings.ToLower(u.Host) {
+	action := strings.ToLower(strings.TrimSpace(u.Host))
+	pathArg := strings.Trim(strings.TrimSpace(u.Path), "/")
+	if action == "" && pathArg != "" {
+		parts := strings.SplitN(pathArg, "/", 2)
+		action = strings.ToLower(parts[0])
+		if len(parts) == 2 {
+			pathArg = parts[1]
+		} else {
+			pathArg = ""
+		}
+	}
+	switch action {
 	case "quick-clip":
 		a.manualPushClipboard()
 	case "target":
-		hexID := strings.Trim(strings.TrimSpace(u.Path), "/")
-		if hexID != "" {
-			a.selectPeer(hexID)
+		if pathArg != "" {
+			a.selectPeer(pathArg)
+		}
+	case "send-text":
+		q := u.Query()
+		if targetHex := strings.TrimSpace(q.Get("target")); targetHex != "" {
+			a.selectPeer(targetHex)
+		}
+		txt := strings.TrimSpace(q.Get("text"))
+		if txt != "" {
+			a.handleSharedItems([]core.SharedItem{{Text: txt}})
 		}
 	}
 }

@@ -13,7 +13,10 @@ public final class AirSendApp extends Application {
         engine = new NsgoEngine(this);
     }
 
-    public NsgoEngine engine() {
+    public synchronized NsgoEngine engine() {
+        if (engine == null || (!engine.isAlive() && !engine.canStart())) {
+            engine = new NsgoEngine(this);
+        }
         return engine;
     }
 }

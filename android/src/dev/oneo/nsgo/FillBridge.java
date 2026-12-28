@@ -9,7 +9,7 @@ import java.util.Map;
 /** Lets the accessibility service send results back to the Go app. */
 public final class FillBridge {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static WeakReference<NsgoView> viewRef;
+    private static volatile WeakReference<NsgoView> viewRef;
 
     private FillBridge() {}
 
@@ -17,14 +17,20 @@ public final class FillBridge {
         viewRef = new WeakReference<>(view);
     }
 
+    static NsgoView getView() {
+        WeakReference<NsgoView> ref = viewRef;
+        return ref != null ? ref.get() : null;
+    }
+
     static void clearView(NsgoView view) {
-        NsgoView cur = viewRef != null ? viewRef.get() : null;
+        WeakReference<NsgoView> ref = viewRef;
+        NsgoView cur = ref != null ? ref.get() : null;
         if (cur == view) viewRef = null;
     }
 
     static void send(String name, Map<String, ?> payload) {
         MAIN.post(() -> {
-            NsgoView view = viewRef != null ? viewRef.get() : null;
+            NsgoView view = getView();
             if (view != null) view.send(name, payload);
         });
     }

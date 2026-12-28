@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
@@ -15,6 +16,7 @@ import android.view.WindowManager;
 public final class MainActivity extends Activity {
     private NsgoView app;
     private MediaHost mediaHost;
+    private String pendingFocusLink;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -31,6 +33,7 @@ public final class MainActivity extends Activity {
         window.setStatusBarColor(Color.TRANSPARENT);
         window.setNavigationBarColor(Color.TRANSPARENT);
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false);
+        QuickClipActivity.releaseTempSurfaceIfActive();
         app = new NsgoView(this);
         app.setErrorListener(message -> Log.w("AirSendHost", "app failure: " + message));
         mediaHost = new MediaHost(this);
@@ -70,7 +73,24 @@ public final class MainActivity extends Activity {
             String mime = Intent.normalizeMimeType(intent.getType());
             if (mime != null) IncomingShare.receive(getApplicationContext(), app, intent, mime);
         } else if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {
-            app.openLink(intent.getData().toString());
+            Uri data = intent.getData();
+            if ("airsend".equalsIgnoreCase(data.getScheme())
+                    && "quick-clip".equalsIgnoreCase(data.getHost())
+                    && !hasWindowFocus()) {
+                pendingFocusLink = data.toString();
+            } else {
+                app.openLink(data.toString());
+            }
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && pendingFocusLink != null && app != null) {
+            String link = pendingFocusLink;
+            pendingFocusLink = null;
+            app.openLink(link);
         }
     }
 

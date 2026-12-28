@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -39,10 +40,17 @@ final class MediaHost {
     static final int REQ_PICK_MEDIA = 0x4153;
 
     private final Activity activity;
+    private final Context appContext;
     private NsgoView.HostReply pendingPickReply;
 
     MediaHost(Activity activity) {
         this.activity = activity;
+        this.appContext = activity.getApplicationContext();
+    }
+
+    MediaHost(Context context) {
+        this.activity = context instanceof Activity a ? a : null;
+        this.appContext = context.getApplicationContext();
     }
 
     NsgoView.HostHandler pickHandler() {
@@ -71,6 +79,10 @@ final class MediaHost {
                 intent.setType("*/*");
                 intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"});
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            }
+            if (activity == null) {
+                reply.resolve(Map.of("ok", false, "error", "no active window"));
+                return;
             }
             pendingPickReply = reply;
             try {
@@ -147,35 +159,50 @@ final class MediaHost {
     }
 
     private List<Map<String, Object>> stagePickedUris(List<Uri> uris) throws IOException {
-        ContentResolver resolver = activity.getContentResolver();
-        File base = new File(activity.getCacheDir(), "airsend-picked");
+        ContentResolver resolver = appContext.getContentResolver();
+        File base = new File(appContext.getCacheDir(), "airsend-picked");
         if (!base.isDirectory() && !base.mkdirs()) {
             throw new IOException("cannot create cache dir");
         }
         File batchDir = Files.createTempDirectory(base.toPath(), "batch-").toFile();
         List<Map<String, Object>> out = new ArrayList<>(uris.size());
         byte[] buf = new byte[65536];
-        for (int i = 0; i < uris.size(); i++) {
-            Uri u = uris.get(i);
-            String name = queryDisplayName(resolver, u, i);
-            String mime = resolver.getType(u);
-            if (mime == null) mime = "";
-            File dst = new File(batchDir, String.format(Locale.ROOT, "%04d-%s", i, name));
-            try (InputStream in = resolver.openInputStream(u);
-                    OutputStream os = new FileOutputStream(dst)) {
-                if (in == null) continue;
-                int r;
-                while ((r = in.read(buf)) > 0) {
-                    os.write(buf, 0, r);
+        boolean ok = false;
+        try {
+            for (int i = 0; i < uris.size(); i++) {
+                Uri u = uris.get(i);
+                String name = queryDisplayName(resolver, u, i);
+                String mime = resolver.getType(u);
+                if (mime == null) mime = "";
+                File dst = new File(batchDir, String.format(Locale.ROOT, "%04d-%s", i, name));
+                try (InputStream in = resolver.openInputStream(u);
+                        OutputStream os = new FileOutputStream(dst)) {
+                    if (in == null) {
+                        dst.delete();
+                        continue;
+                    }
+                    int r;
+                    while ((r = in.read(buf)) > 0) {
+                        os.write(buf, 0, r);
+                    }
                 }
+                out.add(Map.of(
+                        "path", dst.getAbsolutePath(),
+                        "name", name,
+                        "mime", mime,
+                        "size", dst.length()));
             }
-            out.add(Map.of(
-                    "path", dst.getAbsolutePath(),
-                    "name", name,
-                    "mime", mime,
-                    "size", dst.length()));
+            ok = true;
+            return out;
+        } finally {
+            if (!ok || out.isEmpty()) {
+                File[] children = batchDir.listFiles();
+                if (children != null) {
+                    for (File f : children) f.delete();
+                }
+                batchDir.delete();
+            }
         }
-        return out;
     }
 
     private static String queryDisplayName(ContentResolver resolver, Uri uri, int idx) {
@@ -202,7 +229,7 @@ final class MediaHost {
         File src = new File(fromPath);
         if (name.isEmpty()) name = src.getName();
         boolean isVideo = mime.toLowerCase(Locale.ROOT).startsWith("video/");
-        ContentResolver resolver = activity.getContentResolver();
+        ContentResolver resolver = appContext.getContentResolver();
         ContentValues values = new ContentValues();
         Uri collection;
         if (isVideo) {
@@ -268,10 +295,10 @@ final class MediaHost {
                 if (data instanceof Map<?, ?> m && m.get("limit") instanceof Number n && n.intValue() > 0) {
                     limit = Math.min(n.intValue(), 16);
                 }
-                File thumbDir = new File(activity.getCacheDir(), "recent-thumbs");
+                File thumbDir = new File(appContext.getCacheDir(), "recent-thumbs");
                 thumbDir.mkdirs();
                 List<Map<String, Object>> out = new ArrayList<>();
-                ContentResolver resolver = activity.getContentResolver();
+                ContentResolver resolver = appContext.getContentResolver();
                 String[] proj = new String[] {
                     MediaStore.Images.Media._ID,
                     MediaStore.Images.Media.DISPLAY_NAME
@@ -337,10 +364,11 @@ final class MediaHost {
                 }
                 Uri uri = Uri.parse(rawUri);
                 if (name.isEmpty()) name = "photo.jpg";
-                File dir = new File(activity.getCacheDir(), "recent-export");
+                File dir = new File(appContext.getCacheDir(), "recent-export");
                 dir.mkdirs();
                 File dst = new File(dir, System.nanoTime() + "_" + new File(name).getName());
-                try (InputStream in = activity.getContentResolver().openInputStream(uri);
+                boolean copied = false;
+                try (InputStream in = appContext.getContentResolver().openInputStream(uri);
                         OutputStream out = new FileOutputStream(dst)) {
                     if (in == null) throw new IOException("cannot open media uri");
                     byte[] buf = new byte[65536];
@@ -348,6 +376,9 @@ final class MediaHost {
                     while ((r = in.read(buf)) > 0) {
                         out.write(buf, 0, r);
                     }
+                    copied = true;
+                } finally {
+                    if (!copied) dst.delete();
                 }
                 reply.resolve(Map.of("ok", true, "path", dst.getAbsolutePath(), "name", name));
             } catch (Exception e) {
@@ -358,10 +389,10 @@ final class MediaHost {
 
     private boolean hasPhotoReadPermission() {
         if (Build.VERSION.SDK_INT >= 33) {
-            return activity.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES)
+            return appContext.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES)
                     == PackageManager.PERMISSION_GRANTED;
         }
-        return activity.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+        return appContext.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
                 == PackageManager.PERMISSION_GRANTED;
     }
 
