@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,7 +37,23 @@ func TestGenerateAppStoreRawScreens(t *testing.T) {
 	samplePhoto := filepath.Join(tmpDir, "IMG_4821.HEIC")
 	sampleVideo := filepath.Join(tmpDir, "Trip_4K60.MOV")
 	sampleDoc := filepath.Join(tmpDir, "SlideDeck.pdf")
-	for _, p := range []string{samplePhoto, sampleVideo, sampleDoc} {
+	{
+		img := image.NewRGBA(image.Rect(0, 0, 96, 96))
+		for y := 0; y < 96; y++ {
+			for x := 0; x < 96; x++ {
+				img.SetRGBA(x, y, color.RGBA{
+					R: uint8(240 - y/2),
+					G: uint8(92 + x),
+					B: uint8(48 + (x+y)/3),
+					A: 255,
+				})
+			}
+		}
+		var buf bytes.Buffer
+		_ = png.Encode(&buf, img)
+		_ = os.WriteFile(samplePhoto, buf.Bytes(), 0o644)
+	}
+	for _, p := range []string{sampleVideo, sampleDoc} {
 		_ = os.WriteFile(p, []byte("sample"), 0o644)
 	}
 
@@ -187,5 +207,35 @@ func TestGenerateAppStoreRawScreens(t *testing.T) {
 			time.Sleep(260 * time.Millisecond)
 			save(app, locDir, dv.prefix+"-05.png")
 		}
+
+		// Desktop Surface Snapshot: Swift brand mark, AWDL Direct & USB ADB link badges, Recent thumbnails
+		var deskInst *airApp
+		deskApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchOff, Compact: ui.CompactOff, System: ui.SystemOff})
+			deskInst = newAirApp(cx)
+			return deskInst.renderSurface(cx, false)
+		},
+			nsgotest.Locale(sp.tag),
+			nsgotest.Environment(core.Environment{OS: core.OSMacOS}),
+			nsgotest.Size(430, 560),
+		)
+		deskApp.Post(func() {
+			deskInst.prefs.Set(prefs{
+				Alias:         sp.peerMac,
+				AutoClipboard: true,
+				AutoAccept:    true,
+				TrustedPeers:  map[string]string{idPad.Hex(): sp.aliasPhone, idPix.Hex(): "Pixel 9 Pro"},
+				ShowRecent:    true,
+			})
+			deskInst.peers.Set([]airpipe.PeerInfo{
+				{ID: idPad, Alias: sp.aliasPhone, Platform: "ios", Model: "iPhone", IP: "fe80::1%awdl0", RTT: 2 * time.Millisecond},
+				{ID: idPix, Alias: "Pixel 9 Pro", Platform: "Android", Model: "Pixel", IP: "127.0.0.1", RTT: 1 * time.Millisecond},
+			})
+			deskInst.feed.Set([]feedItem{
+				{ID: "d1", Kind: "image", Direction: "in", PeerAlias: sp.aliasPhone, Title: "IMG_4821.HEIC", Path: samplePhoto, Size: 3_840_000, At: now - 20},
+				{ID: "d2", Kind: "file", Direction: "out", PeerAlias: "Pixel 9 Pro", Title: "SlideDeck.pdf", Path: sampleDoc, Size: 12_600_000, At: now - 180},
+			})
+		})
+		save(deskApp, locDir, "desktop-01.png")
 	}
 }

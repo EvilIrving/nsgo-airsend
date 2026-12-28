@@ -16,7 +16,7 @@
   <a href="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/EvilIrving/nsgo-airsend/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/EvilIrving/nsgo-airsend"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <a href="https://airsend.onecat.work/"><img alt="官网" src="https://img.shields.io/badge/website-airsend.onecat.work-f25c33"></a>
+  <a href="https://airsend.onecat.work/"><img alt="官网" src="https://img.shields.io/badge/website-airsend.onecat.work-ff3b00"></a>
 </p>
 
 <p align="center">
@@ -52,14 +52,14 @@ irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.
 
 脚本会在安装前校验 SHA-256。也可以直接从 [GitHub Releases](https://github.com/EvilIrving/nsgo-airsend/releases/latest) 或 [airsend.onecat.work](https://airsend.onecat.work/) 下载安装包和校验文件。
 
-`v0.6.0` 提供以下构建产物：
+`v1.0.0` 提供以下构建产物：
 
-- macOS Apple 芯片（`airsend-0.6.0-macos-arm64.dmg`）和 Intel（`airsend-0.6.0-macos-x64.dmg`）
-- Windows x64（`airsend-0.6.0-windows-x64-setup.exe`）
-- Linux x64（`airsend-0.6.0-linux-x64.deb`、`airsend-0.6.0-linux-x64.AppImage`、`airsend-0.6.0-linux-x64.pkg.tar.gz`）
-- Android arm64（`airsend-0.6.0-android-arm64.apk`）
-- iOS（`airsend-0.6.0-ios.ipa`，未签名，需用个人开发证书和描述文件签名后侧载）
-- Web（`airsend-0.6.0-web.zip`）
+- macOS Apple 芯片（`airsend-1.0.0-macos-arm64.dmg`）和 Intel（`airsend-1.0.0-macos-x64.dmg`）
+- Windows x64（`airsend-1.0.0-windows-x64-setup.exe`）
+- Linux x64（`airsend-1.0.0-linux-x64.deb`、`airsend-1.0.0-linux-x64.AppImage`、`airsend-1.0.0-linux-x64.pkg.tar.gz`）
+- Android arm64（`airsend-1.0.0-android-arm64.apk`）
+- iOS（`airsend-1.0.0-ios.ipa`，未签名，需用个人开发证书和描述文件签名后侧载）
+- Web（`airsend-1.0.0-web.zip`）
 
 ## AirPipe v3 协议
 
@@ -69,7 +69,7 @@ irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.
 
 设备发现结合五层零配置机制：
 
-1. 22 字节无明文盲化 UDP 信标（`AP03`），同时覆盖 IPv4 广播/组播（`239.255.77.77`）与 IPv6 链路本地组播（`ff02::4150`），不在局域网广播中暴露设备名称或静态 `NodeID`，切网及定时自动轮换盐值。
+1. 22 字节无明文盲化 UDP 信标（`AP03`），同时覆盖 IPv4 广播/组播（`239.255.77.77`）与 IPv6 link-local 组播（`ff02::4150`），不在局域网广播中暴露设备名称或静态 `NodeID`，切网及定时自动轮换盐值。
 2. `_airpipe._tcp` 原生 Bonjour/NSD 广播与发现。
 3. TLS 1.3 加密隧道内自动交换多网卡端点（物理局域网与 Tailscale、ZeroTier、WireGuard 等虚拟组网地址）并静默探测本机在线 Tailnet 节点，异地自动直连，回到同一 Wi-Fi 后后台竞速切回高速局域网。
 4. 已连节点间经 `FramePeerMesh` 加密引荐，跨办公室/校园网隔离 VLAN 自动成网，免手动填 IP。

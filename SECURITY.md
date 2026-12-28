@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes target the latest released minor version (`0.6.x`) on `main`.
+Security fixes target the latest released version (`1.0.x`) on `main`.
 
 ## Reporting a vulnerability
 

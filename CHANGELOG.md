@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-28
+
+### Added
+- Updated brand identity to the `#FF3B00` organic pebble badge with a solid white swift glyph across macOS, iOS (`AppIcon.icon`), Android adaptive and monochrome launcher icons, Windows, Linux, desktop menu bar tray icons, and static website assets.
+- AirPipe zero-server protocol hardening: hybrid post-quantum `X25519MLKEM768` mutual TLS 1.3 key exchange, passive desktop `127.0.0.1:5037` USB ADB wired port-forwarding and automatic Tier-5 session upgrade, Personal Hotspot default-gateway fast probing, rate-limited unicast `AP03` beacon echo across asymmetric host firewalls, transport tier classification (`PeerLinkKind`), and mobile background idle `SetLowPowerMode` heartbeat relaxation.
+- Platform-differentiated capabilities and UX (`platform_matrix.go`): OS-native surface controls across macOS, Windows, Linux, iOS, and Android, trusted-circle isolation with 10-minute temporary open window, desktop frosted-glass screen-edge drop/drag-out portal, Finder/Explorer right-click integration, mobile Recent Photos strip, 15-minute timed clipboard pause, macOS Handoff `com.apple.is-remote-clipboard` echo filtering, async incoming clipboard `ChangeCount` race protection, Android zero-interruption translucent `QuickClipActivity` Quick Settings tile, Android system-wide `PROCESS_TEXT` selection sending, and Android Direct Share targets.
+- Continuous squircle geometry (`BorderCurveContinuous`), tabular numerals (`FontTabularNums`), tactile micro-transitions, breathing direct-link indicators, and bilingual App Store metadata (`store/`) for the `1.0.0` (`build 100`) release.
+
 ## [0.6.0] - 2026-12-28
 
 ### Added

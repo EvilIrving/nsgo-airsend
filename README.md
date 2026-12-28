@@ -16,7 +16,7 @@
   <a href="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/EvilIrving/nsgo-airsend/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/EvilIrving/nsgo-airsend"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <a href="https://airsend.onecat.work/"><img alt="Website" src="https://img.shields.io/badge/website-airsend.onecat.work-f25c33"></a>
+  <a href="https://airsend.onecat.work/"><img alt="Website" src="https://img.shields.io/badge/website-airsend.onecat.work-ff3b00"></a>
 </p>
 
 <p align="center">
@@ -52,14 +52,14 @@ irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.
 
 Both scripts verify SHA-256 checksums before installing. You can also download installers directly from the [latest release](https://github.com/EvilIrving/nsgo-airsend/releases/latest) or from [airsend.onecat.work](https://airsend.onecat.work/).
 
-Available builds in `v0.6.0`:
+Available builds in `v1.0.0`:
 
-- macOS Apple Silicon (`airsend-0.6.0-macos-arm64.dmg`) and Intel (`airsend-0.6.0-macos-x64.dmg`)
-- Windows x64 (`airsend-0.6.0-windows-x64-setup.exe`)
-- Linux x64 (`airsend-0.6.0-linux-x64.deb`, `airsend-0.6.0-linux-x64.AppImage`, `airsend-0.6.0-linux-x64.pkg.tar.gz`)
-- Android arm64 (`airsend-0.6.0-android-arm64.apk`)
-- iOS (`airsend-0.6.0-ios.ipa`, unsigned, sideload with your own signing identity)
-- Web (`airsend-0.6.0-web.zip`)
+- macOS Apple Silicon (`airsend-1.0.0-macos-arm64.dmg`) and Intel (`airsend-1.0.0-macos-x64.dmg`)
+- Windows x64 (`airsend-1.0.0-windows-x64-setup.exe`)
+- Linux x64 (`airsend-1.0.0-linux-x64.deb`, `airsend-1.0.0-linux-x64.AppImage`, `airsend-1.0.0-linux-x64.pkg.tar.gz`)
+- Android arm64 (`airsend-1.0.0-android-arm64.apk`)
+- iOS (`airsend-1.0.0-ios.ipa`, unsigned, sideload with your own signing identity)
+- Web (`airsend-1.0.0-web.zip`)
 
 ## How AirPipe v3 works
 
@@ -69,7 +69,7 @@ Frames use a fixed 14-byte header (`"AP" | Ver(1) | Type(1) | Flags(2) | StreamI
 
 Discovery combines five zero-config layers:
 
-1. Opaque 22-byte UDP beacons (`AP03`) over IPv4 broadcast/multicast (`239.255.77.77`) and IPv6 link-local multicast (`ff02::4150`), carrying only the listen port, an 8-byte random salt, and a blinded token—exposing zero cleartext device aliases or static `NodeID`s on shared Wi-Fi.
+1. Opaque 22-byte UDP beacons (`AP03`) over IPv4 broadcast/multicast (`239.255.77.77`) and IPv6 link-local multicast (`ff02::4150`), carrying only the listen port, an 8-byte random salt, and a blinded token, exposing zero cleartext device aliases or static `NodeID`s on shared Wi-Fi.
 2. Bonjour/NSD advertisement and browsing for `_airpipe._tcp`.
 3. Encrypted multi-homing endpoint exchange (`Endpoints` in `HELLO` / `FrameHelloUpdate` plus passive local Tailnet peer lookup), remembering both physical LAN and overlay addresses (Tailscale, ZeroTier, WireGuard) inside the TLS 1.3 tunnel so paired devices reconnect off-LAN and automatically upgrade back to direct Wi-Fi when nearby.
 4. Transitive `FramePeerMesh` gossip across connected peers to bridge routed office/campus VLANs without manual IP entry.
