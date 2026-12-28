@@ -52,14 +52,14 @@ irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.
 
 脚本会在安装前校验 SHA-256。也可以直接从 [GitHub Releases](https://github.com/EvilIrving/nsgo-airsend/releases/latest) 或 [airsend.onecat.work](https://airsend.onecat.work/) 下载安装包和校验文件。
 
-`v0.5.0` 提供以下构建产物：
+`v0.6.0` 提供以下构建产物：
 
-- macOS Apple 芯片（`airsend-0.5.0-macos-arm64.dmg`）和 Intel（`airsend-0.5.0-macos-x64.dmg`）
-- Windows x64（`airsend-0.5.0-windows-x64-setup.exe`）
-- Linux x64（`airsend-0.5.0-linux-x64.deb`、`airsend-0.5.0-linux-x64.AppImage`、`airsend-0.5.0-linux-x64.pkg.tar.gz`）
-- Android arm64（`airsend-0.5.0-android-arm64.apk`）
-- iOS（`airsend-0.5.0-ios.ipa`，未签名，需用个人开发证书和描述文件签名后侧载）
-- Web（`airsend-0.5.0-web.zip`）
+- macOS Apple 芯片（`airsend-0.6.0-macos-arm64.dmg`）和 Intel（`airsend-0.6.0-macos-x64.dmg`）
+- Windows x64（`airsend-0.6.0-windows-x64-setup.exe`）
+- Linux x64（`airsend-0.6.0-linux-x64.deb`、`airsend-0.6.0-linux-x64.AppImage`、`airsend-0.6.0-linux-x64.pkg.tar.gz`）
+- Android arm64（`airsend-0.6.0-android-arm64.apk`）
+- iOS（`airsend-0.6.0-ios.ipa`，未签名，需用个人开发证书和描述文件签名后侧载）
+- Web（`airsend-0.6.0-web.zip`）
 
 ## AirPipe v3 协议
 

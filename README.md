@@ -52,14 +52,14 @@ irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.
 
 Both scripts verify SHA-256 checksums before installing. You can also download installers directly from the [latest release](https://github.com/EvilIrving/nsgo-airsend/releases/latest) or from [airsend.onecat.work](https://airsend.onecat.work/).
 
-Available builds in `v0.5.0`:
+Available builds in `v0.6.0`:
 
-- macOS Apple Silicon (`airsend-0.5.0-macos-arm64.dmg`) and Intel (`airsend-0.5.0-macos-x64.dmg`)
-- Windows x64 (`airsend-0.5.0-windows-x64-setup.exe`)
-- Linux x64 (`airsend-0.5.0-linux-x64.deb`, `airsend-0.5.0-linux-x64.AppImage`, `airsend-0.5.0-linux-x64.pkg.tar.gz`)
-- Android arm64 (`airsend-0.5.0-android-arm64.apk`)
-- iOS (`airsend-0.5.0-ios.ipa`, unsigned, sideload with your own signing identity)
-- Web (`airsend-0.5.0-web.zip`)
+- macOS Apple Silicon (`airsend-0.6.0-macos-arm64.dmg`) and Intel (`airsend-0.6.0-macos-x64.dmg`)
+- Windows x64 (`airsend-0.6.0-windows-x64-setup.exe`)
+- Linux x64 (`airsend-0.6.0-linux-x64.deb`, `airsend-0.6.0-linux-x64.AppImage`, `airsend-0.6.0-linux-x64.pkg.tar.gz`)
+- Android arm64 (`airsend-0.6.0-android-arm64.apk`)
+- iOS (`airsend-0.6.0-ios.ipa`, unsigned, sideload with your own signing identity)
+- Web (`airsend-0.6.0-web.zip`)
 
 ## How AirPipe v3 works
 

@@ -5,9 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
-	"encoding/json"
 	"net"
-	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -691,72 +689,6 @@ func AdvertisedEndpoints(port int) []string {
 	}
 	for _, ip := range ov {
 		out = append(out, net.JoinHostPort(ip, pStr))
-	}
-	return out
-}
-
-// discoverLocalTailnetPeerIPs passively queries Tailscale's local Quad100 status endpoint
-// (http://100.100.100.100/localapi/v0/status) with a 250ms timeout ONLY when a local 100.64/10
-// overlay interface is active. Zero external dependencies, zero user input, and zero network leak.
-func discoverLocalTailnetPeerIPs(ctx context.Context) []string {
-	hasTailnetIPv4 := false
-	for _, ipStr := range OverlayAddresses() {
-		if ip := net.ParseIP(ipStr); ip != nil && isCGNATOrTailnetIPv4(ip.To4()) {
-			hasTailnetIPv4 = true
-			break
-		}
-	}
-	if !hasTailnetIPv4 {
-		return nil
-	}
-	qctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
-	defer cancel()
-	req, err := http.NewRequestWithContext(qctx, http.MethodGet, "http://100.100.100.100/localapi/v0/status", nil)
-	if err != nil {
-		return nil
-	}
-	req.Host = "local-tailscaled.sock"
-	client := &http.Client{Timeout: 250 * time.Millisecond}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil
-	}
-	var doc struct {
-		Peer map[string]struct {
-			Online       bool     `json:"Online"`
-			TailscaleIPs []string `json:"TailscaleIPs"`
-		} `json:"Peer"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
-		return nil
-	}
-	var out []string
-	seen := map[string]bool{}
-	for _, p := range doc.Peer {
-		if !p.Online {
-			continue
-		}
-		for _, ipStr := range p.TailscaleIPs {
-			ip := net.ParseIP(strings.TrimSpace(ipStr))
-			if ip == nil {
-				continue
-			}
-			if ip4 := ip.To4(); ip4 != nil && isCGNATOrTailnetIPv4(ip4) {
-				s := ip4.String()
-				if !seen[s] {
-					seen[s] = true
-					out = append(out, s)
-				}
-			}
-		}
-	}
-	sort.Strings(out)
-	if len(out) > 32 {
-		out = out[:32]
 	}
 	return out
 }

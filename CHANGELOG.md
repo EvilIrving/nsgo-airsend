@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
+### Added
+- AirPipe v3 protocol (`ALPN airpipe/3`): single persistent TCP + mutual TLS 1.3 multiplexed connection with three-tier priority scheduling, zero-drop `FrameHelloUpdate` live alias/interface updates, `FramePeerMesh` cross-subnet peer gossip, `FrameSmallBatch` (up to 128 files / `768 KiB`) and `FrameMediaBatch` pooled zero-copy frames, `512 KiB` pooled bulk chunks with `4 MiB` checkpoints and prefix SHA-256 `FrameStreamResume`, and 22-byte blinded `AP03` UDP beacons over IPv4 broadcast/multicast and IPv6 link-local multicast with 15-minute salt rotation.
+- Apple AWDL/LLW peer-to-peer Wi-Fi bridge (`Network.framework`, `awdl0`/`llw0`), concurrent 3-way large-video pipeline, desktop 4+ loose files auto-batched into per-transfer folders, iOS received-folder auto `.zip`, APFS `clonefile` staging, and mobile sandbox original auto-cleanup after gallery/SAF import.
+- Passive local Tailscale LocalAPI same-account peer discovery on macOS (standalone client proof files plus App Store `IPNExtension`), Linux unix socket, and Windows `tailscale` CLI fallback.
+
+### Fixed
+- Replaced the `100.100.100.100/localapi/v0/status` Quad100 lookup, which redirects to an unbound port on current macOS Tailscale clients, with direct local LocalAPI access so online Tailnet peers are discovered and dialed automatically.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
