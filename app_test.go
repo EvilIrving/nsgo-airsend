@@ -268,10 +268,20 @@ func TestMobileResidentToggleAndPermissionBanners(t *testing.T) {
 		})
 	})
 	iosApp.WaitFor("id:act-copy-img-img1", 2*time.Second)
-	iosApp.WaitFor("id:act-save-photo-img1", 2*time.Second)
 	iosApp.WaitFor("id:act-share-img1", 2*time.Second)
-	iosApp.WaitFor("id:act-save-photo-vid1", 2*time.Second)
 	iosApp.WaitFor("id:act-share-vid1", 2*time.Second)
+	if iosApp.Exists("id:act-save-photo-img1") || iosApp.Exists("id:act-save-photo-vid1") || iosApp.Exists("id:act-open-vid1") {
+		t.Fatal("auto-gallery enabled should hide redundant manual save and folder open buttons on mobile")
+	}
+	iosApp.Post(func() {
+		iosInst.prefs.Update(func(p prefs) prefs {
+			off := false
+			p.SaveMediaToGallery = &off
+			return p
+		})
+	})
+	iosApp.WaitFor("id:act-save-photo-img1", 2*time.Second)
+	iosApp.WaitFor("id:act-save-photo-vid1", 2*time.Second)
 }
 
 func TestBidirectionalClipboardSyncZeroEcho(t *testing.T) {

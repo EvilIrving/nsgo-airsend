@@ -105,19 +105,29 @@ type airApp struct {
 	previewItem     *core.Signal[*feedItem]
 	aliasDraft       *core.Signal[string]
 	manualAddrDraft  *core.Signal[string]
-	dropCard         *core.Signal[*dropCardState]
-	ignoredPeers     *core.Signal[map[string]bool]
-	sharePickerOpen  *core.Signal[bool]
-	sharePickerLabel *core.Signal[string]
-	loginEnabled     *core.Signal[bool]
-	localNetDenied   *core.Signal[bool]
-	notifDenied      *core.Signal[bool]
-	settingsOpen     *core.Signal[bool]
-	keepAlive        *keepAliveManager
+	dropCard           *core.Signal[*dropCardState]
+	portalDropMode     *core.Signal[bool]
+	portalSentLabel    *core.Signal[string]
+	tempOpenUntil      *core.Signal[int64]
+	recentPhotos       *core.Signal[[]recentPhotoItem]
+	sentRecentIDs      *core.Signal[map[string]bool]
+	contextMenuEnabled *core.Signal[bool]
+	ignoredPeers       *core.Signal[map[string]bool]
+	sharePickerOpen    *core.Signal[bool]
+	sharePickerLabel   *core.Signal[string]
+	loginEnabled       *core.Signal[bool]
+	localNetDenied     *core.Signal[bool]
+	notifDenied        *core.Signal[bool]
+	settingsOpen       *core.Signal[bool]
+	keepAlive          *keepAliveManager
 
-	dropPanel       *core.Window
-	dropCardHovered atomic.Bool
-	dropCardGen     atomic.Uint64
+	dropPanel         *core.Window
+	dropCardHovered   atomic.Bool
+	dropCardGen       atomic.Uint64
+	portalPointerStop func()
+	portalIntent      portalEdgeIntent
+	tempOpenUntilUnix atomic.Int64
+	tempOpenGen       atomic.Uint64
 
 	trustMu          sync.RWMutex
 	requireTrustSnap bool
@@ -208,6 +218,8 @@ func App(root *core.Scope) {
 		})
 		desktop.RegisterHotKey(root, "alt+space", panel.Toggle)
 		desktop.RegisterHotKey(root, "alt+shift+v", a.manualPushClipboard)
+		desktop.RegisterHotKey(root, "alt+shift+s", a.toggleDesktopPortalDropMode)
+		a.startDesktopPortalWatcher(root)
 		desktop.OnReopen(root, openMain)
 		desktop.OnOpenFiles(root, func(paths []string) {
 			a.sendLocalPaths(paths, false, false)
@@ -244,6 +256,12 @@ func newAirApp(cx *core.Scope) *airApp {
 	a.aliasDraft = core.NewSignal(cx, p.Alias)
 	a.manualAddrDraft = core.NewSignal(cx, "")
 	a.dropCard = core.NewSignal[*dropCardState](cx, nil)
+	a.portalDropMode = core.NewSignal(cx, false)
+	a.portalSentLabel = core.NewSignal(cx, "")
+	a.tempOpenUntil = core.NewSignal[int64](cx, 0)
+	a.recentPhotos = core.NewSignalFunc(cx, []recentPhotoItem(nil), nil)
+	a.sentRecentIDs = core.NewSignalFunc(cx, map[string]bool{}, nil)
+	a.contextMenuEnabled = core.NewSignal(cx, desktopContextMenuInstalled())
 	a.ignoredPeers = core.NewSignalFunc(cx, map[string]bool{}, nil)
 	a.sharePickerOpen = core.NewSignal(cx, false)
 	a.sharePickerLabel = core.NewSignal(cx, "")
@@ -318,14 +336,22 @@ func newAirApp(cx *core.Scope) *airApp {
 		mobile.OnShared(cx, func(items []core.SharedItem) {
 			a.handleSharedItems(items)
 		})
+		mobile.OnOpenLinks(cx, func(links []string) {
+			for _, l := range links {
+				a.handleIncomingDeepLink(l)
+			}
+		})
+		a.refreshRecentPhotos()
 	}
 
-	cx.RequestPermission(core.PermissionLocalNetwork, func(s core.PermissionStatus) {
-		a.localNetDenied.Set(s == core.PermissionDenied)
-		if b := a.currentBus(); b != nil {
-			b.RoamNow()
-		}
-	})
+	if osKind := cx.Env().OS(); osKind == core.OSIOS || osKind == core.OSMacOS {
+		cx.RequestPermission(core.PermissionLocalNetwork, func(s core.PermissionStatus) {
+			a.localNetDenied.Set(s == core.PermissionDenied)
+			if b := a.currentBus(); b != nil {
+				b.RoamNow()
+			}
+		})
+	}
 	cx.NotificationPermission(func(p core.NotificationPermission) {
 		a.notifDenied.Set(p == core.NotificationsDenied)
 	})
@@ -608,6 +634,10 @@ func (a *airApp) shutdown() {
 		if cancel != nil {
 			cancel()
 		}
+		if a.portalPointerStop != nil {
+			a.portalPointerStop()
+			a.portalPointerStop = nil
+		}
 		if a.dropPanel != nil {
 			a.dropPanel.Close()
 			a.dropPanel = nil
@@ -885,6 +915,7 @@ func (a *airApp) onPeersUpdated(list []airpipe.PeerInfo) {
 	if len(trusted) > 0 && a.hasReadyTargetUntracked() {
 		a.flushPendingShares()
 	}
+	a.syncAndroidShareTargets(trusted)
 }
 
 func (a *airApp) resolveOutboundTargetFor(list []airpipe.PeerInfo, sel string, manualSingle, autoSync bool) (targetID airpipe.NodeID, label string, ok bool) {
@@ -958,26 +989,62 @@ func (a *airApp) requireReadyTargetFor(showFeedback, autoSync bool) (airpipe.Nod
 }
 
 func (a *airApp) onRemoteClipTextReq(peer airpipe.PeerInfo, req airpipe.ClipTextRequest) {
-	a.writeLocalClipboardText(req.Text, func() {
-		if req.Ack != nil {
-			req.Ack(nil)
+	writeNow := func(prevLocal string) {
+		a.writeLocalClipboardText(req.Text, func() {
+			if req.Ack != nil {
+				req.Ack(nil)
+			}
+		})
+		if req.Quiet {
+			return
 		}
-	})
-	if req.Quiet {
+		linkURL := extractSingleURL(req.Text)
+		a.prependFeed(feedItem{
+			ID:        airpipe.RandomHex(6),
+			Kind:      "text",
+			Direction: "in",
+			PeerAlias: peer.Alias,
+			Title:     singleLinePreview(req.Text, 48),
+			Text:      req.Text,
+			URL:       linkURL,
+			At:        time.Now().Unix(),
+		})
+		a.haptic(core.HapticSuccess)
+		if prevLocal != "" && prevLocal != req.Text {
+			restorable := prevLocal
+			a.toaster.Show(ui.ToastContent{
+				Type:     ui.ToastInfo,
+				Title:    locales.ClipSyncedUndoToast(a.cx, peer.Alias),
+				Action:   locales.UndoBtn(a.cx),
+				Duration: 6 * time.Second,
+				OnAction: func() {
+					a.writeLocalClipboardText(restorable, nil)
+				},
+			})
+		}
+		if linkURL != "" {
+			hostTitle := linkURL
+			if u, err := url.Parse(linkURL); err == nil && u.Host != "" {
+				hostTitle = u.Host + u.Path
+				if len(hostTitle) > 44 {
+					hostTitle = hostTitle[:44] + "…"
+				}
+			}
+			a.showDesktopDropCard(dropCardState{
+				Title: hostTitle,
+				Meta:  locales.DirIn(a.cx, peer.Alias),
+				Kind:  "link",
+				URL:   linkURL,
+			})
+		}
+	}
+	if desktop.IsAvailable(a.cx) && !req.Quiet {
+		a.cx.ReadClipboard(func(prev string) {
+			writeNow(prev)
+		})
 		return
 	}
-	linkURL := extractSingleURL(req.Text)
-	a.prependFeed(feedItem{
-		ID:        airpipe.RandomHex(6),
-		Kind:      "text",
-		Direction: "in",
-		PeerAlias: peer.Alias,
-		Title:     singleLinePreview(req.Text, 48),
-		Text:      req.Text,
-		URL:       linkURL,
-		At:        time.Now().Unix(),
-	})
-	a.haptic(core.HapticSuccess)
+	writeNow("")
 }
 
 func (a *airApp) onRemoteClipText(peer airpipe.PeerInfo, text string) {
@@ -2177,6 +2244,7 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 					At:        now,
 				})
 				a.haptic(core.HapticSuccess)
+				a.notifyDesktopPortalSent(targetLabel)
 				return
 			}
 			var totalBytes int64
@@ -2243,6 +2311,16 @@ func (a *airApp) pickAndSendFiles() {
 		}
 		a.sendOutgoingFiles(out)
 	})
+}
+
+func (a *airApp) dropURIsToPeer(uris []string, targetHex string) {
+	if len(uris) == 0 {
+		return
+	}
+	if targetHex != "" {
+		a.selectPeer(targetHex)
+	}
+	a.dropURIsAndSend(uris, false)
 }
 
 func (a *airApp) dropURIsAndSend(uris []string, asClipboard bool) {
@@ -2548,6 +2626,7 @@ func (a *airApp) sendOutgoingFilesWithPaths(files []airpipe.OutgoingFile, localP
 					At:        now,
 				})
 				a.haptic(core.HapticSuccess)
+				a.notifyDesktopPortalSent(targetLabel)
 				return
 			}
 			var totalBytes int64
@@ -2636,22 +2715,21 @@ func (a *airApp) copyFeedItem(item feedItem) {
 		a.toaster.Show(ui.ToastContent{Type: ui.ToastSuccess, Title: locales.CopiedToast(a.cx)})
 		return
 	}
-	srcPath := item.Path
-	if srcPath == "" {
-		srcPath = item.ThumbPath
-	}
-	if srcPath == "" {
+	if !hasLocalFile(item.Path) {
 		return
 	}
 	if isImageFeedItem(item) {
-		if raw, err := os.ReadFile(srcPath); err == nil && len(raw) > 0 {
+		if raw, err := os.ReadFile(item.Path); err == nil && len(raw) > 0 {
 			a.writeLocalClipboardImage(raw)
 			a.haptic(core.HapticSuccess)
 			a.toaster.Show(ui.ToastContent{Type: ui.ToastSuccess, Title: locales.CopiedImageToast(a.cx)})
 			return
 		}
 	}
-	a.writeLocalClipboardFiles([]string{srcPath}, func(err error) {
+	if !desktop.IsAvailable(a.cx) {
+		return
+	}
+	a.writeLocalClipboardFiles([]string{item.Path}, func(err error) {
 		if err != nil {
 			a.toaster.Show(ui.ToastContent{Type: ui.ToastError, Title: locales.ErrFailed(a.cx)})
 			return
@@ -2688,15 +2766,11 @@ func (a *airApp) shareFeedItem(item feedItem) {
 		a.cx.Share(core.ShareOptions{Text: item.Text}, nil)
 		return
 	}
-	srcPath := item.Path
-	if srcPath == "" {
-		srcPath = item.ThumbPath
-	}
-	if srcPath == "" {
+	if !hasLocalFile(item.Path) {
 		return
 	}
 	a.cx.Share(core.ShareOptions{
-		Files: []core.SharedFile{{Path: srcPath, Name: item.Title, MIME: airpipe.GuessMIME(srcPath)}},
+		Files: []core.SharedFile{{Path: item.Path, Name: item.Title, MIME: airpipe.GuessMIME(item.Path)}},
 	}, nil)
 }
 

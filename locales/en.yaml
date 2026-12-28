@@ -126,5 +126,21 @@ connectingToast: Connecting to {addr}…
 invalidAddrToast: Enter a valid IP address
 dropCardDragHint: Drag directly into any app
 receivingProgress: "Receiving {name} · {percent}%"
+portalDropTitle: Drop onto a device to send
+portalEmptySub: No trusted devices online
+portalLinkHint: Click to open in browser
+portalQuickLookBtn: Quick Look
+tempOpenBtn: Open 10m
+tempOpenActiveLabel: "Open to nearby devices ({mins}m left)"
+tempOpenCloseBtn: Lock now
+clipSyncedUndoToast: "Clipboard updated from {peer}"
+execRevealOnlyToast: "Opened folder instead of running {name}"
+recentPhotosTitle: Recent Photos
+recentPhotosHint: Tap to send
+contextMenuLabel: System Right-Click Menu
+contextMenuSub: Add “Send with AirSend” to Finder / Explorer
+contextMenuInstalledToast: Context menu added
+contextMenuRemovedToast: Context menu removed
 NSLocalNetworkUsageDescription: Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.
+NSPhotoLibraryUsageDescription: Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.
 NSPhotoLibraryAddUsageDescription: Saves received photos, videos, and Live Photos to your Photo Library.

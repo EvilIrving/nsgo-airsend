@@ -5,6 +5,7 @@ import (
 	"maps"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -31,6 +32,9 @@ func (a *airApp) syncTrustSnapshot(p prefs) {
 // canAcceptPeer is called from airpipe network goroutines to enforce trusted-circle
 // isolation at the protocol layer before any clipboard write or disk staging occurs.
 func (a *airApp) canAcceptPeer(peer airpipe.PeerInfo) bool {
+	if a.isTempOpenReceiveActive() {
+		return true
+	}
 	a.trustMu.RLock()
 	req := a.requireTrustSnap
 	trusted := a.trustedSnap[peer.ID.Hex()]
@@ -41,7 +45,47 @@ func (a *airApp) canAcceptPeer(peer airpipe.PeerInfo) bool {
 	return trusted
 }
 
+func (a *airApp) isTempOpenReceiveActive() bool {
+	until := a.tempOpenUntilUnix.Load()
+	return until > 0 && time.Now().Unix() < until
+}
+
+func (a *airApp) isTempOpenReceiveTracked() bool {
+	until := a.tempOpenUntil.Get()
+	return until > 0 && time.Now().Unix() < until
+}
+
+func (a *airApp) enableTempOpenReceive(d time.Duration) {
+	if d <= 0 {
+		a.disableTempOpenReceive()
+		return
+	}
+	until := time.Now().Add(d).Unix()
+	a.tempOpenUntilUnix.Store(until)
+	a.tempOpenUntil.Set(until)
+	gen := a.tempOpenGen.Add(1)
+	a.cx.AfterFunc(d, func() {
+		if a.shuttingDown.Load() || a.tempOpenGen.Load() != gen {
+			return
+		}
+		a.disableTempOpenReceive()
+	})
+	a.haptic(core.HapticSelection)
+	a.onPeersUpdated(a.peers.GetUntracked())
+}
+
+func (a *airApp) disableTempOpenReceive() {
+	a.tempOpenGen.Add(1)
+	a.tempOpenUntilUnix.Store(0)
+	a.tempOpenUntil.Set(0)
+	a.haptic(core.HapticSelection)
+	a.onPeersUpdated(a.peers.GetUntracked())
+}
+
 func (a *airApp) isPeerTrustedTracked(hexID string) bool {
+	if a.isTempOpenReceiveTracked() {
+		return true
+	}
 	p := a.prefs.Get()
 	if !p.requireTrustEnabled() {
 		return true
@@ -51,6 +95,9 @@ func (a *airApp) isPeerTrustedTracked(hexID string) bool {
 }
 
 func (a *airApp) isPeerTrustedUntracked(hexID string) bool {
+	if a.isTempOpenReceiveActive() {
+		return true
+	}
 	p := a.prefs.GetUntracked()
 	if !p.requireTrustEnabled() {
 		return true
@@ -61,6 +108,9 @@ func (a *airApp) isPeerTrustedUntracked(hexID string) bool {
 
 func (a *airApp) trustedPeersTracked() []airpipe.PeerInfo {
 	all := a.peers.Get()
+	if a.isTempOpenReceiveTracked() {
+		return all
+	}
 	p := a.prefs.Get()
 	if !p.requireTrustEnabled() {
 		return all
@@ -76,6 +126,9 @@ func (a *airApp) trustedPeersTracked() []airpipe.PeerInfo {
 
 func (a *airApp) trustedPeersUntracked() []airpipe.PeerInfo {
 	all := a.peers.GetUntracked()
+	if a.isTempOpenReceiveActive() {
+		return all
+	}
 	p := a.prefs.GetUntracked()
 	if !p.requireTrustEnabled() {
 		return all
@@ -90,6 +143,9 @@ func (a *airApp) trustedPeersUntracked() []airpipe.PeerInfo {
 }
 
 func (a *airApp) untrustedPeersTracked() []airpipe.PeerInfo {
+	if a.isTempOpenReceiveTracked() {
+		return nil
+	}
 	all := a.peers.Get()
 	p := a.prefs.Get()
 	if !p.requireTrustEnabled() {
@@ -181,6 +237,42 @@ func shortPeerCode(hexID string) string {
 func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Dynamic(func(cx *core.Scope) core.Node {
+		if until := a.tempOpenUntil.Get(); until > 0 {
+			rem := max(1, int((until-time.Now().Unix()+59)/60))
+			return core.View{
+				TestID: "banner-temp-open",
+				Style: core.Style{
+					Direction:    core.Row,
+					AlignItems:   core.AlignCenter,
+					Gap:          8,
+					Padding:      core.Symmetric(8, 12),
+					CornerRadius: 12,
+					BorderWidth:  1,
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Background:  ui.TintsOf(cx).Accent().Over(colors.Surface()),
+						BorderColor: colors.Accent(),
+					}
+				},
+				Children: []core.Node{
+					ui.IconOf(lucide.Wifi, 15, colors.Accent),
+					core.Text{
+						ContentFunc: func() string { return locales.TempOpenActiveLabel(cx, fmt.Sprintf("%d", rem)) },
+						MaxLines:    1,
+						Style:       core.Style{FontSize: m.subSize, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						StyleFunc:   ui.Colored(colors.Text),
+					},
+					ui.Button{
+						TestID:   "btn-temp-open-close",
+						Variant:  ui.ButtonSecondary,
+						Size:     ui.SizeSmall,
+						TextFunc: func() string { return locales.TempOpenCloseBtn(cx) },
+						OnPress:  a.disableTempOpenReceive,
+					},
+				},
+			}
+		}
 		pending := a.untrustedPeersTracked()
 		if len(pending) == 0 {
 			return nil

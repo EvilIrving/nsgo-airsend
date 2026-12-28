@@ -83,6 +83,9 @@ var Parameters = map[string][]string{
 	"ShareSummaryFiles":    {"count"},
 	"ConnectingToast":      {"addr"},
 	"ReceivingProgress":    {"name", "percent"},
+	"TempOpenActiveLabel":  {"mins"},
+	"ClipSyncedUndoToast":  {"peer"},
+	"ExecRevealOnlyToast":  {"name"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -115,6 +118,9 @@ type Translation struct {
 	ShareSummaryFiles    func(count string) string
 	ConnectingToast      func(addr string) string
 	ReceivingProgress    func(name string, percent string) string
+	TempOpenActiveLabel  func(mins string) string
+	ClipSyncedUndoToast  func(peer string) string
+	ExecRevealOnlyToast  func(name string) string
 }
 
 var supplyMu sync.Mutex
@@ -227,7 +233,20 @@ const (
 	textConnectBtn
 	textInvalidAddrToast
 	textDropCardDragHint
+	textPortalDropTitle
+	textPortalEmptySub
+	textPortalLinkHint
+	textPortalQuickLookBtn
+	textTempOpenBtn
+	textTempOpenCloseBtn
+	textRecentPhotosTitle
+	textRecentPhotosHint
+	textContextMenuLabel
+	textContextMenuSub
+	textContextMenuInstalledToast
+	textContextMenuRemovedToast
 	textNSLocalNetworkUsageDescription
+	textNSPhotoLibraryUsageDescription
 	textNSPhotoLibraryAddUsageDescription
 	numTexts
 )
@@ -339,12 +358,25 @@ var keyOfText = [numTexts]string{
 	"connectBtn",
 	"invalidAddrToast",
 	"dropCardDragHint",
+	"portalDropTitle",
+	"portalEmptySub",
+	"portalLinkHint",
+	"portalQuickLookBtn",
+	"tempOpenBtn",
+	"tempOpenCloseBtn",
+	"recentPhotosTitle",
+	"recentPhotosHint",
+	"contextMenuLabel",
+	"contextMenuSub",
+	"contextMenuInstalledToast",
+	"contextMenuRemovedToast",
 	"NSLocalNetworkUsageDescription",
+	"NSPhotoLibraryUsageDescription",
 	"NSPhotoLibraryAddUsageDescription",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstChoose FilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyChoose receiving deviceAllow incoming transfersSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsChange FolderResetCheck for Updates…This deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeEnableReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try againUndoItem removedHistory clearedOpen LinkExpandCollapseOpen FolderPreviewRetryTrustIgnoreRemoveTrusted devicesOnly auto-receive from trusted devicesReceiver has not trusted this device yetSend to deviceDevice nameSaveDevice name updatedDirect ConnectEnter LAN IP (e.g. 192.168.1.20)ConnectEnter a valid IP addressDrag directly into any appFinds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.Saves received photos, videos, and Live Photos to your Photo Library.",
+var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstChoose FilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyChoose receiving deviceAllow incoming transfersSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsChange FolderResetCheck for Updates…This deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeEnableReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try againUndoItem removedHistory clearedOpen LinkExpandCollapseOpen FolderPreviewRetryTrustIgnoreRemoveTrusted devicesOnly auto-receive from trusted devicesReceiver has not trusted this device yetSend to deviceDevice nameSaveDevice name updatedDirect ConnectEnter LAN IP (e.g. 192.168.1.20)ConnectEnter a valid IP addressDrag directly into any appDrop onto a device to sendNo trusted devices onlineClick to open in browserQuick LookOpen 10mLock nowRecent PhotosTap to sendSystem Right-Click MenuAdd “Send with AirSend” to Finder / ExplorerContext menu addedContext menu removedFinds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.Saves received photos, videos, and Live Photos to your Photo Library.",
 	[]uint16{
 		7, 29, 39, 12, 5, 12, 5, 5, 5, 32, 40, 51, 29, 37, 20, 4,
 		6, 5, 4, 8, 6, 55, 59, 4, 10, 9, 19, 12, 11, 10, 15, 5,
@@ -352,11 +384,12 @@ var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one rece
 		19, 16, 28, 23, 24, 40, 34, 15, 26, 14, 13, 5, 20, 11, 13, 17,
 		12, 14, 12, 18, 27, 31, 50, 27, 55, 6, 38, 27, 17, 43, 27, 29,
 		4, 12, 15, 9, 6, 8, 11, 7, 5, 5, 6, 6, 15, 38, 40, 14,
-		11, 4, 19, 14, 32, 7, 24, 26, 108, 69,
+		11, 4, 19, 14, 32, 7, 24, 26, 26, 25, 24, 10, 8, 8, 13, 11,
+		23, 48, 18, 20, 108, 100, 69,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备选文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板指定接收设备允许接收文件与剪贴板收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录更改目录恢复默认检查更新…本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒去开启对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试撤销已移除记录已清空记录打开链接展开收起打开目录预览重试信任忽略移除已信任设备仅信任设备自动收发对方尚未信任此设备发送到哪台设备输入本机名称保存已更新本机名称手动连接输入局域网 IP（如 192.168.1.20）连接请输入有效的 IP 地址可直接拖到其他应用用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。用于将收到的照片、视频和实况照片保存到系统相册。",
+var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备选文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板指定接收设备允许接收文件与剪贴板收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录更改目录恢复默认检查更新…本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒去开启对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试撤销已移除记录已清空记录打开链接展开收起打开目录预览重试信任忽略移除已信任设备仅信任设备自动收发对方尚未信任此设备发送到哪台设备输入本机名称保存已更新本机名称手动连接输入局域网 IP（如 192.168.1.20）连接请输入有效的 IP 地址可直接拖到其他应用拖到设备上松手即发暂无在线的信任设备点击在浏览器打开快速预览临时开放 10 分钟立即关闭最近照片轻点直发系统右键菜单在访达 / 资源管理器右键菜单添加「用 AirSend 快传」已添加系统右键菜单已移除系统右键菜单用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。用于在快传内直接展示最近拍摄的照片缩略图，方便一点直发给附近设备。用于将收到的照片、视频和实况照片保存到系统相册。",
 	[]uint16{
 		6, 27, 33, 9, 9, 12, 6, 6, 6, 39, 42, 37, 42, 54, 24, 6,
 		6, 6, 6, 6, 12, 60, 69, 6, 12, 12, 21, 15, 15, 9, 18, 6,
@@ -364,7 +397,8 @@ var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上�
 		15, 15, 21, 18, 30, 39, 36, 18, 18, 18, 12, 12, 15, 12, 15, 15,
 		12, 18, 12, 15, 24, 30, 56, 54, 54, 9, 21, 24, 15, 36, 27, 24,
 		6, 15, 15, 12, 6, 6, 12, 6, 6, 6, 6, 6, 15, 27, 27, 21,
-		18, 6, 21, 12, 40, 6, 28, 27, 100, 72,
+		18, 6, 21, 12, 40, 6, 28, 27, 27, 27, 24, 12, 22, 12, 12, 12,
+		18, 69, 27, 27, 100, 99, 72,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -461,6 +495,9 @@ func init() {
 		i18n.MessageSpec{Key: "shareSummaryFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "connectingToast", Params: []i18n.Param{{Name: "addr", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "receivingProgress", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "percent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "tempOpenActiveLabel", Params: []i18n.Param{{Name: "mins", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "clipSyncedUndoToast", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "execRevealOnlyToast", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -565,6 +602,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ReceivingProgress != nil {
 		s.ReceivingProgress = t.ReceivingProgress
+	}
+	if t.TempOpenActiveLabel != nil {
+		s.TempOpenActiveLabel = t.TempOpenActiveLabel
+	}
+	if t.ClipSyncedUndoToast != nil {
+		s.ClipSyncedUndoToast = t.ClipSyncedUndoToast
+	}
+	if t.ExecRevealOnlyToast != nil {
+		s.ExecRevealOnlyToast = t.ExecRevealOnlyToast
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -2360,6 +2406,229 @@ func (msgs Messages) ReceivingProgress(name string, percent string) string {
 	}
 }
 
+// PortalDropTitle says "Drop onto a device to send"
+// in the language the app shows under cx.
+func PortalDropTitle(cx *core.Scope) string { return textFor(cx, textPortalDropTitle) }
+
+// PortalDropTitle is the package's PortalDropTitle in the language of msgs.
+func (msgs Messages) PortalDropTitle() string { return msgs.text(textPortalDropTitle) }
+
+// PortalEmptySub says "No trusted devices online"
+// in the language the app shows under cx.
+func PortalEmptySub(cx *core.Scope) string { return textFor(cx, textPortalEmptySub) }
+
+// PortalEmptySub is the package's PortalEmptySub in the language of msgs.
+func (msgs Messages) PortalEmptySub() string { return msgs.text(textPortalEmptySub) }
+
+// PortalLinkHint says "Click to open in browser"
+// in the language the app shows under cx.
+func PortalLinkHint(cx *core.Scope) string { return textFor(cx, textPortalLinkHint) }
+
+// PortalLinkHint is the package's PortalLinkHint in the language of msgs.
+func (msgs Messages) PortalLinkHint() string { return msgs.text(textPortalLinkHint) }
+
+// PortalQuickLookBtn says "Quick Look"
+// in the language the app shows under cx.
+func PortalQuickLookBtn(cx *core.Scope) string { return textFor(cx, textPortalQuickLookBtn) }
+
+// PortalQuickLookBtn is the package's PortalQuickLookBtn in the language of msgs.
+func (msgs Messages) PortalQuickLookBtn() string { return msgs.text(textPortalQuickLookBtn) }
+
+// TempOpenBtn says "Open 10m"
+// in the language the app shows under cx.
+func TempOpenBtn(cx *core.Scope) string { return textFor(cx, textTempOpenBtn) }
+
+// TempOpenBtn is the package's TempOpenBtn in the language of msgs.
+func (msgs Messages) TempOpenBtn() string { return msgs.text(textTempOpenBtn) }
+
+// TempOpenActiveLabel says "Open to nearby devices ({mins}m left)"
+// in the language the app shows under cx.
+func TempOpenActiveLabel(cx *core.Scope, mins string) string {
+	return For(cx).TempOpenActiveLabel(mins)
+}
+
+// TempOpenActiveLabel is the package's TempOpenActiveLabel in the language of msgs.
+func (msgs Messages) TempOpenActiveLabel(mins string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TempOpenActiveLabel(mins))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "tempOpenActiveLabel", mins); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TempOpenActiveLabel; f != nil {
+					return f(mins)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "tempOpenActiveLabel", mins); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TempOpenActiveLabel; f != nil {
+					return f(mins)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Open to nearby devices (" + msgs.arg(mins) + "m left)"
+		case "zh-Hans":
+			return "已临时开放给附近设备（剩余 " + mins + " 分钟）"
+		}
+	}
+}
+
+// TempOpenCloseBtn says "Lock now"
+// in the language the app shows under cx.
+func TempOpenCloseBtn(cx *core.Scope) string { return textFor(cx, textTempOpenCloseBtn) }
+
+// TempOpenCloseBtn is the package's TempOpenCloseBtn in the language of msgs.
+func (msgs Messages) TempOpenCloseBtn() string { return msgs.text(textTempOpenCloseBtn) }
+
+// ClipSyncedUndoToast says "Clipboard updated from {peer}"
+// in the language the app shows under cx.
+func ClipSyncedUndoToast(cx *core.Scope, peer string) string {
+	return For(cx).ClipSyncedUndoToast(peer)
+}
+
+// ClipSyncedUndoToast is the package's ClipSyncedUndoToast in the language of msgs.
+func (msgs Messages) ClipSyncedUndoToast(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ClipSyncedUndoToast(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "clipSyncedUndoToast", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ClipSyncedUndoToast; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "clipSyncedUndoToast", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ClipSyncedUndoToast; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Clipboard updated from " + msgs.arg(peer)
+		case "zh-Hans":
+			return "已同步 " + peer + " 的剪贴板"
+		}
+	}
+}
+
+// ExecRevealOnlyToast says "Opened folder instead of running {name}"
+// in the language the app shows under cx.
+func ExecRevealOnlyToast(cx *core.Scope, name string) string {
+	return For(cx).ExecRevealOnlyToast(name)
+}
+
+// ExecRevealOnlyToast is the package's ExecRevealOnlyToast in the language of msgs.
+func (msgs Messages) ExecRevealOnlyToast(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExecRevealOnlyToast(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "execRevealOnlyToast", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExecRevealOnlyToast; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "execRevealOnlyToast", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExecRevealOnlyToast; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Opened folder instead of running " + msgs.arg(name)
+		case "zh-Hans":
+			return "出于安全考虑，已在文件夹中显示 " + name
+		}
+	}
+}
+
+// RecentPhotosTitle says "Recent Photos"
+// in the language the app shows under cx.
+func RecentPhotosTitle(cx *core.Scope) string { return textFor(cx, textRecentPhotosTitle) }
+
+// RecentPhotosTitle is the package's RecentPhotosTitle in the language of msgs.
+func (msgs Messages) RecentPhotosTitle() string { return msgs.text(textRecentPhotosTitle) }
+
+// RecentPhotosHint says "Tap to send"
+// in the language the app shows under cx.
+func RecentPhotosHint(cx *core.Scope) string { return textFor(cx, textRecentPhotosHint) }
+
+// RecentPhotosHint is the package's RecentPhotosHint in the language of msgs.
+func (msgs Messages) RecentPhotosHint() string { return msgs.text(textRecentPhotosHint) }
+
+// ContextMenuLabel says "System Right-Click Menu"
+// in the language the app shows under cx.
+func ContextMenuLabel(cx *core.Scope) string { return textFor(cx, textContextMenuLabel) }
+
+// ContextMenuLabel is the package's ContextMenuLabel in the language of msgs.
+func (msgs Messages) ContextMenuLabel() string { return msgs.text(textContextMenuLabel) }
+
+// ContextMenuSub says "Add “Send with AirSend” to Finder / Explorer"
+// in the language the app shows under cx.
+func ContextMenuSub(cx *core.Scope) string { return textFor(cx, textContextMenuSub) }
+
+// ContextMenuSub is the package's ContextMenuSub in the language of msgs.
+func (msgs Messages) ContextMenuSub() string { return msgs.text(textContextMenuSub) }
+
+// ContextMenuInstalledToast says "Context menu added"
+// in the language the app shows under cx.
+func ContextMenuInstalledToast(cx *core.Scope) string {
+	return textFor(cx, textContextMenuInstalledToast)
+}
+
+// ContextMenuInstalledToast is the package's ContextMenuInstalledToast in the language of msgs.
+func (msgs Messages) ContextMenuInstalledToast() string {
+	return msgs.text(textContextMenuInstalledToast)
+}
+
+// ContextMenuRemovedToast says "Context menu removed"
+// in the language the app shows under cx.
+func ContextMenuRemovedToast(cx *core.Scope) string { return textFor(cx, textContextMenuRemovedToast) }
+
+// ContextMenuRemovedToast is the package's ContextMenuRemovedToast in the language of msgs.
+func (msgs Messages) ContextMenuRemovedToast() string { return msgs.text(textContextMenuRemovedToast) }
+
 // NSLocalNetworkUsageDescription says "Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly."
 // in the language the app shows under cx.
 func NSLocalNetworkUsageDescription(cx *core.Scope) string {
@@ -2369,6 +2638,17 @@ func NSLocalNetworkUsageDescription(cx *core.Scope) string {
 // NSLocalNetworkUsageDescription is the package's NSLocalNetworkUsageDescription in the language of msgs.
 func (msgs Messages) NSLocalNetworkUsageDescription() string {
 	return msgs.text(textNSLocalNetworkUsageDescription)
+}
+
+// NSPhotoLibraryUsageDescription says "Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap."
+// in the language the app shows under cx.
+func NSPhotoLibraryUsageDescription(cx *core.Scope) string {
+	return textFor(cx, textNSPhotoLibraryUsageDescription)
+}
+
+// NSPhotoLibraryUsageDescription is the package's NSPhotoLibraryUsageDescription in the language of msgs.
+func (msgs Messages) NSPhotoLibraryUsageDescription() string {
+	return msgs.text(textNSPhotoLibraryUsageDescription)
 }
 
 // NSPhotoLibraryAddUsageDescription says "Saves received photos, videos, and Live Photos to your Photo Library."

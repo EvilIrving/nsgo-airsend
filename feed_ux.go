@@ -250,18 +250,63 @@ func (a *airApp) openFeedURL(u string) {
 	a.cx.OpenURL(u, nil)
 }
 
+// isExecutableOrInstallerPath identifies installers, scripts, and executables
+// that must never be auto-launched on click; on desktop they are revealed in
+// Finder / Explorer instead.
+func isExecutableOrInstallerPath(path string) bool {
+	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(path)))
+	switch ext {
+	case ".dmg", ".pkg", ".app", ".apk", ".exe", ".msi", ".msix",
+		".bat", ".cmd", ".sh", ".command", ".ps1", ".vbs", ".scr", ".jar":
+		return true
+	default:
+		return false
+	}
+}
+
+func hasLocalFile(path string) bool {
+	if path == "" {
+		return false
+	}
+	st, err := os.Stat(path)
+	return err == nil && st.Mode().IsRegular()
+}
+
+// canManualSaveToGallery reports whether an incoming media item still has a local
+// file on disk and has not already been auto-saved into the system gallery.
+func (a *airApp) canManualSaveToGallery(item feedItem) bool {
+	if item.Direction != "in" || !hasLocalFile(item.Path) {
+		return false
+	}
+	return !a.prefs.Get().saveMediaToGalleryEnabled()
+}
+
 func (a *airApp) openLocalFileOrDir(path string) {
 	if path == "" {
 		return
 	}
 	a.haptic(core.HapticSelection)
+	if desktop.IsAvailable(a.cx) && isExecutableOrInstallerPath(path) {
+		desktop.RevealFile(a.cx, path, nil)
+		a.toaster.Show(ui.ToastContent{
+			Type:  ui.ToastInfo,
+			Title: locales.ExecRevealOnlyToast(a.cx, filepath.Base(path)),
+		})
+		return
+	}
 	if st, err := os.Stat(path); err == nil && st.IsDir() {
 		if desktop.IsAvailable(a.cx) {
 			desktop.RevealFile(a.cx, path, nil)
 			return
 		}
 	}
-	a.cx.OpenFile(core.SharedFile{Path: path}, nil)
+	a.cx.OpenFile(core.SharedFile{Path: path}, func(opened bool, err error) {
+		if (!opened || err != nil) && !desktop.IsAvailable(a.cx) {
+			if st, serr := os.Stat(path); serr == nil && st.Mode().IsRegular() {
+				a.cx.Share(core.ShareOptions{Files: []core.SharedFile{{Path: path, Name: filepath.Base(path)}}}, nil)
+			}
+		}
+	})
 }
 
 func (a *airApp) activateFeedItem(item feedItem) {

@@ -126,5 +126,21 @@ connectingToast: 正在连接 {addr}…
 invalidAddrToast: 请输入有效的 IP 地址
 dropCardDragHint: 可直接拖到其他应用
 receivingProgress: "正在接收 {name} · {percent}%"
+portalDropTitle: 拖到设备上松手即发
+portalEmptySub: 暂无在线的信任设备
+portalLinkHint: 点击在浏览器打开
+portalQuickLookBtn: 快速预览
+tempOpenBtn: 临时开放 10 分钟
+tempOpenActiveLabel: "已临时开放给附近设备（剩余 {mins} 分钟）"
+tempOpenCloseBtn: 立即关闭
+clipSyncedUndoToast: "已同步 {peer} 的剪贴板"
+execRevealOnlyToast: "出于安全考虑，已在文件夹中显示 {name}"
+recentPhotosTitle: 最近照片
+recentPhotosHint: 轻点直发
+contextMenuLabel: 系统右键菜单
+contextMenuSub: 在访达 / 资源管理器右键菜单添加「用 AirSend 快传」
+contextMenuInstalledToast: 已添加系统右键菜单
+contextMenuRemovedToast: 已移除系统右键菜单
 NSLocalNetworkUsageDescription: 用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。
+NSPhotoLibraryUsageDescription: 用于在快传内直接展示最近拍摄的照片缩略图，方便一点直发给附近设备。
 NSPhotoLibraryAddUsageDescription: 用于将收到的照片、视频和实况照片保存到系统相册。

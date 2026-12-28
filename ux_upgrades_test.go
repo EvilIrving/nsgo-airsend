@@ -367,8 +367,11 @@ func TestFeedBatchAggregationUndoPreviewThumbnailAndSettingsRename(t *testing.T)
 	if afterReclaim.ThumbPath == "" {
 		t.Fatal("expected ThumbPath retained after sandbox reclaim")
 	}
-	// Action buttons stay usable via ThumbPath and tapping row opens preview sheet
-	app.WaitFor("id:act-share-"+afterReclaim.ID, 2*time.Second)
+	// Reclaimed sandbox original must not expose dead share/copy buttons or leak 240px thumbnails as originals,
+	// while tapping the row still opens the preview sheet via retained ThumbPath.
+	if app.Exists("id:act-share-"+afterReclaim.ID) || app.Exists("id:act-copy-img-"+afterReclaim.ID) {
+		t.Fatal("expected share and copy buttons hidden once original sandbox file is reclaimed")
+	}
 	app.Press("id:feed-body-" + afterReclaim.ID)
 	app.WaitFor("id:image-preview-sheet", 2*time.Second)
 	app.Press("id:btn-close-preview")
@@ -717,5 +720,157 @@ func TestFailedSendShowsRetryActionAndResends(t *testing.T) {
 	})
 	if gotName != "retry-note.txt" {
 		t.Fatalf("expected retry-note.txt delivered after retry, got %q", gotName)
+	}
+}
+
+func TestDesktopPortalEdgeHitAndPlatformDock(t *testing.T) {
+	if got := desktopPortalDockForOS(core.OSMacOS).Edge; got != core.PlaceTop {
+		t.Fatalf("macOS portal dock edge = %v, want PlaceTop", got)
+	}
+	if got := desktopPortalDockForOS(core.OSWindows).Edge; got != core.PlaceRight {
+		t.Fatalf("Windows portal dock edge = %v, want PlaceRight", got)
+	}
+
+	mons := []core.DisplayInfo{
+		{ID: "main", Main: true, Frame: core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1440, Height: 900}}},
+	}
+	// macOS hits center top notch area, ignores corners and right edge.
+	if !pointerHitsPortalEdge(core.OSMacOS, core.Point{X: 720, Y: 6}, mons) {
+		t.Fatal("expected macOS center top edge to trigger portal")
+	}
+	if pointerHitsPortalEdge(core.OSMacOS, core.Point{X: 40, Y: 6}, mons) {
+		t.Fatal("expected macOS top-left corner to not trigger portal")
+	}
+	if pointerHitsPortalEdge(core.OSMacOS, core.Point{X: 1436, Y: 450}, mons) {
+		t.Fatal("expected macOS right edge to not trigger portal")
+	}
+
+	// Windows hits middle right edge, ignores top browser tab strip.
+	if !pointerHitsPortalEdge(core.OSWindows, core.Point{X: 1435, Y: 450}, mons) {
+		t.Fatal("expected Windows right-middle edge to trigger portal")
+	}
+	if pointerHitsPortalEdge(core.OSWindows, core.Point{X: 720, Y: 6}, mons) {
+		t.Fatal("expected Windows top tab-bar area to not trigger portal")
+	}
+
+	// Hysteresis & dwell guard: accidental sweep or tiny jitter must never pop the portal.
+	var intent portalEdgeIntent
+	intent.Feed(core.OSMacOS, core.PointerEvent{Kind: core.PointerDown, Point: core.Point{X: 720, Y: 200}, Time: 100 * time.Millisecond}, mons)
+	// Tiny jitter near top does not satisfy drag distance.
+	if intent.Feed(core.OSMacOS, core.PointerEvent{Kind: core.PointerDrag, Point: core.Point{X: 720, Y: 185}, Time: 250 * time.Millisecond}, mons) {
+		t.Fatal("short drag must not trigger portal")
+	}
+	// First entry into top edge zone starts dwell timer, does not pop immediately.
+	if intent.Feed(core.OSMacOS, core.PointerEvent{Kind: core.PointerDrag, Point: core.Point{X: 720, Y: 6}, Time: 300 * time.Millisecond}, mons) {
+		t.Fatal("instant entry into edge zone must wait for dwell threshold")
+	}
+	// After 80ms still waiting.
+	if intent.Feed(core.OSMacOS, core.PointerEvent{Kind: core.PointerDrag, Point: core.Point{X: 722, Y: 5}, Time: 380 * time.Millisecond}, mons) {
+		t.Fatal("80ms dwell must not trigger portal yet")
+	}
+	// After >=140ms dwell with >=36pt drag distance, portal activates cleanly.
+	if !intent.Feed(core.OSMacOS, core.PointerEvent{Kind: core.PointerDrag, Point: core.Point{X: 722, Y: 5}, Time: 450 * time.Millisecond}, mons) {
+		t.Fatal("expected >=140ms dwell after >=36pt drag to trigger portal")
+	}
+}
+
+func TestExecutablePathSafetyAndTempOpenReceive(t *testing.T) {
+	for _, p := range []string{"Setup.exe", "App.dmg", "release.apk", "run.sh", "install.msi", "script.ps1"} {
+		if !isExecutableOrInstallerPath(p) {
+			t.Fatalf("expected %q to be classified as executable/installer", p)
+		}
+	}
+	for _, p := range []string{"photo.heic", "report.pdf", "clip.mp4", "notes.txt", "archive.zip"} {
+		if isExecutableOrInstallerPath(p) {
+			t.Fatalf("expected %q to not be classified as executable/installer", p)
+		}
+	}
+
+	if nsgotest.Target() != "" {
+		return
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+	var inst *airApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		inst = newAirApp(cx)
+		return inst.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}), nsgotest.Size(430, 540))
+
+	stranger := airpipe.PeerInfo{ID: airpipe.NodeID{0xde, 0xad, 0xbe, 0xef}, Alias: "Stranger"}
+	if inst.canAcceptPeer(stranger) {
+		t.Fatal("expected untrusted peer rejected by default")
+	}
+
+	app.Post(func() { inst.enableTempOpenReceive(5 * time.Minute) })
+	app.WaitFor("id:banner-temp-open", 2*time.Second)
+	if !inst.canAcceptPeer(stranger) {
+		t.Fatal("expected untrusted peer accepted while temp-open is active")
+	}
+
+	app.Press("id:btn-temp-open-close")
+	app.WaitUntil(2*time.Second, func() bool { return !inst.isTempOpenReceiveActive() })
+	if inst.canAcceptPeer(stranger) {
+		t.Fatal("expected untrusted peer rejected again after closing temp-open")
+	}
+}
+
+func TestBatchPhotoGridAndRecentPhotoStripAndDeepLink(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless mobile photo grid and recent strip test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+	tmp := t.TempDir()
+	imgPath := filepath.Join(tmp, "shot1.png")
+	_ = os.WriteFile(imgPath, makeSamplePNG(24, 24), 0o644)
+
+	var inst *airApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		inst = newAirApp(cx)
+		return inst.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSAndroid}), nsgotest.Size(390, 844))
+
+	peerID := airpipe.NodeID{0x11, 0x22, 0x33, 0x44}
+	peerHex := peerID.Hex()
+	app.Post(func() {
+		inst.trustPeer(peerHex, "Studio Mac")
+		inst.onPeersUpdated([]airpipe.PeerInfo{{ID: peerID, Alias: "Studio Mac", Platform: "macos"}})
+		inst.recentPhotos.Set([]recentPhotoItem{
+			{ID: "p1", ThumbPath: imgPath, Path: imgPath, Name: "shot1.png"},
+		})
+		inst.prependFeed(feedItem{
+			ID:         "batch-img-1",
+			Kind:       "image",
+			Direction:  "in",
+			PeerAlias:  "Studio Mac",
+			Title:      "shot1.png 等 2 项",
+			ThumbPath:  imgPath,
+			BatchCount: 2,
+			BatchChildren: []feedChild{
+				{Title: "shot1.png", Path: imgPath, ThumbPath: imgPath, Kind: "image", Size: 120},
+				{Title: "shot2.png", Path: imgPath, ThumbPath: imgPath, Kind: "image", Size: 140},
+			},
+			At: time.Now().Unix(),
+		})
+	})
+
+	app.WaitFor("id:recent-photos-strip", 2*time.Second)
+	app.WaitFor("id:recent-photo-p1", 2*time.Second)
+
+	// Expand batch card -> photo thumbnail grid renders.
+	app.Press("id:feed-body-batch-img-1")
+	app.WaitFor("id:batch-photo-grid-batch-img-1", 2*time.Second)
+
+	// Android Direct Share deep link selects target peer.
+	app.Post(func() {
+		inst.selectedHex.Set("")
+		inst.handleIncomingDeepLink("airsend://target/" + peerHex)
+	})
+	app.WaitUntil(2*time.Second, func() bool { return inst.selectedHex.GetUntracked() == peerHex })
+
+	// Desktop-only settings must never leak onto Android.
+	app.Press("id:btn-settings")
+	app.WaitFor("id:settings-sheet", 2*time.Second)
+	if app.Exists("id:switch-clip-sync") || app.Exists("id:switch-save-clip-img") || app.Exists("id:switch-context-menu") {
+		t.Fatal("desktop-only settings leaked onto Android settings sheet")
 	}
 }
