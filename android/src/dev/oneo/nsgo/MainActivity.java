@@ -37,6 +37,9 @@ public final class MainActivity extends Activity {
         app.handle("publish.fill", new FillHost(this));
         app.handle("media.pick", mediaHost.pickHandler());
         app.handle("media.save", mediaHost.saveHandler());
+        app.handle("media.recent", mediaHost.recentHandler());
+        app.handle("media.export_uri", mediaHost.exportUriHandler());
+        app.handle("share.targets", new ShareTargetsHost(this));
         app.attachToEngine(((AirSendApp) getApplication()).engine());
         FillBridge.setView(app);
         setContentView(app, new ViewGroup.LayoutParams(
@@ -55,6 +58,15 @@ public final class MainActivity extends Activity {
         if (intent == null || app == null) return;
         String action = intent.getAction();
         if (Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            if (Build.VERSION.SDK_INT >= 29) {
+                String scId = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID);
+                if (scId != null && scId.startsWith(ShareTargetsHost.SHORTCUT_PREFIX)) {
+                    String hex = scId.substring(ShareTargetsHost.SHORTCUT_PREFIX.length());
+                    if (!hex.isEmpty()) {
+                        app.openLink("airsend://target/" + hex);
+                    }
+                }
+            }
             String mime = Intent.normalizeMimeType(intent.getType());
             if (mime != null) IncomingShare.receive(getApplicationContext(), app, intent, mime);
         } else if (Intent.ACTION_VIEW.equals(action) && intent.getData() != null) {

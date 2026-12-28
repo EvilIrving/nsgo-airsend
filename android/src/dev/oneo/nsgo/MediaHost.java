@@ -1,17 +1,22 @@
 package dev.oneo.nsgo;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.ext.SdkExtensions;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.util.Size;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -250,6 +255,114 @@ final class MediaHost {
             resolver.update(created, done, null, null);
         }
         return created;
+    }
+
+    NsgoView.HostHandler recentHandler() {
+        return (data, reply) -> new Thread(() -> {
+            try {
+                if (!hasPhotoReadPermission()) {
+                    reply.resolve(Map.of("ok", true, "items", List.of()));
+                    return;
+                }
+                int limit = 10;
+                if (data instanceof Map<?, ?> m && m.get("limit") instanceof Number n && n.intValue() > 0) {
+                    limit = Math.min(n.intValue(), 16);
+                }
+                File thumbDir = new File(activity.getCacheDir(), "recent-thumbs");
+                thumbDir.mkdirs();
+                List<Map<String, Object>> out = new ArrayList<>();
+                ContentResolver resolver = activity.getContentResolver();
+                String[] proj = new String[] {
+                    MediaStore.Images.Media._ID,
+                    MediaStore.Images.Media.DISPLAY_NAME
+                };
+                try (Cursor c = resolver.query(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        proj,
+                        null,
+                        null,
+                        MediaStore.Images.Media.DATE_ADDED + " DESC")) {
+                    if (c != null) {
+                        int idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID);
+                        int nameCol = c.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME);
+                        while (c.moveToNext() && out.size() < limit) {
+                            long id = c.getLong(idCol);
+                            String name = nameCol >= 0 ? c.getString(nameCol) : ("IMG_" + id + ".jpg");
+                            if (name == null || name.isEmpty()) name = "IMG_" + id + ".jpg";
+                            Uri contentUri = ContentUris.withAppendedId(
+                                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
+                            File dst = new File(thumbDir, "t_" + id + ".jpg");
+                            if (!dst.exists() || dst.length() == 0) {
+                                Bitmap bmp = null;
+                                if (Build.VERSION.SDK_INT >= 29) {
+                                    try {
+                                        bmp = resolver.loadThumbnail(contentUri, new Size(180, 180), null);
+                                    } catch (Exception ignored) {
+                                    }
+                                }
+                                if (bmp == null) continue;
+                                try (FileOutputStream fos = new FileOutputStream(dst)) {
+                                    bmp.compress(Bitmap.CompressFormat.JPEG, 78, fos);
+                                } finally {
+                                    bmp.recycle();
+                                }
+                            }
+                            out.add(Map.of(
+                                    "id", String.valueOf(id),
+                                    "uri", contentUri.toString(),
+                                    "thumbPath", dst.getAbsolutePath(),
+                                    "name", name));
+                        }
+                    }
+                }
+                reply.resolve(Map.of("ok", true, "items", out));
+            } catch (Exception e) {
+                reply.resolve(Map.of("ok", false, "items", List.of(), "error", String.valueOf(e.getMessage())));
+            }
+        }, "airsend-recent-photos").start();
+    }
+
+    NsgoView.HostHandler exportUriHandler() {
+        return (data, reply) -> new Thread(() -> {
+            try {
+                if (!(data instanceof Map<?, ?> m)) {
+                    reply.resolve(Map.of("ok", false, "error", "bad payload"));
+                    return;
+                }
+                String rawUri = str(m.get("uri"));
+                String name = str(m.get("name"));
+                if (rawUri.isEmpty()) {
+                    reply.resolve(Map.of("ok", false, "error", "empty uri"));
+                    return;
+                }
+                Uri uri = Uri.parse(rawUri);
+                if (name.isEmpty()) name = "photo.jpg";
+                File dir = new File(activity.getCacheDir(), "recent-export");
+                dir.mkdirs();
+                File dst = new File(dir, System.nanoTime() + "_" + new File(name).getName());
+                try (InputStream in = activity.getContentResolver().openInputStream(uri);
+                        OutputStream out = new FileOutputStream(dst)) {
+                    if (in == null) throw new IOException("cannot open media uri");
+                    byte[] buf = new byte[65536];
+                    int r;
+                    while ((r = in.read(buf)) > 0) {
+                        out.write(buf, 0, r);
+                    }
+                }
+                reply.resolve(Map.of("ok", true, "path", dst.getAbsolutePath(), "name", name));
+            } catch (Exception e) {
+                reply.resolve(Map.of("ok", false, "error", String.valueOf(e.getMessage())));
+            }
+        }, "airsend-export-uri").start();
+    }
+
+    private boolean hasPhotoReadPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return activity.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES)
+                    == PackageManager.PERMISSION_GRANTED;
+        }
+        return activity.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
     }
 
     private static String str(Object v) {

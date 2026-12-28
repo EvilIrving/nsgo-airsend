@@ -46,6 +46,7 @@ apple:
   info:
     ITSAppUsesNonExemptEncryption: false
     NSLocalNetworkUsageDescription: Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.
+    NSPhotoLibraryUsageDescription: Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.
     NSPhotoLibraryAddUsageDescription: Saves received photos, videos, and Live Photos to your Photo Library.
     NSBonjourServices:
       - _airpipe._tcp
