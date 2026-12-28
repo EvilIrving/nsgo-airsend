@@ -76,6 +76,7 @@ type sessionCallbacks struct {
 	autoAccept       func() bool
 	canAcceptPeer    func(PeerInfo) bool
 	batchThreshold   func() int
+	lowPower         func() bool
 	onFilesRelocated func(map[string]string)
 	onRTT            func()
 	onHelloUpdate    func(*PeerSession, HelloUpdatePayload)
@@ -128,6 +129,7 @@ type PeerSession struct {
 
 	rttMicros      atomic.Int64
 	lastRecvNano   atomic.Int64
+	pingsSent      atomic.Int64
 	nextStreamID   atomic.Uint32
 	retiring       atomic.Bool
 	pendingCommits atomic.Int32
@@ -281,6 +283,39 @@ func (s *PeerSession) peerEndpoints() []string {
 
 func (s *PeerSession) SinceLastRecv() time.Duration {
 	return time.Since(time.Unix(0, s.lastRecvNano.Load()))
+}
+
+func (s *PeerSession) isLowPower() bool {
+	return s.cb.lowPower != nil && s.cb.lowPower()
+}
+
+func (s *PeerSession) healthyRecvWindow() time.Duration {
+	return 24 * time.Second
+}
+
+func (s *PeerSession) onlineRecvWindow() time.Duration {
+	return 28 * time.Second
+}
+
+func (s *PeerSession) heartbeatPolicy() (pingAfter, idleCutoff, readDeadline time.Duration, maxSilentTicks int) {
+	if s.isLowPower() && !s.HasActiveTransfers() {
+		return 8500 * time.Millisecond, 36 * time.Second, 48 * time.Second, 6
+	}
+	if s.isLowPower() {
+		return 3800 * time.Millisecond, 32 * time.Second, 48 * time.Second, 4
+	}
+	return 3800 * time.Millisecond, 24 * time.Second, 36 * time.Second, 4
+}
+
+func (s *PeerSession) sendPingFrame() {
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], uint64(time.Now().UnixNano()))
+	select {
+	case <-s.done:
+	case s.ctrlCh <- Frame{Type: FramePing, Payload: b[:]}:
+		s.pingsSent.Add(1)
+	default:
+	}
 }
 
 func (s *PeerSession) HasActiveTransfers() bool {
@@ -484,15 +519,7 @@ func (s *PeerSession) writeLoop() {
 }
 
 func (s *PeerSession) pingLoop() {
-	sendPing := func() {
-		var b [8]byte
-		binary.BigEndian.PutUint64(b[:], uint64(time.Now().UnixNano()))
-		select {
-		case s.ctrlCh <- Frame{Type: FramePing, Payload: b[:]}:
-		default:
-		}
-	}
-	sendPing()
+	s.sendPingFrame()
 	t := time.NewTicker(4 * time.Second)
 	defer t.Stop()
 	var silentTicks int
@@ -502,19 +529,21 @@ func (s *PeerSession) pingLoop() {
 			return
 		case <-t.C:
 			since := s.SinceLastRecv()
+			pingAfter, idleCutoff, _, maxSilentTicks := s.heartbeatPolicy()
 			// During heavy multi-GB uploads the receiver's PONG stays fast via ctrlCh,
-			// while give 24s slack so momentary mobile radio power-save transitions do not drop active streams.
-			if since > 24*time.Second {
+			// while idleCutoff gives generous slack for mobile radio power-save transitions.
+			if since > idleCutoff {
 				s.Close()
 				return
 			}
-			// AirPipe v3 Evidence-of-Life heartbeat:
-			// Active transfers or control frames arriving within the 4s window prove liveness with zero ping packets;
-			// while idle, probe once when silent >= 4s and refresh RTT every 16s (4 ticks), cutting idle radio wakeups by 75%.
+			// AirPipe v3 Evidence-of-Life + Low-Power adaptive heartbeat:
+			// Active transfers or control frames arriving within the window prove liveness with zero ping packets;
+			// when low-power mode is active and no streams are in flight, outbound PING cadence relaxes from ~4s to ~12s
+			// while staying well inside both peers' idle disconnect deadlines.
 			silentTicks++
-			if since >= 3800*time.Millisecond || silentTicks >= 4 || s.rttMicros.Load() == 0 {
+			if since >= pingAfter || silentTicks >= maxSilentTicks || s.rttMicros.Load() == 0 {
 				silentTicks = 0
-				sendPing()
+				s.sendPingFrame()
 			}
 		}
 	}
@@ -526,7 +555,8 @@ func (s *PeerSession) readLoop() {
 	scratch := make([]byte, ChunkSize)
 
 	for {
-		_ = s.conn.SetReadDeadline(time.Now().Add(28 * time.Second))
+		_, _, readDeadline, _ := s.heartbeatPolicy()
+		_ = s.conn.SetReadDeadline(time.Now().Add(readDeadline))
 		f, err := readFramePooled(br, scratch)
 		if err != nil {
 			return
@@ -552,7 +582,11 @@ func (s *PeerSession) dispatchFrame(f Frame) {
 			sentNano := int64(binary.BigEndian.Uint64(f.Payload))
 			rtt := time.Since(time.Unix(0, sentNano))
 			if rtt > 0 && rtt < 10*time.Second {
-				prev := s.rttMicros.Swap(rtt.Microseconds())
+				us := rtt.Microseconds()
+				if us == 0 {
+					us = 1
+				}
+				prev := s.rttMicros.Swap(us)
 				if prev == 0 && s.cb.onRTT != nil {
 					s.cb.onRTT()
 				}

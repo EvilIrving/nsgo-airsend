@@ -130,7 +130,7 @@ func (s *IPCServer) writeResp(conn net.Conn, resp IPCResponse) {
 func (s *IPCServer) dispatch(req IPCRequest) IPCResponse {
 	switch req.Op {
 	case "peers":
-		list := s.bus.Peers()
+		list := s.bus.TrustedPeers()
 		out := make([]IPCPeer, 0, len(list))
 		for _, p := range list {
 			out = append(out, IPCPeer{
@@ -287,7 +287,7 @@ func outgoingFiles(paths []string) ([]OutgoingFile, error) {
 }
 
 func (s *IPCServer) resolvePeer(query string) (PeerInfo, error) {
-	list := s.bus.Peers()
+	list := s.bus.TrustedPeers()
 	if len(list) == 0 {
 		return PeerInfo{}, errors.New("no connected peers")
 	}

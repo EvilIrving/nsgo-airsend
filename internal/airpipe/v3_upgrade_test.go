@@ -305,6 +305,11 @@ func TestAirPipeV3ZeroCopyArchiveBatchFramingAndPooling(t *testing.T) {
 	rawWire := append([]byte(nil), wireBuf.Bytes()...)
 	entriesReuse := makeEntries()
 	var rdr bytes.Reader
+	runtime.GC()
+	rdr.Reset(rawWire)
+	if warmIn, werr := readFramePooled(&rdr, scratch); werr == nil {
+		warmIn.releasePool()
+	}
 	var msBefore, msAfter runtime.MemStats
 	runtime.ReadMemStats(&msBefore)
 	const benchRuns = 20

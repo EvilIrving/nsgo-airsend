@@ -65,12 +65,14 @@ type BusConfig struct {
 }
 
 type Bus struct {
-	cfg   BusConfig
-	id    *Identity
-	ln    net.Listener
-	port  atomic.Int64
-	radar *radar
-	p2p   *p2pBridge
+	cfg      BusConfig
+	id       *Identity
+	ln       net.Listener
+	port     atomic.Int64
+	radar    *radar
+	p2p      *p2pBridge
+	adb      *adbBridge
+	lowPower atomic.Bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -143,6 +145,8 @@ func StartBus(cfg BusConfig) (*Bus, error) {
 			b.isEndpointOnline,
 			b.ConnectEndpoint,
 		)
+		b.radar.onlinePeerIDs = b.onlinePeerIDs
+		b.radar.isPeerCoveredForIP = b.isPeerCoveredForIP
 		for _, ep := range cfg.KnownEndpoints {
 			if h, pStr, err := net.SplitHostPort(ep); err == nil {
 				if p, err := strconv.Atoi(pStr); err == nil {
@@ -152,6 +156,7 @@ func StartBus(cfg BusConfig) (*Bus, error) {
 		}
 		_ = b.radar.Start()
 		b.p2p = startPlatformP2P(b)
+		b.adb = startPlatformADB(b)
 		go b.meshWatchdog()
 	}
 	return b, nil
@@ -175,6 +180,9 @@ func (b *Bus) Stop() {
 	b.mu.Unlock()
 
 	b.cancel()
+	if b.adb != nil {
+		b.adb.Stop()
+	}
 	if b.p2p != nil {
 		b.p2p.Stop()
 	}
@@ -205,6 +213,9 @@ func (b *Bus) SuspendSessions() {
 // RoamNow rotates the privacy beacon salt and fires an immediate beacon burst + 320ms subnet sweep
 // on network switch or system wake.
 func (b *Bus) RoamNow() {
+	if b.adb != nil {
+		b.adb.RoamNow()
+	}
 	if b.p2p != nil {
 		b.p2p.RoamNow()
 	}
@@ -223,7 +234,7 @@ func (b *Bus) RoamNow() {
 func (b *Bus) isEndpointCoveredLocked(host string, port int) bool {
 	candTier := EndpointTier(host)
 	for _, s := range b.sessions {
-		if s.retiring.Load() || s.SinceLastRecv() >= 10*time.Second {
+		if s.retiring.Load() || s.SinceLastRecv() >= s.healthyRecvWindow() {
 			continue
 		}
 		if s.ip == host && s.Info().ListenPort == port {
@@ -303,11 +314,25 @@ func (b *Bus) hasHighTierSession() bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, s := range b.sessions {
-		if s.SinceLastRecv() < 10*time.Second && EndpointTier(s.ip) >= 3 {
+		if s.SinceLastRecv() < s.healthyRecvWindow() && EndpointTier(s.ip) >= 3 {
 			return true
 		}
 	}
 	return false
+}
+
+func (b *Bus) pingActiveSessions() {
+	b.mu.Lock()
+	list := make([]*PeerSession, 0, len(b.sessions))
+	for _, s := range b.sessions {
+		if !s.retiring.Load() {
+			list = append(list, s)
+		}
+	}
+	b.mu.Unlock()
+	for _, s := range list {
+		s.sendPingFrame()
+	}
 }
 
 func (b *Bus) admitExternalConn(rawConn net.Conn, outbound bool, serverName string) {
@@ -392,7 +417,14 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 		peerHello.Alias = peerID.Hex()[:8]
 	}
 
-	ip, _, _ := net.SplitHostPort(tlsConn.RemoteAddr().String())
+	ip, remotePortStr, _ := net.SplitHostPort(tlsConn.RemoteAddr().String())
+	if outbound {
+		if remotePort, err := strconv.Atoi(remotePortStr); err == nil && isUSBForwardedPort(remotePort) {
+			if parsed := net.ParseIP(ip); parsed != nil && parsed.IsLoopback() {
+				peerHello.ListenPort = remotePort
+			}
+		}
+	}
 	b.ingestPeerEndpoints(ip, peerHello.ListenPort, peerHello.Endpoints)
 
 	sess := newPeerSession(b.id.ID, peerID, uint8(wireVer), peerHello, ip, tlsConn, outbound, sessionCallbacks{
@@ -401,6 +433,7 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 		autoAccept:       b.cfg.AutoAccept,
 		canAcceptPeer:    b.cfg.CanAcceptPeer,
 		batchThreshold:   func() int { return b.cfg.BatchSubdirThreshold },
+		lowPower:         b.LowPowerMode,
 		onFilesRelocated: b.cfg.OnFilesRelocated,
 		onPublish:        b.cfg.OnPublish,
 		onRTT:            b.emitPeers,
@@ -492,7 +525,7 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 		return
 	}
 	if existing := b.sessions[peerID]; existing != nil {
-		if !existing.retiring.Load() && existing.SinceLastRecv() <= 10*time.Second {
+		if !existing.retiring.Load() && existing.SinceLastRecv() <= existing.healthyRecvWindow() {
 			newTier := EndpointTier(ip)
 			oldTier := EndpointTier(existing.ip)
 			if newTier < oldTier {
@@ -576,7 +609,13 @@ func (b *Bus) ingestPeerEndpoints(observedIP string, listenPort int, advertised 
 		}
 	}
 	if listenPort > 0 && observedIP != "" {
-		remember(observedIP, listenPort)
+		clean := observedIP
+		if i := strings.IndexByte(clean, '%'); i >= 0 {
+			clean = clean[:i]
+		}
+		if ip := net.ParseIP(clean); ip == nil || !ip.IsLoopback() {
+			remember(observedIP, listenPort)
+		}
 	}
 	for i, ep := range advertised {
 		if i >= 16 {
@@ -713,7 +752,7 @@ func (b *Bus) handleInboundPeerMesh(_ *PeerSession, mesh PeerMeshPayload) {
 		existing := b.sessions[pid]
 		b.mu.Unlock()
 		curTier := -1
-		if existing != nil && existing.SinceLastRecv() < 10*time.Second {
+		if existing != nil && existing.SinceLastRecv() < existing.healthyRecvWindow() {
 			curTier = EndpointTier(existing.ip)
 		}
 		for k, ep := range hint.Endpoints {
@@ -775,11 +814,20 @@ func (b *Bus) meshWatchdog() {
 	defer sweepTick.Stop()
 	defer saltTick.Stop()
 
+	var lowPowerBeaconStep int
 	for {
 		select {
 		case <-b.ctx.Done():
 			return
 		case <-beaconTick.C:
+			if b.LowPowerMode() && b.PeerCount() > 0 {
+				lowPowerBeaconStep++
+				if lowPowerBeaconStep%3 != 0 {
+					continue
+				}
+			} else {
+				lowPowerBeaconStep = 0
+			}
 			b.radar.BroadcastBeacon()
 		case <-roamTick.C:
 			sig := endpointSig()
@@ -806,7 +854,32 @@ func (b *Bus) isPeerOnline(id NodeID) bool {
 	b.mu.Lock()
 	s := b.sessions[id]
 	b.mu.Unlock()
-	return s != nil && s.SinceLastRecv() < 12*time.Second
+	return s != nil && s.SinceLastRecv() < s.onlineRecvWindow()
+}
+
+func (b *Bus) onlinePeerIDs() []NodeID {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.sessions) == 0 {
+		return nil
+	}
+	out := make([]NodeID, 0, len(b.sessions))
+	for id, s := range b.sessions {
+		if !s.retiring.Load() && s.SinceLastRecv() < s.onlineRecvWindow() {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (b *Bus) isPeerCoveredForIP(id NodeID, ip string) bool {
+	b.mu.Lock()
+	s := b.sessions[id]
+	b.mu.Unlock()
+	if s == nil || s.retiring.Load() || s.SinceLastRecv() >= s.healthyRecvWindow() {
+		return false
+	}
+	return EndpointTier(ip) <= EndpointTier(s.ip)
 }
 
 // needsBetterLinkSweep reports true when no peers are online OR any online peer is stuck
@@ -865,11 +938,28 @@ func (b *Bus) alias() string {
 	return "AirSend"
 }
 
+func (b *Bus) TrustedPeers() []PeerInfo {
+	all := b.Peers()
+	if b.cfg.CanAcceptPeer == nil {
+		return all
+	}
+	out := make([]PeerInfo, 0, len(all))
+	for _, p := range all {
+		if b.cfg.CanAcceptPeer(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func (b *Bus) targetSessions(target NodeID) []*PeerSession {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !target.IsZero() {
 		if s := b.sessions[target]; s != nil {
+			if b.cfg.CanAcceptPeer != nil && !b.cfg.CanAcceptPeer(s.Info()) {
+				return nil
+			}
 			return []*PeerSession{s}
 		}
 		return nil
@@ -892,7 +982,7 @@ func (b *Bus) waitForPeerSession(ctx context.Context, peerID NodeID, maxWait tim
 	if closed {
 		return nil
 	}
-	if cur != nil && !cur.retiring.Load() && cur.SinceLastRecv() < 12*time.Second {
+	if cur != nil && !cur.retiring.Load() && cur.SinceLastRecv() < cur.onlineRecvWindow() {
 		return cur
 	}
 	if b.radar != nil {
@@ -1342,6 +1432,26 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 		meta   StreamMeta
 		flags  uint16
 		base   int64
+	}
+
+	if len(targets) > 1 {
+		wrapped := make([]OutgoingFile, len(files))
+		copy(wrapped, files)
+		targetCount := int32(len(targets))
+		for idx := range wrapped {
+			origAck := wrapped[idx].OnAck
+			if origAck == nil {
+				continue
+			}
+			var rem atomic.Int32
+			rem.Store(targetCount)
+			wrapped[idx].OnAck = func() {
+				if rem.Add(-1) == 0 {
+					origAck()
+				}
+			}
+		}
+		files = wrapped
 	}
 
 	for _, initialSess := range targets {
@@ -1889,15 +1999,45 @@ func (b *Bus) SendFileChannel(
 		return errors.New("airpipe: no connected peers")
 	}
 
-	// Multi-target broadcast fallback: drain micro-batches through SendFiles
+	// Multi-target broadcast fallback: coalesce Live Photo pairs and ready micro-batches through SendFiles
 	if len(targets) > 1 {
 		idx := 0
+		var pendingPair *OutgoingFile
+		flushBatch := func(batch []OutgoingFile) error {
+			if len(batch) == 0 {
+				return nil
+			}
+			return b.SendFiles(ctx, target, batch, nil)
+		}
 		for f := range stream {
 			idx++
 			if onItemActive != nil {
 				onItemActive(idx, f)
 			}
-			if err := b.SendFiles(ctx, target, []OutgoingFile{f}, nil); err != nil {
+			if pendingPair != nil {
+				prev := *pendingPair
+				pendingPair = nil
+				if prev.GroupID != "" && prev.GroupID == f.GroupID {
+					if err := flushBatch([]OutgoingFile{prev, f}); err != nil {
+						return err
+					}
+					continue
+				}
+				if err := flushBatch([]OutgoingFile{prev}); err != nil {
+					return err
+				}
+			}
+			if strings.HasPrefix(f.GroupID, "live:") && f.SubRole == MediaRoleLiveStill {
+				cp := f
+				pendingPair = &cp
+				continue
+			}
+			if err := flushBatch([]OutgoingFile{f}); err != nil {
+				return err
+			}
+		}
+		if pendingPair != nil {
+			if err := flushBatch([]OutgoingFile{*pendingPair}); err != nil {
 				return err
 			}
 		}

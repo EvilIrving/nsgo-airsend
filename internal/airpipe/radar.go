@@ -26,7 +26,11 @@ import (
 // Passive Wi-Fi observers on cafés/airports/hotels cannot read the device's name
 // or correlate static NodeIDs across sessions; identity, alias, and secondary overlay
 // endpoints are exchanged strictly inside the mutual-TLS 1.3 encrypted tunnel.
-const beaconV3Len = 22
+const (
+	beaconV3Len          = 22
+	beaconEchoCooldown   = 2 * time.Second
+	beaconEchoMaxEntries = 128
+)
 
 type InterfaceNetwork struct {
 	Interface net.Interface
@@ -36,11 +40,15 @@ type InterfaceNetwork struct {
 }
 
 type radar struct {
-	selfID         NodeID
-	tcpPortFn      func() int
-	isOnline       func(NodeID) bool
-	isEndpointLive func(ip string, port int) bool
-	dialPeer       func(ip string, port int)
+	selfID             NodeID
+	tcpPortFn          func() int
+	isOnline           func(NodeID) bool
+	isEndpointLive     func(ip string, port int) bool
+	dialPeer           func(ip string, port int)
+	onlinePeerIDs      func() []NodeID
+	isPeerCoveredForIP func(id NodeID, ip string) bool
+	gatewayTargetsFn   func() []string
+	probePort          int
 
 	bootSalt  [8]byte
 	selfToken [8]byte
@@ -60,6 +68,7 @@ type radar struct {
 	knownIPs   map[string]int // host (IPv4 or IPv6%zone) -> port
 	onlineToks map[[8]byte]NodeID
 	lastDial   map[string]time.Time
+	lastEcho   map[string]time.Time
 	once       sync.Once
 }
 
@@ -98,6 +107,7 @@ func newRadar(
 		knownIPs:       map[string]int{},
 		onlineToks:     map[[8]byte]NodeID{},
 		lastDial:       map[string]time.Time{},
+		lastEcho:       map[string]time.Time{},
 	}
 }
 
@@ -120,8 +130,16 @@ func (r *radar) rememberEndpoint(ip string, port int) {
 	r.mu.Lock()
 	if len(r.knownIPs) >= 64 {
 		if _, exists := r.knownIPs[ip]; !exists {
+			evicted := false
 			for k := range r.knownIPs {
-				if EndpointTier(k) <= 1 {
+				if !strings.HasPrefix(k, "192.168.") && !strings.HasPrefix(k, "10.") && !strings.HasPrefix(k, "172.") {
+					delete(r.knownIPs, k)
+					evicted = true
+					break
+				}
+			}
+			if !evicted {
+				for k := range r.knownIPs {
 					delete(r.knownIPs, k)
 					break
 				}
@@ -264,7 +282,52 @@ func (r *radar) BroadcastBeacon() {
 	}
 }
 
+func (r *radar) targetProbePort() int {
+	if r.probePort > 0 && r.probePort <= 65535 {
+		return r.probePort
+	}
+	return DefaultPort
+}
+
+func (r *radar) gatewayTargets() []string {
+	if r.gatewayTargetsFn != nil {
+		return r.gatewayTargetsFn()
+	}
+	return buildGatewayTargets()
+}
+
+// ProbeGateways immediately TCP-probes active Personal Hotspot / LAN default gateway candidates
+// (.1, .254, and detected system default gateways) without waiting for a full /24 sweep,
+// bypassing mobile hotspot AP broadcast/multicast filtering in <15ms.
+func (r *radar) ProbeGateways(ctx context.Context) {
+	r.mu.Lock()
+	closed := r.closed
+	r.mu.Unlock()
+	if closed {
+		return
+	}
+	gws := r.gatewayTargets()
+	if len(gws) == 0 {
+		return
+	}
+	port := r.targetProbePort()
+	var wg sync.WaitGroup
+	for _, ip := range gws {
+		if ctx.Err() != nil {
+			break
+		}
+		ip := ip
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r.probeTCPAndDial(ctx, ip, port)
+		}()
+	}
+	wg.Wait()
+}
+
 func (r *radar) BurstBeacons(ctx context.Context) {
+	go r.ProbeGateways(ctx)
 	for _, d := range []time.Duration{0, 180 * time.Millisecond, 700 * time.Millisecond} {
 		if d > 0 {
 			select {
@@ -275,6 +338,92 @@ func (r *radar) BurstBeacons(ctx context.Context) {
 		}
 		r.BroadcastBeacon()
 	}
+}
+
+func (r *radar) isBeaconPeerOnline(salt, tok [8]byte, ip string, port int) bool {
+	if r.isEndpointLive != nil && r.isEndpointLive(ip, port) {
+		return true
+	}
+	checkPeer := func(id NodeID) (covered bool, alive bool) {
+		if r.isPeerCoveredForIP != nil {
+			return r.isPeerCoveredForIP(id, ip), r.isOnline == nil || r.isOnline(id)
+		}
+		if r.isOnline != nil {
+			on := r.isOnline(id)
+			return on, on
+		}
+		return false, false
+	}
+
+	r.mu.Lock()
+	cachedID, hasCached := r.onlineToks[tok]
+	r.mu.Unlock()
+	if hasCached {
+		covered, alive := checkPeer(cachedID)
+		if covered {
+			return true
+		}
+		if !alive {
+			r.mu.Lock()
+			if r.onlineToks[tok] == cachedID {
+				delete(r.onlineToks, tok)
+			}
+			r.mu.Unlock()
+		}
+	}
+
+	if r.onlinePeerIDs != nil {
+		for _, id := range r.onlinePeerIDs() {
+			if computeBeaconToken(salt, id) == tok {
+				r.mu.Lock()
+				if len(r.onlineToks) >= beaconEchoMaxEntries {
+					for k := range r.onlineToks {
+						delete(r.onlineToks, k)
+						break
+					}
+				}
+				r.onlineToks[tok] = id
+				r.mu.Unlock()
+				covered, _ := checkPeer(id)
+				return covered
+			}
+		}
+	}
+	return false
+}
+
+func (r *radar) shouldEchoBeacon(srcIP string) bool {
+	if srcIP == "" {
+		return false
+	}
+	now := time.Now()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return false
+	}
+	if prev, ok := r.lastEcho[srcIP]; ok && now.Sub(prev) < beaconEchoCooldown {
+		return false
+	}
+	if len(r.lastEcho) >= beaconEchoMaxEntries {
+		if _, exists := r.lastEcho[srcIP]; !exists {
+			var oldestKey string
+			var oldestTS time.Time
+			for k, ts := range r.lastEcho {
+				if now.Sub(ts) >= beaconEchoCooldown {
+					delete(r.lastEcho, k)
+				} else if oldestKey == "" || ts.Before(oldestTS) {
+					oldestKey = k
+					oldestTS = ts
+				}
+			}
+			if len(r.lastEcho) >= beaconEchoMaxEntries && oldestKey != "" {
+				delete(r.lastEcho, oldestKey)
+			}
+		}
+	}
+	r.lastEcho[srcIP] = now
+	return true
 }
 
 func (r *radar) shouldDialEndpoint(ip string, port int) bool {
@@ -288,10 +437,16 @@ func (r *radar) shouldDialEndpoint(ip string, port int) bool {
 	if prev, ok := r.lastDial[key]; ok && now.Sub(prev) < 800*time.Millisecond {
 		return false
 	}
-	if len(r.lastDial) > 256 {
+	if len(r.lastDial) >= 256 {
 		for k, ts := range r.lastDial {
 			if now.Sub(ts) > 10*time.Second {
 				delete(r.lastDial, k)
+			}
+		}
+		if len(r.lastDial) >= 256 {
+			for k := range r.lastDial {
+				delete(r.lastDial, k)
+				break
 			}
 		}
 	}
@@ -347,6 +502,16 @@ func (r *radar) readLoop(pc net.PacketConn) {
 		copy(tok[:], buf[14:22])
 		if tok == computeBeaconToken(salt, r.selfID) {
 			continue
+		}
+		if r.isBeaconPeerOnline(salt, tok, ip, port) {
+			continue
+		}
+		// Echo a single rate-limited unicast AP03 beacon back to the sender's UDP source socket:
+		// when a sender sits behind an asymmetric stateful host firewall (e.g. Windows Public Firewall
+		// blocking inbound TCP :53319), our unicast UDP reply traverses its outbound UDP pinhole so the
+		// sender immediately learns our listen port and reverse-dials us in <15ms.
+		if r.shouldEchoBeacon(ip) {
+			_, _ = pc.WriteTo(r.encodeBeacon(), udpAddr)
 		}
 		if !r.shouldDialEndpoint(ip, port) {
 			continue
@@ -795,16 +960,143 @@ func LANAddresses() []string {
 	return out
 }
 
-func buildSubnetTargets() []string {
-	nets := PhysicalLANNetworks()
+func parseProcNetRoute(raw []byte) []net.IP {
+	lines := strings.Split(string(raw), "\n")
+	var out []net.IP
+	seen := map[string]bool{}
+	for idx, line := range lines {
+		if idx == 0 {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 4 || fields[1] != "00000000" {
+			continue
+		}
+		flags, err := strconv.ParseUint(fields[3], 16, 32)
+		if err != nil || flags&0x3 != 0x3 {
+			continue
+		}
+		gwVal, err := strconv.ParseUint(fields[2], 16, 32)
+		if err != nil || gwVal == 0 {
+			continue
+		}
+		ip := net.IPv4(byte(gwVal), byte(gwVal>>8), byte(gwVal>>16), byte(gwVal>>24)).To4()
+		if ip == nil || ip.IsUnspecified() || ip.IsLoopback() {
+			continue
+		}
+		s := ip.String()
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, ip)
+		}
+	}
+	return out
+}
+
+func buildGatewayTargets() []string {
+	return buildGatewayTargetsForNets(PhysicalLANNetworks(), systemDefaultGateways())
+}
+
+func buildGatewayTargetsForNets(nets []InterfaceNetwork, sysGateways []net.IP) []string {
+	if len(nets) == 0 {
+		return nil
+	}
 	own := map[string]bool{}
 	for _, n := range nets {
-		own[n.IP.String()] = true
+		if ip4 := n.IP.To4(); ip4 != nil {
+			own[ip4.String()] = true
+		}
 	}
 	seen := map[string]bool{}
 	var out []string
+	add := func(cand net.IP, limitNet *net.IPNet, bcast net.IP) {
+		ip4 := cand.To4()
+		if ip4 == nil || ip4.IsLoopback() || ip4.IsUnspecified() || ip4.IsMulticast() || ip4.Equal(net.IPv4bcast) {
+			return
+		}
+		if limitNet != nil {
+			if !limitNet.Contains(ip4) {
+				return
+			}
+			if netBase := limitNet.IP.To4(); netBase != nil && ip4.Equal(netBase) {
+				return
+			}
+		}
+		if bcast4 := bcast.To4(); bcast4 != nil && ip4.Equal(bcast4) {
+			return
+		}
+		s := ip4.String()
+		if own[s] || seen[s] {
+			return
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+
+	// 1. Detected OS default gateways matching an active physical LAN / Personal Hotspot subnet
+	for _, gw := range sysGateways {
+		gw4 := gw.To4()
+		if gw4 == nil {
+			continue
+		}
+		for _, n := range nets {
+			if n.IPNet != nil && n.IPNet.Contains(gw4) {
+				add(gw4, n.IPNet, n.Broadcast)
+				break
+			}
+		}
+	}
+
+	// 2. Per-interface hotspot/router gateway candidates (.1, .254, and CIDR boundary hosts)
 	for _, n := range nets {
-		base := n.IP.Mask(net.CIDRMask(24, 32))
+		ip4 := n.IP.To4()
+		if ip4 == nil {
+			continue
+		}
+		if n.IPNet != nil {
+			if nb := n.IPNet.IP.To4(); nb != nil && nb[3] < 254 {
+				add(net.IPv4(nb[0], nb[1], nb[2], nb[3]+1), n.IPNet, n.Broadcast)
+			}
+		}
+		base := ip4.Mask(net.CIDRMask(24, 32))
+		add(net.IPv4(base[0], base[1], base[2], 1), n.IPNet, n.Broadcast)
+		add(net.IPv4(base[0], base[1], base[2], 254), n.IPNet, n.Broadcast)
+		if b4 := n.Broadcast.To4(); b4 != nil && b4[3] > 1 {
+			add(net.IPv4(b4[0], b4[1], b4[2], b4[3]-1), n.IPNet, n.Broadcast)
+		}
+	}
+	return out
+}
+
+func buildSubnetTargets() []string {
+	return buildSubnetTargetsForNets(PhysicalLANNetworks(), systemDefaultGateways())
+}
+
+func buildSubnetTargetsForNets(nets []InterfaceNetwork, sysGateways []net.IP) []string {
+	own := map[string]bool{}
+	for _, n := range nets {
+		if ip4 := n.IP.To4(); ip4 != nil {
+			own[ip4.String()] = true
+		}
+	}
+	seen := map[string]bool{}
+	gws := buildGatewayTargetsForNets(nets, sysGateways)
+	out := make([]string, 0, min(len(gws)+254, 512))
+	for _, gw := range gws {
+		if !own[gw] && !seen[gw] {
+			seen[gw] = true
+			out = append(out, gw)
+			if len(out) >= 512 {
+				return out
+			}
+		}
+	}
+	for _, n := range nets {
+		ip4 := n.IP.To4()
+		if ip4 == nil {
+			continue
+		}
+		base := ip4.Mask(net.CIDRMask(24, 32))
 		for i := 1; i < 255; i++ {
 			cand := net.IPv4(base[0], base[1], base[2], byte(i)).String()
 			if own[cand] || seen[cand] {

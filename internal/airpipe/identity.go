@@ -127,9 +127,10 @@ func identityFromKey(priv ed25519.PrivateKey) (*Identity, error) {
 
 func (id *Identity) initTLSConfigs() {
 	id.tlsMu.Do(func() {
-		// CurvePreferences puts X25519 first for fast constant-time ECDHE;
-		// ClientSessionCache enables 1-RTT TLS 1.3 PSK session resumption across hotspot/Wi-Fi roams,
-		// while VerifyConnection still enforces mutual Ed25519 peer certificate authentication on every session.
+		// CurvePreferences puts hybrid post-quantum X25519MLKEM768 first while falling back cleanly
+		// to classical X25519 and P-256; ClientSessionCache enables 1-RTT TLS 1.3 PSK session resumption
+		// across hotspot/Wi-Fi roams, while VerifyConnection enforces mutual Ed25519 authentication on every session.
+		curves := []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}
 		verifyPeer := func(raw [][]byte, _ [][]*x509.Certificate) error {
 			_, err := verifyEd25519Cert(raw)
 			return err
@@ -143,7 +144,7 @@ func (id *Identity) initTLSConfigs() {
 			ClientAuth:            tls.RequireAnyClientCert,
 			MinVersion:            tls.VersionTLS13,
 			MaxVersion:            tls.VersionTLS13,
-			CurvePreferences:      []tls.CurveID{tls.X25519, tls.CurveP256},
+			CurvePreferences:      curves,
 			NextProtos:            []string{ALPNV3},
 			VerifyPeerCertificate: verifyPeer,
 			VerifyConnection:      verifyConn,
@@ -153,7 +154,7 @@ func (id *Identity) initTLSConfigs() {
 			InsecureSkipVerify:    true,
 			MinVersion:            tls.VersionTLS13,
 			MaxVersion:            tls.VersionTLS13,
-			CurvePreferences:      []tls.CurveID{tls.X25519, tls.CurveP256},
+			CurvePreferences:      curves,
 			NextProtos:            []string{ALPNV3},
 			ClientSessionCache:    tls.NewLRUClientSessionCache(32),
 			GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
