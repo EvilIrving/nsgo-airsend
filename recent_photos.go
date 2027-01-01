@@ -116,7 +116,7 @@ func (a *airApp) refreshRecentPhotos() {
 		return
 	}
 	if a.cx.Env().OS() == core.OSAndroid && a.cx.HasHost() {
-		a.cx.CallHost("media.recent", map[string]any{"limit": 12}, func(resp any, err error) {
+		a.callHostRoot("media.recent", map[string]any{"limit": 12}, func(resp any, err error) {
 			defer a.recentRefreshBusy.Store(false)
 			if err != nil || a.shuttingDown.Load() {
 				return
@@ -181,7 +181,7 @@ func (a *airApp) requestRecentPhotosPermission() {
 	}
 	a.haptic(core.HapticSelection)
 	if a.cx.Env().OS() == core.OSAndroid && a.cx.HasHost() {
-		a.cx.CallHost("media.request_perm", map[string]any{}, func(resp any, err error) {
+		a.callHostRoot("media.request_perm", map[string]any{}, func(resp any, err error) {
 			a.cx.Post(func() {
 				if err == nil {
 					if m, ok := resp.(map[string]any); ok {
@@ -327,7 +327,7 @@ func (a *airApp) sendSelectedRecentPhotos() {
 				continue
 			}
 			wg.Add(1)
-			a.cx.CallHost("media.export_uri", map[string]any{"uri": item.URI, "name": item.Name, "modUnix": item.ModUnix}, func(resp any, err error) {
+			a.callHostRoot("media.export_uri", map[string]any{"uri": item.URI, "name": item.Name, "modUnix": item.ModUnix}, func(resp any, err error) {
 				defer wg.Done()
 				if err != nil {
 					return

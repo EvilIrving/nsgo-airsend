@@ -2388,6 +2388,15 @@ func (a *airApp) afterRoot(d time.Duration, fn func()) func() bool {
 	return stop
 }
 
+// callHostRoot invokes CallHost bound to the root app scope a.cx instead of whatever
+// transient Dynamic/Show/event-handler scope is currently executing, preventing NSGo from
+// dropping host replies when a signal write disposes the triggering Dynamic scope.
+func (a *airApp) callHostRoot(name string, data any, done func(result any, err error)) {
+	a.cx.Run(func() {
+		a.cx.CallHost(name, data, done)
+	})
+}
+
 func (a *airApp) showUndoBanner(msg string, undo func()) {
 	gen := a.undoBannerGen.Add(1)
 	a.undoBanner.Set(&undoBannerState{Message: msg, Undo: undo})
@@ -2820,7 +2829,7 @@ func (a *airApp) pickAndSendPhotos() {
 		return
 	}
 	if a.cx.Env().OS() == core.OSAndroid && a.cx.HasHost() {
-		a.cx.CallHost("media.pick", map[string]any{"limit": 500}, func(res any, err error) {
+		a.callHostRoot("media.pick", map[string]any{"limit": 500}, func(res any, err error) {
 			a.cx.Post(func() {
 				if err != nil {
 					a.haptic(core.HapticError)

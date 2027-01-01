@@ -24,7 +24,7 @@ func (a *airApp) syncAndroidShareTargets(peers []airpipe.PeerInfo) {
 			"platform": p.Platform,
 		})
 	}
-	a.cx.CallHost("share.targets", map[string]any{"targets": targets}, nil)
+	a.callHostRoot("share.targets", map[string]any{"targets": targets}, nil)
 }
 
 func (a *airApp) handleIncomingDeepLink(raw string) {

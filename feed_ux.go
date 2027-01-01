@@ -513,7 +513,7 @@ func (a *airApp) openFeedFileRef(path, uri, assetID, title string) {
 		}
 		sf.Path = ""
 		if sf.URI != "" && a.cx.HasHost() {
-			a.cx.CallHost("media.export_uri", map[string]any{"uri": sf.URI, "name": sf.Name}, func(resp any, err error) {
+			a.callHostRoot("media.export_uri", map[string]any{"uri": sf.URI, "name": sf.Name}, func(resp any, err error) {
 				a.cx.Post(func() {
 					var expPath string
 					if err == nil {

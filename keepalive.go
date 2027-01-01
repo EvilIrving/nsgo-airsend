@@ -133,7 +133,7 @@ func (a *airApp) refreshAndroidBackgroundPermissions() {
 	if a.offline || !isAndroidRuntime(a.cx) {
 		return
 	}
-	a.cx.CallHost("bg.permissions", map[string]any{"action": "status"}, func(res any, err error) {
+	a.callHostRoot("bg.permissions", map[string]any{"action": "status"}, func(res any, err error) {
 		if err != nil {
 			return
 		}
@@ -155,7 +155,7 @@ func (a *airApp) requestIgnoreBatteryOptimization() {
 		return
 	}
 	a.haptic(core.HapticSelection)
-	a.cx.CallHost("bg.permissions", map[string]any{"action": "request_battery"}, func(_ any, _ error) {
+	a.callHostRoot("bg.permissions", map[string]any{"action": "request_battery"}, func(_ any, _ error) {
 		a.refreshAndroidBackgroundPermissions()
 	})
 }
@@ -165,7 +165,7 @@ func (a *airApp) openAndroidBackgroundSettings() {
 		return
 	}
 	a.haptic(core.HapticSelection)
-	a.cx.CallHost("bg.permissions", map[string]any{"action": "open_autostart"}, func(_ any, _ error) {
+	a.callHostRoot("bg.permissions", map[string]any{"action": "open_autostart"}, func(_ any, _ error) {
 		a.refreshAndroidBackgroundPermissions()
 	})
 }
@@ -268,7 +268,7 @@ func (a *airApp) setAndroidMulticastLock(hold bool) {
 	if a.offline || !isAndroidRuntime(a.cx) || !a.cx.HasHost() {
 		return
 	}
-	a.cx.CallHost("multicast.lock", map[string]any{"hold": hold}, nil)
+	a.callHostRoot("multicast.lock", map[string]any{"hold": hold}, nil)
 }
 
 func (a *airApp) openAndroidNotificationSettings() {
@@ -277,7 +277,7 @@ func (a *airApp) openAndroidNotificationSettings() {
 	}
 	a.haptic(core.HapticSelection)
 	if a.cx.HasHost() {
-		a.cx.CallHost("bg.permissions", map[string]any{"action": "open_notifications"}, func(_ any, _ error) {
+		a.callHostRoot("bg.permissions", map[string]any{"action": "open_notifications"}, func(_ any, _ error) {
 			a.refreshPermissionStates()
 		})
 		return

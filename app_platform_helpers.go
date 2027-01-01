@@ -485,7 +485,7 @@ func (a *airApp) migrateReceivedFilesToAndroidPublicDownloads(feedID string, rfs
 			mime = airpipe.GuessMIME(rel)
 		}
 		origPath := rf.Path
-		a.cx.CallHost("files.save_download", map[string]any{
+		a.callHostRoot("files.save_download", map[string]any{
 			"path":    origPath,
 			"relPath": rel,
 			"mime":    mime,

@@ -192,7 +192,7 @@ func (a *airApp) fillViaHost(pp *pendingPublish) bool {
 		"files":   slices.Clone(pp.files),
 		"rules":   a.publishRuleFor(d.Target),
 	}
-	a.cx.CallHost("publish.fill", payload, func(result any, err error) {
+	a.callHostRoot("publish.fill", payload, func(result any, err error) {
 		accepted := false
 		if err == nil {
 			if m, ok := result.(map[string]any); ok {
