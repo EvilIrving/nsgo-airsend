@@ -242,20 +242,25 @@ func (a *airApp) toggleRecentPhotoSelection(id string) {
 		return
 	}
 	a.haptic(core.HapticSelection)
-	a.selectedRecentIDs.Update(func(cur []string) []string {
-		if idx := slices.Index(cur, id); idx >= 0 {
-			next := slices.Clone(cur)
-			return slices.Delete(next, idx, idx+1)
-		}
-		next := make([]string, len(cur)+1)
+	cur := a.selectedRecentIDs.GetUntracked()
+	var next []string
+	if idx := slices.Index(cur, id); idx >= 0 {
+		cp := slices.Clone(cur)
+		next = slices.Delete(cp, idx, idx+1)
+	} else {
+		next = make([]string, len(cur)+1)
 		copy(next, cur)
 		next[len(cur)] = id
-		return next
-	})
+	}
+	if (len(cur) > 0) != (len(next) > 0) {
+		triggerComposerHeroTransition(a.cx, len(next) > 0)
+	}
+	a.selectedRecentIDs.Set(next)
 }
 
 func (a *airApp) clearRecentPhotoSelection() {
 	if len(a.selectedRecentIDs.GetUntracked()) > 0 {
+		triggerComposerHeroTransition(a.cx, false)
 		a.selectedRecentIDs.Set(nil)
 	}
 }
@@ -281,9 +286,11 @@ func (a *airApp) sendSelectedRecentPhotos() {
 		}
 	}
 	if len(chosen) == 0 {
+		triggerComposerHeroTransition(a.cx, false)
 		a.selectedRecentIDs.Set(nil)
 		return
 	}
+	triggerComposerHeroTransition(a.cx, false)
 	a.selectedRecentIDs.Set(nil)
 	for _, it := range chosen {
 		a.markRecentPhotoSent(it.ID)

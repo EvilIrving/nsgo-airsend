@@ -381,7 +381,8 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 				var pasteNode core.Node
 				if a.composerSentOK.Get() {
 					pasteNode = core.View{
-						TestID: "btn-send-ok",
+						TestID:  "btn-send-ok",
+						MatchID: pasteSendHeroMatchID,
 						Style: core.Style{
 							Direction:      core.Row,
 							AlignItems:     core.AlignCenter,
@@ -391,19 +392,75 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 							CornerRadius:   7,
 							BorderCurve:    core.BorderCurveContinuous,
 							Background:     core.RGB(0x28cd41),
+							Overflow:       core.Hidden,
 							Transition:     expressiveTransition(cx),
 						},
 						Children: []core.Node{ui.IconOf(lucide.Check, 14, func() core.Color { return core.RGB(0xffffff) })},
 					}
 				} else {
-					pasteNode = deckActionBtn(
-						"btn-send-clipboard",
-						true,
-						lucide.ClipboardPaste,
-						func() string { return locales.MobilePasteBtn(cx) },
-						pasteShortcutLabel(cx),
-						a.manualPushClipboard,
-					)
+					pasteLabel := func() string { return locales.MobilePasteBtn(cx) }
+					pasteBadge := pasteShortcutLabel(cx)
+					pasteNode = core.View{
+						TestID:    "btn-send-clipboard",
+						MatchID:   pasteSendHeroMatchID,
+						Role:      core.RoleButton,
+						LabelFunc: pasteLabel,
+						Disabled:  noTarget,
+						OnPress: func(core.PressEvent) {
+							if noTarget() {
+								return
+							}
+							a.manualPushClipboard()
+						},
+						Style: core.Style{
+							Direction:      core.Row,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+							Gap:            4.5,
+							Height:         core.Pt(28),
+							Padding:        core.Symmetric(0, 9.5),
+							CornerRadius:   7,
+							BorderCurve:    core.BorderCurveContinuous,
+							BorderWidth:    1,
+							FlexShrink:     core.Shrink(1),
+							MinWidth:       core.Pt(0),
+							Overflow:       core.Hidden,
+							Cursor:         core.CursorPointer,
+							Transition:     tactileTransition(cx),
+						},
+						StyleFunc: func() core.Style {
+							if noTarget() {
+								return core.Style{
+									Background:  colors.Surface(),
+									BorderColor: colors.Border(),
+									Opacity:     core.Alpha(0.45),
+									Cursor:      core.CursorDefault,
+								}
+							}
+							bg := colors.Text()
+							return core.Style{
+								Background:  bg,
+								BorderColor: bg,
+								Hover:       &core.Style{Background: bg.Faded(0.88)},
+								Active:      &core.Style{Transform: tactilePressTransform(cx)},
+							}
+						},
+						Children: []core.Node{
+							ui.IconOf(lucide.ClipboardPaste, 13, colors.Background),
+							core.Text{
+								ContentFunc: pasteLabel,
+								MaxLines:    1,
+								Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+								StyleFunc:   ui.Colored(colors.Background),
+							},
+							core.Text{
+								Content:   pasteBadge,
+								MaxLines:  1,
+								Style:     core.Style{FontSize: 10, FontWeight: core.FontWeightMedium, FlexShrink: core.NoShrink},
+								StyleFunc: ui.Colored(func() core.Color { return colors.Background().Faded(0.72) }),
+							},
+						},
+					}
 				}
 
 				return core.Group{
@@ -604,8 +661,8 @@ func (a *airApp) renderFullTextSheet(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
 	prof := surfaceProfileOf(cx)
 	return ui.Dialog{
-		TestID:    "full-text-sheet",
-		Open:      func() bool { return a.fullTextItem.Get() != nil },
+		TestID: "full-text-sheet",
+		Open:   func() bool { return a.fullTextItem.Get() != nil },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				a.fullTextItem.Set(nil)

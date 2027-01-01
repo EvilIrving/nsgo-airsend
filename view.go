@@ -352,9 +352,8 @@ func (a *airApp) renderSurface(cx *core.Scope, compactPanel bool) core.Node {
 				a.settingsOpen.Set(false)
 			case a.isWritingUntracked():
 				a.closeTextComposer(true)
-			case a.feedSearchOpen.GetUntracked() || a.feedSearch.GetUntracked() != "":
-				a.feedSearch.Set("")
-				a.feedSearchOpen.Set(false)
+			case a.isFeedSearchActiveUntracked():
+				a.closeFeedSearch()
 			}
 		})
 		if desktop.CanQuickLook(cx) {
@@ -1144,6 +1143,13 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 	}
 	peerTopology := core.NewMemo(cx, func() string {
 		var b strings.Builder
+		pr := a.prefs.Get()
+		if pr.ManualSingleTarget {
+			b.WriteString("M1\n")
+		}
+		if pr.trustedDirectSendEnabled() {
+			b.WriteString("TD1\n")
+		}
 		for _, p := range a.visibleTrustedPeersTracked() {
 			b.WriteString(p.ID.Hex())
 			b.WriteByte(0)
@@ -1174,7 +1180,13 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 		return b.String()
 	})
 
-	pill := func(testID, dropTargetHex string, icon func() *core.SVG, labelFn func() string, activeFn func() bool, peer *airpipe.PeerInfo, onPress func()) core.Node {
+	type trackedPill struct {
+		ref    *core.Ref
+		active func() bool
+	}
+
+	pill := func(testID, dropTargetHex string, icon func() *core.SVG, labelFn func() string, activeFn func() bool, peer *airpipe.PeerInfo, onPress func()) (core.Node, trackedPill) {
+		var faceRef core.Ref
 		dragHover := core.NewSignal(cx, false)
 		var children []core.Node
 		if peer != nil {
@@ -1192,15 +1204,15 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 			ContentFunc: labelFn,
 			MaxLines:    1,
 			Style:       core.Style{FontSize: m.subSize, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, MaxWidth: core.Pt(126)},
-				StyleFunc: func() core.Style {
-					if activeFn() || dragHover.Get() {
-						if m.touch {
-							return core.Style{Color: colors.Background()}
-						}
-						return core.Style{Color: colors.Text()}
+			StyleFunc: func() core.Style {
+				if activeFn() || dragHover.Get() {
+					if m.touch {
+						return core.Style{Color: colors.Background()}
 					}
-					return core.Style{Color: colors.Muted()}
-				},
+					return core.Style{Color: colors.Text()}
+				}
+				return core.Style{Color: colors.Muted()}
+			},
 		})
 		if peer != nil {
 			if badge := renderPeerLinkBadge(cx, *peer); badge != nil {
@@ -1237,14 +1249,21 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 			}
 		}
 		faceStyleFn := func() core.Style {
-			if activeFn() || dragHover.Get() {
+			if activeFn() {
 				if m.touch {
-					bg := colors.Text()
 					return core.Style{
-						Background:  bg,
-						BorderColor: bg,
+						Background:  core.Transparent,
+						BorderColor: core.Transparent,
 					}
 				}
+				return core.Style{
+					Background:  core.Transparent,
+					BorderColor: core.Transparent,
+					Hover:       &core.Style{Shadows: ui.FinOf(cx).Raised().Shadows},
+					Active:      &core.Style{Transform: tactilePressTransform(cx)},
+				}
+			}
+			if dragHover.Get() && !m.touch {
 				return core.Style{
 					Background:  ui.TintsOf(cx).Accent().Over(colors.Surface()),
 					BorderColor: colors.Accent(),
@@ -1254,12 +1273,12 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 			}
 			if m.touch {
 				return core.Style{
-					Background:  colors.Surface(),
+					Background:  core.Transparent,
 					BorderColor: colors.Border(),
 				}
 			}
 			return core.Style{
-				Background:  colors.Surface(),
+				Background:  core.Transparent,
 				BorderColor: colors.Border(),
 				Hover:       &core.Style{Background: colors.Hover().Over(colors.Surface()), Shadows: ui.FinOf(cx).Raised().Shadows},
 				Active:      &core.Style{Transform: tactilePressTransform(cx)},
@@ -1287,6 +1306,7 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 				},
 				Children: []core.Node{
 					core.View{
+						Ref: &faceRef,
 						Style: core.Style{
 							Direction:    core.Row,
 							AlignItems:   core.AlignCenter,
@@ -1303,6 +1323,7 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 			}
 		} else {
 			btn = base.Button{
+				Ref:       &faceRef,
 				TestID:    testID,
 				LabelFunc: labelFn,
 				OnPress:   func(core.PressEvent) { onPress() },
@@ -1326,8 +1347,9 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 			pCopy := *peer
 			node = a.wrapPeerTrustContextMenu(cx, pCopy, btn)
 		}
+		tp := trackedPill{ref: &faceRef, active: activeFn}
 		if !surfaceProfileOf(cx).CanDragFiles {
-			return node
+			return node, tp
 		}
 		return core.View{
 			Style:           core.Style{FlexShrink: core.NoShrink},
@@ -1338,7 +1360,7 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 				a.dropURIsToPeer(uris, dropTargetHex)
 			},
 			Children: []core.Node{node},
-		}
+		}, tp
 	}
 
 	return core.Scroll{
@@ -1349,157 +1371,223 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				_ = peerTopology.Get()
-				list := core.Untracked(cx, a.visibleTrustedPeersTracked)
-				sleepList := core.Untracked(cx, a.sleepingTrustedPeersUntracked)
-				pills := make([]core.Node, 0, len(list)+len(sleepList)+1)
-				if !a.prefs.Get().ManualSingleTarget && a.prefs.Get().trustedDirectSendEnabled() && len(a.explicitTrustedPeersTracked()) > 1 {
-					pills = append(pills, pill(
-						"peer-all",
-						"",
-						lucide.Layers,
-						func() string { return locales.AllPeersChip(cx, fmt.Sprintf("%d", len(a.explicitTrustedPeersTracked()))) },
-						func() bool { return a.selectedHex.Get() == "" },
-						nil,
-						func() { a.selectPeer("") },
-					))
-				}
-				for _, p := range list {
-					peer := p
-					hexID := peer.ID.Hex()
-					reconn := a.isPeerReconnectingUntracked(hexID)
-					labelFn := func() string {
-						if reconn {
-							return peer.Alias + " · " + locales.PeerReconnecting(cx)
-						}
-						return peer.Alias
+				return core.Untracked(cx, func() core.Node {
+					list := a.visibleTrustedPeersTracked()
+					sleepList := a.sleepingTrustedPeersUntracked()
+					pr := a.prefs.GetUntracked()
+					explicitTrustedCount := len(a.explicitTrustedPeersTracked())
+					pills := make([]core.Node, 0, len(list)+len(sleepList)+2)
+					tracked := make([]trackedPill, 0, len(list)+len(sleepList)+1)
+					if !pr.ManualSingleTarget && pr.trustedDirectSendEnabled() && explicitTrustedCount > 1 {
+						n, tp := pill(
+							"peer-all",
+							"",
+							lucide.Layers,
+							func() string {
+								return locales.AllPeersChip(cx, fmt.Sprintf("%d", len(a.explicitTrustedPeersTracked())))
+							},
+							func() bool { return a.selectedHex.Get() == "" },
+							nil,
+							func() { a.selectPeer("") },
+						)
+						pills = append(pills, n)
+						tracked = append(tracked, tp)
 					}
-					pills = append(pills, pill(
-						"peer-"+hexID,
-						hexID,
-						peerIcon(peer),
-						labelFn,
-						func() bool {
-							sel := a.selectedHex.Get()
-							if sel == "" && !a.prefs.Get().ManualSingleTarget && a.prefs.Get().trustedDirectSendEnabled() && a.isExplicitlyTrustedTracked(hexID) {
-								return len(a.explicitTrustedPeersTracked()) == 1
+					for _, p := range list {
+						peer := p
+						hexID := peer.ID.Hex()
+						reconn := a.isPeerReconnectingUntracked(hexID)
+						labelFn := func() string {
+							if reconn {
+								return peer.Alias + " · " + locales.PeerReconnecting(cx)
 							}
-							return sel == hexID
-						},
-						&peer,
-						func() { a.selectPeer(hexID) },
-					))
-				}
-				for _, sp := range sleepList {
-					sleep := sp
-					hexID := sleep.HexID
-					isOnly := len(list) == 0 && len(sleepList) == 1 && !a.prefs.Get().ManualSingleTarget
-					sleepKids := []core.Node{
-						core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 99, Background: core.RGB(0x8e939e), FlexShrink: core.NoShrink}},
-						core.Text{
-							Content:  sleep.Alias,
-							MaxLines: 1,
-							Style:    core.Style{FontSize: m.subSize, FontWeight: core.FontWeightSemibold, MaxWidth: core.Pt(104)},
-							StyleFunc: func() core.Style {
+							return peer.Alias
+						}
+						n, tp := pill(
+							"peer-"+hexID,
+							hexID,
+							peerIcon(peer),
+							labelFn,
+							func() bool {
 								sel := a.selectedHex.Get()
-								active := sel == hexID || (isOnly && sel == "")
-								if active && m.touch {
-									return core.Style{Color: colors.Background()}
+								curPr := a.prefs.Get()
+								if sel == "" && !curPr.ManualSingleTarget && curPr.trustedDirectSendEnabled() && a.isExplicitlyTrustedTracked(hexID) {
+									return len(a.explicitTrustedPeersTracked()) == 1
 								}
-								return core.Style{Color: colors.Text()}
+								return sel == hexID
 							},
-						},
-						core.Text{
-							ContentFunc: func() string { return locales.PeerSleeping(cx) },
-							MaxLines:    1,
-							Style:       core.Style{FontSize: 10},
-							StyleFunc: func() core.Style {
-								sel := a.selectedHex.Get()
-								active := sel == hexID || (isOnly && sel == "")
-								if active && m.touch {
-									return core.Style{Color: colors.Background().Faded(0.68)}
-								}
-								return core.Style{Color: colors.Muted()}
-							},
-						},
+							&peer,
+							func() { a.selectPeer(hexID) },
+						)
+						pills = append(pills, n)
+						tracked = append(tracked, tp)
 					}
-					sleepFaceStyle := func() core.Style {
-						sel := a.selectedHex.Get()
-						active := sel == hexID || (isOnly && sel == "")
-						if active {
-							if m.touch {
-								bg := colors.Text()
-								return core.Style{Background: bg, BorderColor: bg}
+					for _, sp := range sleepList {
+						sleep := sp
+						hexID := sleep.HexID
+						isOnly := len(list) == 0 && len(sleepList) == 1 && !pr.ManualSingleTarget
+						var sleepRef core.Ref
+						sleepActive := func() bool {
+							sel := a.selectedHex.Get()
+							return sel == hexID || (isOnly && sel == "")
+						}
+						sleepKids := []core.Node{
+							core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 99, Background: core.RGB(0x8e939e), FlexShrink: core.NoShrink}},
+							core.Text{
+								Content:  sleep.Alias,
+								MaxLines: 1,
+								Style:    core.Style{FontSize: m.subSize, FontWeight: core.FontWeightSemibold, MaxWidth: core.Pt(104)},
+								StyleFunc: func() core.Style {
+									if sleepActive() && m.touch {
+										return core.Style{Color: colors.Background()}
+									}
+									return core.Style{Color: colors.Text()}
+								},
+							},
+							core.Text{
+								ContentFunc: func() string { return locales.PeerSleeping(cx) },
+								MaxLines:    1,
+								Style:       core.Style{FontSize: 10},
+								StyleFunc: func() core.Style {
+									if sleepActive() && m.touch {
+										return core.Style{Color: colors.Background().Faded(0.68)}
+									}
+									return core.Style{Color: colors.Muted()}
+								},
+							},
+						}
+						sleepFaceStyle := func() core.Style {
+							if sleepActive() {
+								return core.Style{
+									Background:  core.Transparent,
+									BorderColor: core.Transparent,
+								}
 							}
 							return core.Style{
+								Background:  core.Transparent,
+								BorderColor: colors.Border(),
+							}
+						}
+						if m.touch {
+							pills = append(pills, base.Button{
+								TestID: "peer-sleep-" + hexID,
+								LabelFunc: func() string {
+									return sleep.Alias + " · " + locales.PeerSleeping(cx)
+								},
+								OnPress: func(core.PressEvent) { a.selectPeer(hexID) },
+								Style: core.Style{
+									MinHeight:      core.Pt(m.btnHeight),
+									MinWidth:       core.Pt(m.btnHeight),
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+									FlexShrink:     core.NoShrink,
+								},
+								Children: []core.Node{
+									core.View{
+										Ref: &sleepRef,
+										Style: core.Style{
+											Direction:    core.Row,
+											AlignItems:   core.AlignCenter,
+											Gap:          5,
+											Height:       core.Pt(29),
+											Padding:      core.Symmetric(0, 9.5),
+											CornerRadius: 999,
+											BorderWidth:  1,
+										},
+										StyleFunc: sleepFaceStyle,
+										Children:  sleepKids,
+									},
+								},
+							})
+						} else {
+							pills = append(pills, base.Button{
+								Ref:    &sleepRef,
+								TestID: "peer-sleep-" + hexID,
+								LabelFunc: func() string {
+									return sleep.Alias + " · " + locales.PeerSleeping(cx)
+								},
+								OnPress: func(core.PressEvent) { a.selectPeer(hexID) },
+								Style: core.Style{
+									Direction:    core.Row,
+									AlignItems:   core.AlignCenter,
+									Gap:          5,
+									Height:       core.Pt(27),
+									Padding:      core.Symmetric(0, 9),
+									CornerRadius: 999,
+									BorderWidth:  1,
+									FlexShrink:   core.NoShrink,
+								},
+								StyleFunc: sleepFaceStyle,
+								Children:  sleepKids,
+							})
+						}
+						tracked = append(tracked, trackedPill{ref: &sleepRef, active: sleepActive})
+					}
+
+					activeTargetRef := func() *core.Ref {
+						for i := range tracked {
+							if tracked[i].active() {
+								return tracked[i].ref
+							}
+						}
+						return nil
+					}
+					indicatorH := core.Points(27)
+					indicatorTop := core.Points(0)
+					if m.touch {
+						indicatorH = 29
+						indicatorTop = (m.btnHeight - indicatorH) / 2
+					}
+					indicator := core.View{
+						TestID:           "mesh-active-indicator",
+						PointerEvents:    core.PointerEventsNone,
+						Follow:           activeTargetRef,
+						FollowTransition: peerIndicatorFollowTransition(cx),
+						Style: core.Style{
+							Position:     core.Absolute,
+							Top:          core.Pt(indicatorTop),
+							Left:         core.Pt(0),
+							Width:        core.Pt(0),
+							Height:       core.Pt(indicatorH),
+							CornerRadius: 999,
+							BorderWidth:  1,
+						},
+						StyleFunc: func() core.Style {
+							if activeTargetRef() == nil {
+								return core.Style{
+									Opacity:     core.Alpha(0),
+									Background:  core.Transparent,
+									BorderColor: core.Transparent,
+								}
+							}
+							if m.touch {
+								bg := colors.Text()
+								return core.Style{
+									Opacity:     core.Alpha(1),
+									Background:  bg,
+									BorderColor: bg,
+								}
+							}
+							return core.Style{
+								Opacity:     core.Alpha(1),
 								Background:  ui.TintsOf(cx).Accent().Over(colors.Surface()),
 								BorderColor: colors.Accent(),
 							}
-						}
-						return core.Style{
-							Background:  colors.Surface().Faded(0.86),
-							BorderColor: colors.Border(),
-						}
+						},
 					}
+
+					pillGap := core.Points(5)
 					if m.touch {
-						pills = append(pills, base.Button{
-							TestID: "peer-sleep-" + hexID,
-							LabelFunc: func() string {
-								return sleep.Alias + " · " + locales.PeerSleeping(cx)
-							},
-							OnPress: func(core.PressEvent) { a.selectPeer(hexID) },
-							Style: core.Style{
-								MinHeight:      core.Pt(m.btnHeight),
-								MinWidth:       core.Pt(m.btnHeight),
-								AlignItems:     core.AlignCenter,
-								JustifyContent: core.JustifyCenter,
-								FlexShrink:     core.NoShrink,
-							},
-							Children: []core.Node{
-								core.View{
-									Style: core.Style{
-										Direction:    core.Row,
-										AlignItems:   core.AlignCenter,
-										Gap:          5,
-										Height:       core.Pt(30),
-										Padding:      core.Symmetric(0, 9.5),
-										CornerRadius: 999,
-										BorderWidth:  1,
-									},
-									StyleFunc: sleepFaceStyle,
-									Children:  sleepKids,
-								},
-							},
-						})
-					} else {
-						pills = append(pills, base.Button{
-							TestID: "peer-sleep-" + hexID,
-							LabelFunc: func() string {
-								return sleep.Alias + " · " + locales.PeerSleeping(cx)
-							},
-							OnPress: func(core.PressEvent) { a.selectPeer(hexID) },
-							Style: core.Style{
-								Direction:    core.Row,
-								AlignItems:   core.AlignCenter,
-								Gap:          5,
-								Height:       core.Pt(27),
-								Padding:      core.Symmetric(0, 9),
-								CornerRadius: 999,
-								BorderWidth:  1,
-								FlexShrink:   core.NoShrink,
-							},
-							StyleFunc: sleepFaceStyle,
-							Children:  sleepKids,
-						})
+						pillGap = 4
 					}
-				}
-				pillGap := core.Points(5)
-				if m.touch {
-					pillGap = 4
-				}
-				return core.View{
-					Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: pillGap},
-					Children: pills,
-				}
+					rowChildren := make([]core.Node, 0, len(pills)+1)
+					rowChildren = append(rowChildren, indicator)
+					rowChildren = append(rowChildren, pills...)
+					return core.View{
+						Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: pillGap},
+						Children: rowChildren,
+					}
+				})
 			}),
 		},
 	}
@@ -1810,15 +1898,22 @@ func (a *airApp) renderMobileBottomDock(cx *core.Scope, m uiMetrics) core.Node {
 		return a.renderRecentPhotosStrip(cx, m)
 	})
 
+	isSearching := func() bool { return a.feedSearchOpen.Get() || strings.TrimSpace(a.feedSearch.Get()) != "" }
 	cx.OnBackPressWith(func() bool {
-		if !a.isWritingUntracked() {
+		switch {
+		case a.isWritingUntracked():
+			a.haptic(core.HapticSelection)
+			a.closeTextComposer(true)
+			return true
+		case a.isFeedSearchActiveUntracked():
+			a.haptic(core.HapticSelection)
+			a.closeFeedSearch()
+			return true
+		default:
 			return false
 		}
-		a.haptic(core.HapticSelection)
-		a.closeTextComposer(true)
-		return true
 	}, core.BackOptions{
-		Takes: isWriting,
+		Takes: func() bool { return isWriting() || isSearching() },
 	})
 
 	// Persistent outer dock container ensures neither opening nor closing the composer ever wraps
@@ -1975,8 +2070,10 @@ func (a *airApp) renderMobileBottomDock(cx *core.Scope, m uiMetrics) core.Node {
 				}
 
 				if selCount := len(a.selectedRecentIDs.Get()); selCount > 0 {
-					// In-place morph inside the exact same 38pt dock height so the photo strip above never jumps!
+					// In-place Shared Element morph inside the exact same 38pt dock height so the photo strip above never jumps!
 					return core.View{
+						TestID:  "mobile-photo-sel-bar",
+						MatchID: mobileDockShellMatchID,
 						Style: core.Style{
 							FlexGrow:     1,
 							FlexShrink:   core.Shrink(1),
@@ -1988,6 +2085,7 @@ func (a *airApp) renderMobileBottomDock(cx *core.Scope, m uiMetrics) core.Node {
 							Gap:          4,
 							CornerRadius: 999,
 							BorderWidth:  1,
+							Overflow:     core.Hidden,
 						},
 						StyleFunc: func() core.Style {
 							return core.Style{
@@ -2075,32 +2173,10 @@ func (a *airApp) renderMobileBottomDock(cx *core.Scope, m uiMetrics) core.Node {
 					}
 				}
 
-				var pasteNode core.Node
-				if a.composerSentOK.Get() {
-					pasteNode = core.View{
-						TestID: "btn-send-ok",
-						Style: core.Style{
-							Height:         core.Pt(30),
-							CornerRadius:   999,
-							AlignItems:     core.AlignCenter,
-							JustifyContent: core.JustifyCenter,
-							FlexGrow:       1,
-							FlexShrink:     core.Shrink(1),
-							MinWidth:       core.Pt(0),
-							Background:     core.RGB(0x28cd41),
-							Transition:     expressiveTransition(cx),
-						},
-						Children: []core.Node{
-							ui.IconOf(lucide.Check, 15, func() core.Color { return core.RGB(0xffffff) }),
-						},
-					}
-				} else {
-					pasteNode = dockSegmentBtn("btn-send-clipboard", true, lucide.ClipboardPaste, func() string { return locales.MobilePasteBtn(cx) }, a.manualPushClipboard)
-				}
-
 				return core.Group{
 					core.View{
-						TestID: "mobile-dock-actions",
+						TestID:  "mobile-dock-actions",
+						MatchID: mobileDockShellMatchID,
 						Style: core.Style{
 							FlexGrow:     1,
 							FlexShrink:   core.Shrink(1),
@@ -2122,7 +2198,43 @@ func (a *airApp) renderMobileBottomDock(cx *core.Scope, m uiMetrics) core.Node {
 						Children: []core.Node{
 							dockSegmentBtn("btn-send-photos", false, lucide.Images, func() string { return locales.MobilePhotosBtn(cx) }, a.pickAndSendPhotos),
 							dockSegmentBtn("btn-send-files", false, lucide.FolderOpen, func() string { return locales.MobileFilesBtn(cx) }, a.pickAndSendFiles),
-							pasteNode,
+							core.Dynamic(func(cx *core.Scope) core.Node {
+								if a.composerSentOK.Get() {
+									return core.View{
+										TestID:  "btn-send-ok",
+										MatchID: pasteSendHeroMatchID,
+										Style: core.Style{
+											Height:         core.Pt(30),
+											CornerRadius:   999,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyCenter,
+											FlexGrow:       1,
+											FlexShrink:     core.Shrink(1),
+											MinWidth:       core.Pt(0),
+											Background:     core.RGB(0x28cd41),
+											Overflow:       core.Hidden,
+											Transition:     expressiveTransition(cx),
+										},
+										Children: []core.Node{
+											ui.IconOf(lucide.Check, 15, func() core.Color { return core.RGB(0xffffff) }),
+										},
+									}
+								}
+								return core.View{
+									TestID:  "mobile-paste-hero",
+									MatchID: pasteSendHeroMatchID,
+									Style: core.Style{
+										FlexGrow:   1,
+										FlexShrink: core.Shrink(1),
+										MinWidth:   core.Pt(0),
+										Direction:  core.Row,
+										AlignItems: core.AlignCenter,
+									},
+									Children: []core.Node{
+										dockSegmentBtn("btn-send-clipboard", true, lucide.ClipboardPaste, func() string { return locales.MobilePasteBtn(cx) }, a.manualPushClipboard),
+									},
+								}
+							}),
 						},
 					},
 					core.View{
@@ -2492,96 +2604,156 @@ func (a *airApp) renderRecentFeed(cx *core.Scope, m uiMetrics) core.Node {
 		return len(a.feed.Get()) >= 3 || a.feedSearchOpen.Get() || strings.TrimSpace(a.feedSearch.Get()) != ""
 	})
 
-	header := core.Dynamic(func(cx *core.Scope) core.Node {
-		if m.touch && !hasItems.Get() {
-			return nil
-		}
-		return core.View{
-			Style: core.Style{Gap: 6},
-			Children: []core.Node{
-				core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(0, 2)},
-					Children: []core.Node{
-						core.Text{
-							ContentFunc: func() string { return locales.RecentTitle(cx) },
-							MaxLines:    1,
-							Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
-							StyleFunc:   ui.Colored(colors.Muted),
-						},
-						core.View{Style: core.Style{FlexGrow: 1}},
-						core.Show{
-							When: canSearch.Get,
-							Then: func(cx *core.Scope) core.Node {
-								return tactileIconButton(
-									cx,
-									m,
-									"btn-toggle-feed-search",
-									lucide.Search,
-									func() string { return locales.SearchBtn(cx) },
-									func() {
-										a.haptic(core.HapticSelection)
-										if a.feedSearchOpen.GetUntracked() {
-											a.feedSearch.Set("")
-											a.feedSearchOpen.Set(false)
-										} else {
-											a.feedSearchOpen.Set(true)
-										}
-									},
-								)
-							},
-						},
-						core.Show{
-							When: hasItems.Get,
-							Then: func(cx *core.Scope) core.Node {
-								return modernBtn(cx, m, modernBtnSpec{
-									TestID:   "btn-clear-recent",
-									Variant:  modernBtnGhost,
-									Icon:     lucide.Trash,
-									TextFunc: func() string { return locales.RecentClearBtn(cx) },
-									OnPress:  a.clearFeed,
-								})
-							},
-						},
-					},
+	headerH := core.Points(28)
+	if m.touch {
+		headerH = 34
+	}
+	header := core.Show{
+		When: func() bool { return !m.touch || hasItems.Get() },
+		Then: func(cx *core.Scope) core.Node {
+			return core.View{
+				TestID: "recent-feed-header",
+				Style: core.Style{
+					Direction:  core.Row,
+					AlignItems: core.AlignCenter,
+					Gap:        6,
+					MinHeight:  core.Pt(headerH),
+					Padding:    core.Symmetric(0, 2),
 				},
-				core.Show{
-					When: func() bool { return a.feedSearchOpen.Get() || strings.TrimSpace(a.feedSearch.Get()) != "" },
-					Then: func(cx *core.Scope) core.Node {
-						return core.View{
-							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-							Children: []core.Node{
-								core.View{
-									Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-									Children: []core.Node{
-										ui.Input{
-											TestID:          "feed-search-input",
-											AutoFocus:       true,
-											Value:           a.feedSearch.Get,
-											OnChange:        a.feedSearch.Set,
-											PlaceholderFunc: func() string { return locales.FeedSearchPlaceholder(cx) },
-											LabelFunc:       func() string { return locales.FeedSearchPlaceholder(cx) },
-											Style:           modernFieldStyle(m),
+				Children: []core.Node{
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						if a.feedSearchOpen.Get() || strings.TrimSpace(a.feedSearch.Get()) != "" {
+							closeBleed := core.Points(0)
+							if m.touch && m.iconBtnSz > headerH {
+								closeBleed = -(m.iconBtnSz - headerH) / 2
+							}
+							return core.View{
+								TestID:  "feed-search-bar",
+								MatchID: feedSearchHeroMatchID,
+								Style: core.Style{
+									FlexGrow:     1,
+									FlexShrink:   core.Shrink(1),
+									MinWidth:     core.Pt(0),
+									Direction:    core.Row,
+									AlignItems:   core.AlignCenter,
+									Gap:          4,
+									Height:       core.Pt(headerH),
+									Padding:      core.Edges{Left: 9, Right: 2},
+									CornerRadius: 999,
+									BorderWidth:  1,
+									Overflow:     core.Hidden,
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Background:  colors.Surface(),
+										BorderColor: colors.Text().Faded(0.24),
+									}
+								},
+								Children: []core.Node{
+									ui.IconOf(lucide.Search, 13, colors.Muted),
+									ui.Input{
+										TestID:          "feed-search-input",
+										AutoFocus:       true,
+										Value:           a.feedSearch.Get,
+										OnChange:        a.feedSearch.Set,
+										PlaceholderFunc: func() string { return locales.FeedSearchPlaceholder(cx) },
+										LabelFunc:       func() string { return locales.FeedSearchPlaceholder(cx) },
+										Style: core.Style{
+											FontSize:    m.subSize,
+											Height:      core.Pt(headerH - 2),
+											Padding:     core.Symmetric(0, 4),
+											BorderWidth: 0,
+											FlexGrow:    1,
+											FlexShrink:  core.Shrink(1),
+											MinWidth:    core.Pt(0),
+											Background:  core.Transparent,
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{
+												Background:  core.Transparent,
+												BorderColor: core.Transparent,
+												Color:       colors.Text(),
+											}
+										},
+									},
+									core.View{
+										Style: core.Style{Margin: core.Edges{Top: closeBleed, Bottom: closeBleed}, FlexShrink: core.NoShrink},
+										Children: []core.Node{
+											tactileIconButton(
+												cx,
+												m,
+												"btn-close-feed-search",
+												lucide.X,
+												func() string { return locales.CancelBtn(cx) },
+												a.closeFeedSearch,
+											),
 										},
 									},
 								},
-								tactileIconButton(
-									cx,
-									m,
-									"btn-close-feed-search",
-									lucide.X,
-									func() string { return locales.CancelBtn(cx) },
-									func() {
-										a.feedSearch.Set("")
-										a.feedSearchOpen.Set(false)
-									},
-								),
-							},
+							}
 						}
-					},
+
+						searchBleed := core.Points(0)
+						if m.touch && m.iconBtnSz > headerH {
+							searchBleed = -(m.iconBtnSz - headerH) / 2
+						}
+						var nodes []core.Node
+						nodes = append(nodes,
+							core.Text{
+								ContentFunc: func() string { return locales.RecentTitle(cx) },
+								MaxLines:    1,
+								Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
+								StyleFunc:   ui.Colored(colors.Muted),
+							},
+							core.View{Style: core.Style{FlexGrow: 1}},
+						)
+						if canSearch.Get() {
+							nodes = append(nodes, core.View{
+								TestID:  "feed-search-pill",
+								MatchID: feedSearchHeroMatchID,
+								Style: core.Style{
+									Direction:      core.Row,
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+									Height:         core.Pt(headerH),
+									CornerRadius:   999,
+									FlexShrink:     core.NoShrink,
+								},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{Margin: core.Edges{Top: searchBleed, Bottom: searchBleed}},
+										Children: []core.Node{
+											tactileIconButton(
+												cx,
+												m,
+												"btn-toggle-feed-search",
+												lucide.Search,
+												func() string { return locales.SearchBtn(cx) },
+												func() {
+													a.haptic(core.HapticSelection)
+													a.openFeedSearch()
+												},
+											),
+										},
+									},
+								},
+							})
+						}
+						if hasItems.Get() {
+							nodes = append(nodes, modernBtn(cx, m, modernBtnSpec{
+								TestID:   "btn-clear-recent",
+								Variant:  modernBtnGhost,
+								Icon:     lucide.Trash,
+								TextFunc: func() string { return locales.RecentClearBtn(cx) },
+								OnPress:  a.clearFeed,
+							}))
+						}
+						return core.Group(nodes)
+					}),
 				},
-			},
-		}
-	})
+			}
+		},
+	}
 
 	emptyView := core.View{
 		Style: core.Style{
@@ -4216,65 +4388,82 @@ func (a *airApp) renderSettingsNetworkSection(cx *core.Scope, m uiMetrics) core.
 				Style:     core.Style{Padding: core.Symmetric(8, 10), CornerRadius: 10, BorderCurve: core.BorderCurveContinuous, Gap: 7},
 				StyleFunc: ui.Filled(colors.Inset),
 				Children: []core.Node{
-					core.Dynamic(func(cx *core.Scope) core.Node {
-						if !a.aliasEditOpen.Get() {
-							return core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-								Children: []core.Node{
-									core.Text{
-										ContentFunc: func() string { return locales.ThisDeviceLabel(cx) },
-										Style:       core.Style{FontSize: m.subSize},
-										StyleFunc:   ui.Colored(colors.Muted),
-									},
-									core.Text{
-										ContentFunc: func() string { return a.prefs.Get().Alias },
-										MaxLines:    1,
-										Style:       core.Style{FontSize: m.bodySize, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-										StyleFunc:   ui.Colored(colors.Text),
-									},
-									modernBtn(cx, m, modernBtnSpec{
-										TestID:    "btn-edit-alias",
-										Variant:   modernBtnSecondary,
-										Icon:      lucide.Pencil,
-										StackSafe: true,
-										TextFunc:  func() string { return locales.EditAliasBtn(cx) },
-										OnPress: func() {
-											a.aliasDraft.Set(a.prefs.GetUntracked().Alias)
-											a.aliasEditOpen.Set(true)
+					core.View{
+						TestID: "settings-alias-slot",
+						Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+						Children: []core.Node{
+							core.Dynamic(func(cx *core.Scope) core.Node {
+								if !a.aliasEditOpen.Get() {
+									return core.Group{
+										core.Text{
+											ContentFunc: func() string { return locales.ThisDeviceLabel(cx) },
+											Style:       core.Style{FontSize: m.subSize},
+											StyleFunc:   ui.Colored(colors.Muted),
 										},
-									}),
-								},
-							}
-						}
-						return core.View{
-							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-							Children: []core.Node{
-								core.View{
-									Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+										core.Text{
+											ContentFunc: func() string { return a.prefs.Get().Alias },
+											MaxLines:    1,
+											Style:       core.Style{FontSize: m.bodySize, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+											StyleFunc:   ui.Colored(colors.Text),
+										},
+										core.View{
+											TestID:  "alias-hero-pill",
+											MatchID: settingsAliasHeroMatchID,
+											Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
+											Children: []core.Node{
+												modernBtn(cx, m, modernBtnSpec{
+													TestID:    "btn-edit-alias",
+													Variant:   modernBtnSecondary,
+													Icon:      lucide.Pencil,
+													StackSafe: true,
+													TextFunc:  func() string { return locales.EditAliasBtn(cx) },
+													OnPress:   a.openAliasEditor,
+												}),
+											},
+										},
+									}
+								}
+								return core.View{
+									TestID:  "alias-hero-editor",
+									MatchID: settingsAliasHeroMatchID,
+									Style: core.Style{
+										FlexGrow:   1,
+										FlexShrink: core.Shrink(1),
+										MinWidth:   core.Pt(0),
+										Direction:  core.Row,
+										AlignItems: core.AlignCenter,
+										Gap:        6,
+										Overflow:   core.Hidden,
+									},
 									Children: []core.Node{
-										ui.Input{
-											TestID:          "input-device-alias",
-											AutoFocus:       true,
-											Value:           a.aliasDraft.Get,
-											OnChange:        a.aliasDraft.Set,
-											PlaceholderFunc: func() string { return locales.RenamePlaceholder(cx) },
-											LabelFunc:       func() string { return locales.ThisDeviceLabel(cx) },
-											OnSubmit:        func(string) { a.saveDeviceAlias() },
-											Style:           modernFieldStyle(m),
+										core.View{
+											Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+											Children: []core.Node{
+												ui.Input{
+													TestID:          "input-device-alias",
+													AutoFocus:       true,
+													Value:           a.aliasDraft.Get,
+													OnChange:        a.aliasDraft.Set,
+													PlaceholderFunc: func() string { return locales.RenamePlaceholder(cx) },
+													LabelFunc:       func() string { return locales.ThisDeviceLabel(cx) },
+													OnSubmit:        func(string) { a.saveDeviceAlias() },
+													Style:           modernFieldStyle(m),
+												},
+											},
 										},
+										modernBtn(cx, m, modernBtnSpec{
+											TestID:    "btn-save-alias",
+											Variant:   modernBtnPrimary,
+											Icon:      lucide.Check,
+											StackSafe: true,
+											TextFunc:  func() string { return locales.SaveBtn(cx) },
+											OnPress:   a.saveDeviceAlias,
+										}),
 									},
-								},
-								modernBtn(cx, m, modernBtnSpec{
-									TestID:    "btn-save-alias",
-									Variant:   modernBtnPrimary,
-									Icon:      lucide.Check,
-									StackSafe: true,
-									TextFunc:  func() string { return locales.SaveBtn(cx) },
-									OnPress:   a.saveDeviceAlias,
-								}),
-							},
-						}
-					}),
+								}
+							}),
+						},
+					},
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						ips := a.lanIPs.Get()
 						ipText := "-"
@@ -4296,52 +4485,78 @@ func (a *airApp) renderSettingsNetworkSection(cx *core.Scope, m uiMetrics) core.
 							Children: children,
 						}
 					}),
-					core.Dynamic(func(cx *core.Scope) core.Node {
-						if !a.manualConnectOpen.Get() {
-							return core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter},
-								Children: []core.Node{
-									modernBtn(cx, m, modernBtnSpec{
-										TestID:    "btn-open-manual-addr",
-										Variant:   modernBtnSecondary,
-										Icon:      lucide.Plug,
-										StackSafe: true,
-										TextFunc:  func() string { return locales.OpenManualConnectBtn(cx) },
-										OnPress:   func() { a.manualConnectOpen.Set(true) },
-									}),
-								},
-							}
-						}
-						return core.View{
-							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-							Children: []core.Node{
-								core.View{
-									Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-									Children: []core.Node{
-										ui.Input{
-											TestID:          "input-manual-addr",
-											AutoFocus:       true,
-											Value:           a.manualAddrDraft.Get,
-											OnChange:        a.manualAddrDraft.Set,
-											PlaceholderFunc: func() string { return locales.ManualConnectPlaceholder(cx) },
-											LabelFunc:       func() string { return locales.ManualConnectLabel(cx) },
-											OnSubmit:        func(string) { a.connectManualAddress() },
-											Style:           modernFieldStyle(m),
+					core.View{
+						TestID: "settings-manual-slot",
+						Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter},
+						Children: []core.Node{
+							core.Dynamic(func(cx *core.Scope) core.Node {
+								if !a.manualConnectOpen.Get() {
+									return core.View{
+										TestID:  "manual-addr-hero-pill",
+										MatchID: settingsManualAddrHeroMatchID,
+										Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter},
+										Children: []core.Node{
+											modernBtn(cx, m, modernBtnSpec{
+												TestID:    "btn-open-manual-addr",
+												Variant:   modernBtnSecondary,
+												Icon:      lucide.Plug,
+												StackSafe: true,
+												TextFunc:  func() string { return locales.OpenManualConnectBtn(cx) },
+												OnPress:   a.openManualConnect,
+											}),
 										},
+									}
+								}
+								return core.View{
+									TestID:  "manual-addr-hero-editor",
+									MatchID: settingsManualAddrHeroMatchID,
+									Style: core.Style{
+										FlexGrow:   1,
+										FlexShrink: core.Shrink(1),
+										MinWidth:   core.Pt(0),
+										Direction:  core.Row,
+										AlignItems: core.AlignCenter,
+										Gap:        6,
+										Overflow:   core.Hidden,
 									},
-								},
-								modernBtn(cx, m, modernBtnSpec{
-									TestID:    "btn-connect-addr",
-									Variant:   modernBtnPrimary,
-									Icon:      lucide.Plug,
-									StackSafe: true,
-									TextFunc:  func() string { return locales.ConnectBtn(cx) },
-									Disabled:  func() bool { return strings.TrimSpace(a.manualAddrDraft.Get()) == "" },
-									OnPress:   a.connectManualAddress,
-								}),
-							},
-						}
-					}),
+									Children: []core.Node{
+										core.View{
+											Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+											Children: []core.Node{
+												ui.Input{
+													TestID:          "input-manual-addr",
+													AutoFocus:       true,
+													Value:           a.manualAddrDraft.Get,
+													OnChange:        a.manualAddrDraft.Set,
+													PlaceholderFunc: func() string { return locales.ManualConnectPlaceholder(cx) },
+													LabelFunc:       func() string { return locales.ManualConnectLabel(cx) },
+													OnSubmit:        func(string) { a.connectManualAddress() },
+													Style:           modernFieldStyle(m),
+												},
+											},
+										},
+										modernBtn(cx, m, modernBtnSpec{
+											TestID:    "btn-connect-addr",
+											Variant:   modernBtnPrimary,
+											Icon:      lucide.Plug,
+											StackSafe: true,
+											TextFunc:  func() string { return locales.ConnectBtn(cx) },
+											Disabled:  func() bool { return strings.TrimSpace(a.manualAddrDraft.Get()) == "" },
+											OnPress:   a.connectManualAddress,
+										}),
+										tactileIconButton(
+											cx,
+											m,
+											"btn-close-manual-addr",
+											lucide.X,
+											func() string { return locales.CancelBtn(cx) },
+											a.closeManualConnect,
+										),
+									},
+								}
+							}),
+						},
+					},
 				},
 			},
 		},

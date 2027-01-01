@@ -263,7 +263,23 @@ func tactilePressTransform(cx *core.Scope) core.Transform {
 	return core.Transform{Scale: 0.96}
 }
 
-const composerHeroShellMatchID = "composer-hero-shell"
+const (
+	composerHeroShellMatchID      = "composer-hero-shell"
+	mobileDockShellMatchID        = "mobile-dock-shell"
+	pasteSendHeroMatchID          = "paste-send-pill"
+	feedSearchHeroMatchID         = "feed-search-shell"
+	settingsAliasHeroMatchID      = "settings-alias-hero"
+	settingsManualAddrHeroMatchID = "settings-manual-addr-hero"
+	desktopPortalIslandMatchID    = "desktop-portal-island"
+)
+
+func peerIndicatorFollowTransition(cx *core.Scope) *core.LayoutTransition {
+	if cx == nil || ui.ReduceMotion(cx) {
+		return nil
+	}
+	prof := surfaceProfileOf(cx)
+	return composerHeroAnimationForOS(prof.OS, true).Update
+}
 
 // composerHeroAnimationForOS returns platform-native Shared Element / Hero container
 // transition physics tailored to each OS's motion language:

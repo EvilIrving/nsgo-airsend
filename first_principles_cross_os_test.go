@@ -252,11 +252,11 @@ func TestAutoClipboardOffBlocksInboundOverwriteAndMixedBatchCollageExpands(t *te
 
 	app.Post(func() {
 		inst.prependFeed(feedItem{
-			ID:        "mix1",
-			Kind:      "image",
-			Direction: "in",
-			PeerAlias: "Mac",
-			Title:     "contract.pdf · 3 items",
+			ID:         "mix1",
+			Kind:       "image",
+			Direction:  "in",
+			PeerAlias:  "Mac",
+			Title:      "contract.pdf · 3 items",
 			BatchCount: 3,
 			BatchChildren: []feedChild{
 				{Title: "shot1.png", Path: img1, ThumbPath: img1, Kind: "image", Size: int64(len(pngBytes))},
@@ -575,7 +575,9 @@ func TestManualProactiveTrustFlowNeverAutoTrustsOnConnect(t *testing.T) {
 		OnPeersChanged:  func(list []airpipe.PeerInfo) { appA.Post(func() { instA.onPeersUpdated(list) }) },
 		OnTransferOffer: instA.onRemoteTransferOffer,
 		OnPeerPaired:    func(p airpipe.PeerInfo) { appA.Post(func() { instA.trustPeer(p.ID.Hex(), p.Alias) }) },
-		OnClipTextReq:   func(p airpipe.PeerInfo, req airpipe.ClipTextRequest) { appA.Post(func() { instA.onRemoteClipTextReq(p, req) }) },
+		OnClipTextReq: func(p airpipe.PeerInfo, req airpipe.ClipTextRequest) {
+			appA.Post(func() { instA.onRemoteClipTextReq(p, req) })
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -596,7 +598,9 @@ func TestManualProactiveTrustFlowNeverAutoTrustsOnConnect(t *testing.T) {
 		OnPeersChanged:  func(list []airpipe.PeerInfo) { appB.Post(func() { instB.onPeersUpdated(list) }) },
 		OnTransferOffer: instB.onRemoteTransferOffer,
 		OnPeerPaired:    func(p airpipe.PeerInfo) { appB.Post(func() { instB.trustPeer(p.ID.Hex(), p.Alias) }) },
-		OnClipTextReq:   func(p airpipe.PeerInfo, req airpipe.ClipTextRequest) { appB.Post(func() { instB.onRemoteClipTextReq(p, req) }) },
+		OnClipTextReq: func(p airpipe.PeerInfo, req airpipe.ClipTextRequest) {
+			appB.Post(func() { instB.onRemoteClipTextReq(p, req) })
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -970,5 +974,290 @@ func TestComposerSharedElementHeroTransitionAcrossAllPlatforms(t *testing.T) {
 		if card.ShownFrame != card.Frame {
 			t.Fatalf("ReduceMotion must snap ShownFrame %+v directly to target Frame %+v", card.ShownFrame, card.Frame)
 		}
+	})
+}
+
+func TestAdditionalSharedElementAndFollowerTransitionsAcrossPlatforms(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless ManualFrames mid-flight Shared Element & Follower verification")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	tmp := t.TempDir()
+	img1 := filepath.Join(tmp, "s1.png")
+	img2 := filepath.Join(tmp, "s2.png")
+	_ = os.WriteFile(img1, makeTinyTestPNG(t), 0o644)
+	_ = os.WriteFile(img2, makeTinyTestPNG(t), 0o644)
+
+	// 1. Mobile (Android & iOS): peer follower slide, photo-selection dock morph, paste<->ok morph, in-row search hero (0pt list jump), and settings disclosures.
+	for _, osKind := range []core.OS{core.OSAndroid, core.OSIOS} {
+		t.Run("mobile_"+normalizeLocalOSName(osKind), func(t *testing.T) {
+			var inst *airApp
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				inst = newAirApp(cx)
+				return inst.renderSurface(cx, false)
+			}, nsgotest.Environment(core.Environment{OS: osKind}), nsgotest.Size(393, 852), nsgotest.ManualFrames())
+
+			p1, p2 := airpipe.NodeID{0x91}, airpipe.NodeID{0x92}
+			nowUnix := time.Now().Unix()
+			app.Post(func() {
+				inst.trustPeer(p1.Hex(), "M5 Pro")
+				inst.trustPeer(p2.Hex(), "Studio PC")
+				inst.onPeersUpdated([]airpipe.PeerInfo{
+					{ID: p1, Alias: "M5 Pro", Platform: "macOS", IP: "127.0.0.1"},
+					{ID: p2, Alias: "Studio PC", Platform: "Windows", IP: "192.168.1.9"},
+				})
+				inst.recentPhotosPerm.Set("granted")
+				inst.recentPhotos.Set([]recentPhotoItem{
+					{ID: "p1", ThumbPath: img1, Path: img1, Name: "s1.png"},
+					{ID: "p2", ThumbPath: img2, Path: img2, Name: "s2.png"},
+				})
+				for i := 0; i < 4; i++ {
+					inst.prependFeed(feedItem{
+						ID:        fmt.Sprintf("f%d", i),
+						Kind:      "text",
+						Direction: "in",
+						PeerAlias: "M5 Pro",
+						Title:     fmt.Sprintf("note-%d", i),
+						Text:      fmt.Sprintf("note-%d", i),
+						At:        nowUnix,
+					})
+				}
+			})
+			app.Settle()
+			app.Advance(500 * time.Millisecond)
+
+			// (a) Top-bar peer selection indicator slides smoothly from peer-all to peer-p2 via FollowTransition.
+			indStart := app.Find("id:mesh-active-indicator").ShownFrame
+			app.Press("id:peer-" + p2.Hex())
+			indTarget := app.Find("id:mesh-active-indicator").Frame
+			indAtZero := app.Find("id:mesh-active-indicator").ShownFrame
+			if diffX := indAtZero.Origin.X - indStart.Origin.X; diffX < -1.0 || diffX > 1.0 {
+				t.Fatalf("%v: follower indicator jumped at t=0: start=%.1f atZero=%.1f", osKind, indStart.Origin.X, indAtZero.Origin.X)
+			}
+			app.Advance(80 * time.Millisecond)
+			indMid := app.Find("id:mesh-active-indicator").ShownFrame
+			if !(indMid.Origin.X > indStart.Origin.X+15 && indMid.Origin.X < indTarget.Origin.X-5) {
+				t.Fatalf("%v: follower indicator did not glide mid-flight at t=80ms: start=%.1f mid=%.1f target=%.1f",
+					osKind, indStart.Origin.X, indMid.Origin.X, indTarget.Origin.X)
+			}
+			app.Advance(700 * time.Millisecond)
+
+			// (b) Mobile photo selection dock morph: expands smoothly with 0.0pt photo strip jump, and contracts smoothly on clear.
+			stripYBefore := app.Find("id:recent-photos-strip").ShownFrame.Origin.Y
+			dockActionsBefore := app.Find("id:mobile-dock-actions").ShownFrame
+			app.Press("id:recent-photo-p1")
+			selBarZero := app.Find("id:mobile-photo-sel-bar").ShownFrame
+			selBarTarget := app.Find("id:mobile-photo-sel-bar").Frame
+			if diffW := selBarZero.Size.Width - dockActionsBefore.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%v: photo selection bar skipped t=0 hero width: got %.1f want %.1f", osKind, selBarZero.Size.Width, dockActionsBefore.Size.Width)
+			}
+			app.Advance(80 * time.Millisecond)
+			selBarMid := app.Find("id:mobile-photo-sel-bar").ShownFrame
+			if !(selBarMid.Size.Width > dockActionsBefore.Size.Width+8 && selBarMid.Size.Width < selBarTarget.Size.Width-2) {
+				t.Fatalf("%v: photo selection bar did not interpolate mid-flight: before=%.1f mid=%.1f target=%.1f",
+					osKind, dockActionsBefore.Size.Width, selBarMid.Size.Width, selBarTarget.Size.Width)
+			}
+			if stripYMid := app.Find("id:recent-photos-strip").ShownFrame.Origin.Y; stripYMid != stripYBefore {
+				t.Fatalf("%v: recent-photos-strip jumped mid-flight: before=%.1f mid=%.1f", osKind, stripYBefore, stripYMid)
+			}
+			app.Advance(700 * time.Millisecond)
+
+			app.Press("id:btn-clear-selected-photos")
+			dockCloseZero := app.Find("id:mobile-dock-actions").ShownFrame
+			if diffW := dockCloseZero.Size.Width - selBarTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%v: clearing photo selection skipped reverse hero width: got %.1f want %.1f", osKind, dockCloseZero.Size.Width, selBarTarget.Size.Width)
+			}
+			app.Advance(700 * time.Millisecond)
+
+			// (c) Recent feed header in-row search expansion: expands leftward from magnifying glass with 0.0pt vertical list jump; Back closes it smoothly.
+			listYBefore := app.Find("id:recent-feed-list").Frame.Origin.Y
+			searchPillBefore := app.Find("id:feed-search-pill").ShownFrame
+			app.Press("id:btn-toggle-feed-search")
+			if listYAfter := app.Find("id:recent-feed-list").Frame.Origin.Y; listYAfter != listYBefore {
+				t.Fatalf("%v: opening feed search shifted recent-feed-list vertically: before=%.1f after=%.1f", osKind, listYBefore, listYAfter)
+			}
+			searchBarZero := app.Find("id:feed-search-bar").ShownFrame
+			searchBarTarget := app.Find("id:feed-search-bar").Frame
+			if diffW := searchBarZero.Size.Width - searchPillBefore.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%v: feed-search-bar at t=0 width %.1f != pill width %.1f", osKind, searchBarZero.Size.Width, searchPillBefore.Size.Width)
+			}
+			app.Advance(80 * time.Millisecond)
+			searchBarMid := app.Find("id:feed-search-bar").ShownFrame
+			if !(searchBarMid.Size.Width > searchPillBefore.Size.Width+20 && searchBarMid.Size.Width < searchBarTarget.Size.Width-10) {
+				t.Fatalf("%v: feed-search-bar did not interpolate mid-flight: pill=%.1f mid=%.1f target=%.1f",
+					osKind, searchPillBefore.Size.Width, searchBarMid.Size.Width, searchBarTarget.Size.Width)
+			}
+			app.Advance(700 * time.Millisecond)
+
+			app.Back()
+			searchCloseZero := app.Find("id:feed-search-pill").ShownFrame
+			if diffW := searchCloseZero.Size.Width - searchBarTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%v: Back closing feed search skipped reverse hero start: got %.1f want %.1f", osKind, searchCloseZero.Size.Width, searchBarTarget.Size.Width)
+			}
+			app.Advance(700 * time.Millisecond)
+		})
+	}
+
+	// 2. Desktop (macOS, Windows, Linux): peer follower, paste<->ok checkmark morph, in-row search + Escape, Settings alias & manual IP hero disclosures.
+	for _, osKind := range []core.OS{core.OSMacOS, core.OSWindows, core.OSLinux} {
+		t.Run("desktop_"+normalizeLocalOSName(osKind), func(t *testing.T) {
+			var inst *airApp
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				inst = newAirApp(cx)
+				return inst.renderSurface(cx, false)
+			}, nsgotest.Environment(core.Environment{OS: osKind}), nsgotest.Size(430, 540), nsgotest.ManualFrames())
+
+			p1, p2 := airpipe.NodeID{0xa1}, airpipe.NodeID{0xa2}
+			nowUnix := time.Now().Unix()
+			app.Post(func() {
+				inst.trustPeer(p1.Hex(), "iPhone Air")
+				inst.trustPeer(p2.Hex(), "vivo x200")
+				inst.onPeersUpdated([]airpipe.PeerInfo{
+					{ID: p1, Alias: "iPhone Air", Platform: "iOS", IP: "127.0.0.1"},
+					{ID: p2, Alias: "vivo x200", Platform: "Android", IP: "192.168.1.18"},
+				})
+				for i := 0; i < 3; i++ {
+					inst.prependFeed(feedItem{
+						ID:        fmt.Sprintf("df%d", i),
+						Kind:      "text",
+						Direction: "in",
+						PeerAlias: "iPhone Air",
+						Title:     fmt.Sprintf("clip-%d", i),
+						Text:      fmt.Sprintf("clip-%d", i),
+						At:        nowUnix,
+					})
+				}
+			})
+			app.Settle()
+			app.Advance(500 * time.Millisecond)
+
+			// (a) Top-bar peer follower slide
+			indStart := app.Find("id:mesh-active-indicator").ShownFrame
+			app.Press("id:peer-" + p2.Hex())
+			indTarget := app.Find("id:mesh-active-indicator").Frame
+			app.Advance(75 * time.Millisecond)
+			indMid := app.Find("id:mesh-active-indicator").ShownFrame
+			if !(indMid.Origin.X > indStart.Origin.X+15 && indMid.Origin.X < indTarget.Origin.X-4) {
+				t.Fatalf("%v: desktop peer follower did not glide mid-flight: start=%.1f mid=%.1f target=%.1f",
+					osKind, indStart.Origin.X, indMid.Origin.X, indTarget.Origin.X)
+			}
+			app.Advance(700 * time.Millisecond)
+
+			// (b) Paste pill <-> green send-ok checkmark Shared Element morph
+			pasteBefore := app.Find("id:btn-send-clipboard").ShownFrame
+			app.Post(func() { inst.flashComposerSent() })
+			app.Settle()
+			okZero := app.Find("id:btn-send-ok").ShownFrame
+			okTarget := app.Find("id:btn-send-ok").Frame
+			if diffW := okZero.Size.Width - pasteBefore.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%v: btn-send-ok skipped t=0 hero start from paste width: got %.1f want %.1f", osKind, okZero.Size.Width, pasteBefore.Size.Width)
+			}
+			app.Advance(960 * time.Millisecond) // crosses 950ms reset timer
+			pasteRestoreZero := app.Find("id:btn-send-clipboard").ShownFrame
+			if !(pasteRestoreZero.Size.Width < pasteBefore.Size.Width-5 && pasteRestoreZero.Size.Width >= okTarget.Size.Width-1) {
+				t.Fatalf("%v: btn-send-clipboard did not morph back from btn-send-ok width: restore=%.1f ok=%.1f full=%.1f",
+					osKind, pasteRestoreZero.Size.Width, okTarget.Size.Width, pasteBefore.Size.Width)
+			}
+			app.Advance(700 * time.Millisecond)
+
+			// (c) In-row feed search + Escape reverse Hero contraction
+			listYBefore := app.Find("id:recent-feed-list").Frame.Origin.Y
+			pillBefore := app.Find("id:feed-search-pill").ShownFrame
+			app.Press("id:btn-toggle-feed-search")
+			if gotY := app.Find("id:recent-feed-list").Frame.Origin.Y; gotY != listYBefore {
+				t.Fatalf("%v: desktop feed search shifted list vertically: %.1f -> %.1f", osKind, listYBefore, gotY)
+			}
+			barTarget := app.Find("id:feed-search-bar").Frame
+			if diffW := app.Find("id:feed-search-bar").ShownFrame.Size.Width - pillBefore.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%v: desktop feed-search-bar skipped t=0 hero start", osKind)
+			}
+			app.Advance(700 * time.Millisecond)
+			app.Key("Escape")
+			if diffW := app.Find("id:feed-search-pill").ShownFrame.Size.Width - barTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%v: Escape closing desktop feed search skipped reverse hero start", osKind)
+			}
+			app.Advance(700 * time.Millisecond)
+
+			// (d) Settings inline disclosures: Alias Edit & Manual IP Connect Shared Element Hero
+			app.Press("id:btn-settings")
+			app.Advance(400 * time.Millisecond)
+
+			aliasPill := app.Find("id:alias-hero-pill").ShownFrame
+			app.Press("id:btn-edit-alias")
+			aliasEdZero := app.Find("id:alias-hero-editor").ShownFrame
+			aliasEdTarget := app.Find("id:alias-hero-editor").Frame
+			if diffW := aliasEdZero.Size.Width - aliasPill.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%v: alias-hero-editor skipped t=0 hero width: got %.1f want %.1f", osKind, aliasEdZero.Size.Width, aliasPill.Size.Width)
+			}
+			app.Advance(70 * time.Millisecond)
+			if midW := app.Find("id:alias-hero-editor").ShownFrame.Size.Width; !(midW > aliasPill.Size.Width+15 && midW < aliasEdTarget.Size.Width-5) {
+				t.Fatalf("%v: alias-hero-editor did not interpolate mid-flight: pill=%.1f mid=%.1f target=%.1f", osKind, aliasPill.Size.Width, midW, aliasEdTarget.Size.Width)
+			}
+			app.Advance(700 * time.Millisecond)
+			app.Press("id:btn-save-alias")
+			if diffW := app.Find("id:alias-hero-pill").ShownFrame.Size.Width - aliasEdTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%v: saving alias skipped reverse hero contraction", osKind)
+			}
+			app.Advance(700 * time.Millisecond)
+
+			manualPill := app.Find("id:manual-addr-hero-pill").ShownFrame
+			app.Press("id:btn-open-manual-addr")
+			manualEdZero := app.Find("id:manual-addr-hero-editor").ShownFrame
+			manualEdTarget := app.Find("id:manual-addr-hero-editor").Frame
+			if diffW := manualEdZero.Size.Width - manualPill.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%v: manual-addr-hero-editor skipped t=0 hero width: got %.1f want %.1f", osKind, manualEdZero.Size.Width, manualPill.Size.Width)
+			}
+			app.Advance(70 * time.Millisecond)
+			if midW := app.Find("id:manual-addr-hero-editor").ShownFrame.Size.Width; !(midW > manualPill.Size.Width+15 && midW < manualEdTarget.Size.Width-5) {
+				t.Fatalf("%v: manual-addr-hero-editor did not interpolate mid-flight: pill=%.1f mid=%.1f target=%.1f", osKind, manualPill.Size.Width, midW, manualEdTarget.Size.Width)
+			}
+			app.Advance(700 * time.Millisecond)
+			app.Press("id:btn-close-manual-addr")
+			if diffW := app.Find("id:manual-addr-hero-pill").ShownFrame.Size.Width - manualEdTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%v: closing manual addr skipped reverse hero contraction", osKind)
+			}
+			app.Advance(700 * time.Millisecond)
+		})
+	}
+
+	// 3. Desktop Top Floating Obsidian Portal Island: 412pt large-file prompt -> 384pt outbound island morph.
+	t.Run("desktop_portal_island_morph", func(t *testing.T) {
+		bigFile := filepath.Join(tmp, "Archive-4K.mov")
+		_ = os.WriteFile(bigFile, []byte("video-payload"), 0o644)
+
+		var inst *airApp
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			inst = newAirApp(cx)
+			return inst.renderDesktopDropCard(cx)
+		}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}), nsgotest.Size(440, 180), nsgotest.ManualFrames())
+
+		p1 := airpipe.NodeID{0xb1}
+		app.Post(func() {
+			inst.trustPeer(p1.Hex(), "iPhone 17 Pro")
+			inst.onPeersUpdated([]airpipe.PeerInfo{{ID: p1, Alias: "iPhone 17 Pro", Platform: "iOS", IP: "127.0.0.1"}})
+			inst.largeClipPrompt.Set(&largeClipPromptState{
+				Paths:       []string{bigFile},
+				FileName:    "Archive-4K.mov",
+				TotalSize:   52_000_000,
+				TargetLabel: "iPhone 17 Pro",
+			})
+		})
+		app.Settle()
+
+		promptBefore := app.Find("id:desktop-large-clip-prompt").ShownFrame
+		app.Press("id:btn-large-clip-send")
+		outZero := app.Find("id:desktop-portal-outbound").ShownFrame
+		outTarget := app.Find("id:desktop-portal-outbound").Frame
+		if diffW := outZero.Size.Width - promptBefore.Size.Width; diffW < -1.0 || diffW > 1.0 {
+			t.Fatalf("portal outbound island skipped t=0 hero start width: got %.1f want %.1f", outZero.Size.Width, promptBefore.Size.Width)
+		}
+		app.Advance(70 * time.Millisecond)
+		outMid := app.Find("id:desktop-portal-outbound").ShownFrame
+		if !(outMid.Size.Width < promptBefore.Size.Width-2 && outMid.Size.Width > outTarget.Size.Width+1) {
+			t.Fatalf("portal outbound island did not smoothly narrow mid-flight: prompt=%.1f mid=%.1f target=%.1f",
+				promptBefore.Size.Width, outMid.Size.Width, outTarget.Size.Width)
+		}
+		app.Advance(700 * time.Millisecond)
 	})
 }

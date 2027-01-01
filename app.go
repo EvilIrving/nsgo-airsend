@@ -117,54 +117,54 @@ type airApp struct {
 	model   string
 	plat    string
 
-	prefs           *core.Signal[prefs]
-	peers           *core.Signal[[]airpipe.PeerInfo]
-	selectedHex     *core.Signal[string] // "" means broadcast to all connected peers
-	lanIPs          *core.Signal[[]string]
-	draftText       *core.Signal[string]
-	transferring    *core.Signal[*activeProgress]
-	feed            *core.Signal[[]feedItem]
-	feedTopSeq      *core.Signal[uint64]
-	expandedBatches    *core.Signal[map[string]bool]
-	previewItem        *core.Signal[*feedItem]
-	fullTextItem       *core.Signal[*feedItem]
-	feedSearch         *core.Signal[string]
-	aliasDraft         *core.Signal[string]
-	manualAddrDraft    *core.Signal[string]
-	dropCard           *core.Signal[*dropCardState]
-	dropCardIdx        *core.Signal[int]
-	largeClipPrompt    *core.Signal[*largeClipPromptState]
-	portalDropMode     *core.Signal[bool]
-	portalSentLabel    *core.Signal[string]
-	tempOpenUntil      *core.Signal[int64]
-	clipPauseUntil     *core.Signal[int64]
-	recentPhotos       *core.Signal[[]recentPhotoItem]
-	recentPhotosPerm   *core.Signal[string]
-	sentRecentIDs      *core.Signal[map[string]bool]
-	selectedRecentIDs  *core.Signal[[]string]
-	reconnectingPeers  *core.Signal[map[string]airpipe.PeerInfo]
-	outbox             *core.Signal[[]outboxItem]
-	pendingOffers      *core.Signal[[]pendingTransferOffer]
-	failedTransfer     *core.Signal[*failedTransferState]
-	undoBanner         *core.Signal[*undoBannerState]
-	copiedFeedID       *core.Signal[string]
-	composerSentOK     *core.Signal[bool]
-	composerOpen       *core.Signal[bool]
-	feedSearchOpen     *core.Signal[bool]
-	aliasEditOpen      *core.Signal[bool]
-	manualConnectOpen  *core.Signal[bool]
-	liveNowTick        *core.Signal[int64]
-	contextMenuEnabled *core.Signal[bool]
-	ignoredPeers       *core.Signal[map[string]bool]
-	sharePickerOpen    *core.Signal[bool]
-	sharePickerLabel   *core.Signal[string]
-	loginEnabled       *core.Signal[bool]
+	prefs                *core.Signal[prefs]
+	peers                *core.Signal[[]airpipe.PeerInfo]
+	selectedHex          *core.Signal[string] // "" means broadcast to all connected peers
+	lanIPs               *core.Signal[[]string]
+	draftText            *core.Signal[string]
+	transferring         *core.Signal[*activeProgress]
+	feed                 *core.Signal[[]feedItem]
+	feedTopSeq           *core.Signal[uint64]
+	expandedBatches      *core.Signal[map[string]bool]
+	previewItem          *core.Signal[*feedItem]
+	fullTextItem         *core.Signal[*feedItem]
+	feedSearch           *core.Signal[string]
+	aliasDraft           *core.Signal[string]
+	manualAddrDraft      *core.Signal[string]
+	dropCard             *core.Signal[*dropCardState]
+	dropCardIdx          *core.Signal[int]
+	largeClipPrompt      *core.Signal[*largeClipPromptState]
+	portalDropMode       *core.Signal[bool]
+	portalSentLabel      *core.Signal[string]
+	tempOpenUntil        *core.Signal[int64]
+	clipPauseUntil       *core.Signal[int64]
+	recentPhotos         *core.Signal[[]recentPhotoItem]
+	recentPhotosPerm     *core.Signal[string]
+	sentRecentIDs        *core.Signal[map[string]bool]
+	selectedRecentIDs    *core.Signal[[]string]
+	reconnectingPeers    *core.Signal[map[string]airpipe.PeerInfo]
+	outbox               *core.Signal[[]outboxItem]
+	pendingOffers        *core.Signal[[]pendingTransferOffer]
+	failedTransfer       *core.Signal[*failedTransferState]
+	undoBanner           *core.Signal[*undoBannerState]
+	copiedFeedID         *core.Signal[string]
+	composerSentOK       *core.Signal[bool]
+	composerOpen         *core.Signal[bool]
+	feedSearchOpen       *core.Signal[bool]
+	aliasEditOpen        *core.Signal[bool]
+	manualConnectOpen    *core.Signal[bool]
+	liveNowTick          *core.Signal[int64]
+	contextMenuEnabled   *core.Signal[bool]
+	ignoredPeers         *core.Signal[map[string]bool]
+	sharePickerOpen      *core.Signal[bool]
+	sharePickerLabel     *core.Signal[string]
+	loginEnabled         *core.Signal[bool]
 	localNetDenied       *core.Signal[bool]
 	notifDenied          *core.Signal[bool]
 	batteryOptRestricted *core.Signal[bool]
 	bgRestricted         *core.Signal[bool]
 	settingsOpen         *core.Signal[bool]
-	keepAlive          *keepAliveManager
+	keepAlive            *keepAliveManager
 
 	dropPanel            *core.Window
 	trayPanel            *core.Window
@@ -631,16 +631,16 @@ func (a *airApp) startBus() {
 			return
 		}
 		bus, err := airpipe.StartBus(airpipe.BusConfig{
-			Identity:             id,
-			Alias:                func() string { s, _ := a.aliasAtomic.Load().(string); return s },
-			Model:                a.model,
-			Platform:             a.plat,
-			ReceiveDir:           a.receiveDir,
-			PublishDir:           a.publishStagingDir,
-			AutoAccept:           a.autoAtomic.Load,
-			CanAcceptPeer:        a.canAcceptPeer,
-			IsTrustedPeer:        a.isExplicitlyTrustedPeer,
-			TrustsPeer:           a.trustsPeerNodeID,
+			Identity:      id,
+			Alias:         func() string { s, _ := a.aliasAtomic.Load().(string); return s },
+			Model:         a.model,
+			Platform:      a.plat,
+			ReceiveDir:    a.receiveDir,
+			PublishDir:    a.publishStagingDir,
+			AutoAccept:    a.autoAtomic.Load,
+			CanAcceptPeer: a.canAcceptPeer,
+			IsTrustedPeer: a.isExplicitlyTrustedPeer,
+			TrustsPeer:    a.trustsPeerNodeID,
 			RequireExplicitTrust: func() bool {
 				a.trustMu.RLock()
 				strict := a.requireTrustSnap
@@ -2491,7 +2491,35 @@ func (a *airApp) setDraftText(v string) {
 func (a *airApp) clearComposerSent() {
 	a.composerSentGen.Add(1)
 	if a.composerSentOK.GetUntracked() {
+		if a.cx != nil && !a.isWritingUntracked() && len(a.selectedRecentIDs.GetUntracked()) == 0 {
+			triggerComposerHeroTransition(a.cx, false)
+		}
 		a.composerSentOK.Set(false)
+	}
+}
+
+func (a *airApp) isFeedSearchActiveUntracked() bool {
+	return a.feedSearchOpen.GetUntracked() || strings.TrimSpace(a.feedSearch.GetUntracked()) != ""
+}
+
+func (a *airApp) openFeedSearch() {
+	if !a.isFeedSearchActiveUntracked() {
+		triggerComposerHeroTransition(a.cx, true)
+	}
+	if !a.feedSearchOpen.GetUntracked() {
+		a.feedSearchOpen.Set(true)
+	}
+}
+
+func (a *airApp) closeFeedSearch() {
+	if a.isFeedSearchActiveUntracked() {
+		triggerComposerHeroTransition(a.cx, false)
+	}
+	if a.feedSearch.GetUntracked() != "" {
+		a.feedSearch.Set("")
+	}
+	if a.feedSearchOpen.GetUntracked() {
+		a.feedSearchOpen.Set(false)
 	}
 }
 
@@ -2532,12 +2560,22 @@ func (a *airApp) flashCopiedFeed(id string) {
 
 func (a *airApp) flashComposerSent() {
 	gen := a.composerSentGen.Add(1)
-	a.composerSentOK.Set(true)
+	if !a.composerSentOK.GetUntracked() {
+		if a.cx != nil && !a.isWritingUntracked() && len(a.selectedRecentIDs.GetUntracked()) == 0 {
+			triggerComposerHeroTransition(a.cx, false)
+		}
+		a.composerSentOK.Set(true)
+	}
 	a.afterRoot(950*time.Millisecond, func() {
 		if a.shuttingDown.Load() || a.composerSentGen.Load() != gen {
 			return
 		}
-		a.composerSentOK.Set(false)
+		if a.composerSentOK.GetUntracked() {
+			if a.cx != nil && !a.isWritingUntracked() && len(a.selectedRecentIDs.GetUntracked()) == 0 {
+				triggerComposerHeroTransition(a.cx, false)
+			}
+			a.composerSentOK.Set(false)
+		}
 	})
 }
 

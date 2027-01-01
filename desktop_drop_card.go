@@ -438,19 +438,25 @@ func (a *airApp) hideDesktopDropCard() {
 }
 
 func (a *airApp) renderDesktopDropCard(cx *core.Scope) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		if prompt := a.largeClipPrompt.Get(); prompt != nil {
-			return a.renderDesktopLargeFilePrompt(cx, prompt)
-		}
-		if a.portalDropMode.Get() {
-			return a.renderDesktopPortalOutbound(cx)
-		}
-		card := a.dropCard.Get()
-		if card == nil {
-			return core.View{}
-		}
-		return a.renderDesktopPortalInbound(cx, card)
-	})
+	return core.View{
+		TestID: "desktop-portal-slot",
+		Style:  core.Style{AlignItems: core.AlignCenter},
+		Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if prompt := a.largeClipPrompt.Get(); prompt != nil {
+					return a.renderDesktopLargeFilePrompt(cx, prompt)
+				}
+				if a.portalDropMode.Get() {
+					return a.renderDesktopPortalOutbound(cx)
+				}
+				card := a.dropCard.Get()
+				if card == nil {
+					return core.View{}
+				}
+				return a.renderDesktopPortalInbound(cx, card)
+			}),
+		},
+	}
 }
 
 func (a *airApp) renderDesktopLargeFilePrompt(cx *core.Scope, prompt *largeClipPromptState) core.Node {
@@ -468,7 +474,8 @@ func (a *airApp) renderDesktopLargeFilePrompt(cx *core.Scope, prompt *largeClipP
 
 	pathsCopy := slices.Clone(prompt.Paths)
 	return core.View{
-		TestID: "desktop-large-clip-prompt",
+		TestID:  "desktop-large-clip-prompt",
+		MatchID: desktopPortalIslandMatchID,
 		OnMouseEnter: func(core.MouseEvent) {
 			a.dropCardHovered.Store(true)
 		},
@@ -499,6 +506,7 @@ func (a *airApp) renderDesktopLargeFilePrompt(cx *core.Scope, prompt *largeClipP
 				TestID:    "btn-large-clip-send",
 				LabelFunc: func() string { return locales.SendToPeerBtn(cx, prompt.TargetLabel) },
 				OnPress: func(core.PressEvent) {
+					triggerComposerHeroTransition(cx, false)
 					a.largeClipPrompt.Set(nil)
 					a.portalDropMode.Set(true)
 					a.sendLocalPaths(pathsCopy, false, false)
@@ -534,6 +542,7 @@ func islandContainerStyle(cx *core.Scope, width core.Points) core.Style {
 		Width:       core.Pt(width),
 		BorderCurve: core.BorderCurveContinuous,
 		Background:  core.RGB(0x000000),
+		Overflow:    core.Hidden,
 		Transition:  expressiveTransition(cx),
 		Shadows: []core.BoxShadow{
 			{Offset: core.Point{Y: 12}, Blur: 32, Color: core.RGBA(0x000000, 0.36)},
@@ -774,7 +783,8 @@ func (a *airApp) renderDesktopPortalOutbound(cx *core.Scope) core.Node {
 		panelWidth = 256
 	}
 	return core.View{
-		TestID: "desktop-portal-outbound",
+		TestID:  "desktop-portal-outbound",
+		MatchID: desktopPortalIslandMatchID,
 		OnMouseEnter: func(core.MouseEvent) {
 			a.dropCardHovered.Store(true)
 		},
@@ -950,6 +960,7 @@ func (a *airApp) renderDesktopPortalInbound(cx *core.Scope, card *dropCardState)
 
 	return core.View{
 		TestID:  "desktop-drop-card",
+		MatchID: desktopPortalIslandMatchID,
 		Desktop: desktopProps,
 		OnMouseEnter: func(core.MouseEvent) {
 			a.dropCardHovered.Store(true)

@@ -649,22 +649,51 @@ func (a *airApp) toggleBatchExpanded(id string) {
 	})
 }
 
+func (a *airApp) openAliasEditor() {
+	a.aliasDraft.Set(a.prefs.GetUntracked().Alias)
+	if !a.aliasEditOpen.GetUntracked() {
+		triggerComposerHeroTransition(a.cx, true)
+		a.aliasEditOpen.Set(true)
+	}
+}
+
+func (a *airApp) closeAliasEditor() {
+	if a.aliasEditOpen.GetUntracked() {
+		triggerComposerHeroTransition(a.cx, false)
+		a.aliasEditOpen.Set(false)
+	}
+}
+
+func (a *airApp) openManualConnect() {
+	if !a.manualConnectOpen.GetUntracked() {
+		triggerComposerHeroTransition(a.cx, true)
+		a.manualConnectOpen.Set(true)
+	}
+}
+
+func (a *airApp) closeManualConnect() {
+	if a.manualConnectOpen.GetUntracked() {
+		triggerComposerHeroTransition(a.cx, false)
+		a.manualConnectOpen.Set(false)
+	}
+}
+
 func (a *airApp) saveDeviceAlias() {
 	name := strings.TrimSpace(a.aliasDraft.GetUntracked())
 	if name == "" {
 		a.aliasDraft.Set(a.prefs.GetUntracked().Alias)
-		a.aliasEditOpen.Set(false)
+		a.closeAliasEditor()
 		return
 	}
 	if name == a.prefs.GetUntracked().Alias {
-		a.aliasEditOpen.Set(false)
+		a.closeAliasEditor()
 		return
 	}
 	a.prefs.Update(func(p prefs) prefs {
 		p.Alias = name
 		return p
 	})
-	a.aliasEditOpen.Set(false)
+	a.closeAliasEditor()
 	a.haptic(core.HapticSuccess)
 	a.toaster.Show(ui.ToastContent{Type: ui.ToastSuccess, Title: locales.SavedNameToast(a.cx)})
 }
@@ -685,7 +714,7 @@ func (a *airApp) connectManualAddress() {
 	ep := net.JoinHostPort(host, strconv.Itoa(port))
 	a.rememberEndpoint(ep)
 	a.manualAddrDraft.Set("")
-	a.manualConnectOpen.Set(false)
+	a.closeManualConnect()
 	if b := a.currentBus(); b != nil {
 		go b.ConnectEndpoint(host, port)
 	}
