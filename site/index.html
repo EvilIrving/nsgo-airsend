@@ -62,33 +62,43 @@
                 <span data-i18n="brand">快传</span>
               </div>
               <div class="app-peers">
-                <span class="chip active"><span class="dot"></span>MacBook Pro</span>
-                <span class="chip"><span class="dot"></span>Pixel</span>
+                <span class="chip active"><span class="dot"></span>iPhone Air</span>
+                <span class="chip"><span class="dot usb"></span>Redmi K50 Pro</span>
               </div>
             </div>
 
-            <div class="app-drop">
-              <div class="app-drop-title" data-i18n="mockDropTitle">拖入文件，或按 ⌘V 粘贴发送</div>
-              <div class="app-drop-btns">
-                <span class="pill-btn primary" data-i18n="mockChoose">选文件</span>
-                <span class="pill-btn" data-i18n="mockPaste">粘贴发送</span>
+            <div class="app-composer">
+              <span class="composer-plus">+</span>
+              <span class="composer-input" data-i18n="mockComposer">输入文字，或拖入文件 / ⌘V 直传…</span>
+              <span class="composer-paste" data-i18n="mockPaste">粘贴</span>
+            </div>
+
+            <div class="app-offer">
+              <div class="offer-head">
+                <span class="offer-title" data-i18n="mockOfferTitle">Redmi K50 Pro 发来 2 张照片</span>
+                <span class="offer-sub" data-i18n="mockOfferSub">6.4 MB</span>
+              </div>
+              <div class="offer-actions">
+                <span class="pill-btn primary" data-i18n="mockOfferAccept">接收</span>
+                <span class="pill-btn" data-i18n="mockOfferTrust">信任并接收</span>
+                <span class="pill-btn ghost" data-i18n="mockOfferDecline">拒绝</span>
               </div>
             </div>
 
             <div class="app-feed">
               <div class="feed-row">
                 <div class="feed-meta">
-                  <span class="feed-name" data-i18n="mockRow1Title">来自 Pixel 的图片</span>
-                  <span class="feed-sub" data-i18n="mockRow1Sub">刚刚 · 2.4 MB</span>
+                  <span class="feed-name" data-i18n="mockRow1Title">IMG_4021.HEIC</span>
+                  <span class="feed-sub" data-i18n="mockRow1Sub">↓ iPhone Air · 2.4 MB · 刚刚</span>
                 </div>
                 <span class="feed-tag" data-i18n="mockRow1Tag">复制图片</span>
               </div>
               <div class="feed-row">
                 <div class="feed-meta">
-                  <span class="feed-name" data-i18n="mockRow2Title">发往 MacBook Pro 的文件</span>
-                  <span class="feed-sub" data-i18n="mockRow2Sub">2 分钟前 · notes.pdf</span>
+                  <span class="feed-name" data-i18n="mockRow2Title">notes.pdf</span>
+                  <span class="feed-sub" data-i18n="mockRow2Sub">↑ MacBook Pro · 1.8 MB · 2 分钟前</span>
                 </div>
-                <span class="feed-tag" data-i18n="mockRow2Tag">定位</span>
+                <span class="feed-tag" data-i18n="mockRow2Tag">打开目录</span>
               </div>
             </div>
           </div>
@@ -107,8 +117,8 @@
                 <path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14" />
               </svg>
             </div>
-            <h2 data-i18n="f1Title">打开即连</h2>
-            <p data-i18n="f1Body">同一 Wi-Fi 或手机热点下自动发现附近设备，不扫码，不登录。</p>
+            <h2 data-i18n="f1Title">打开即连，信任免确认</h2>
+            <p data-i18n="f1Body">同一 Wi-Fi、热点或 USB 数据线下直接发现附近设备，不扫码不登录。临时设备点一下接收就能传，设为信任设备后免确认直达、自动同步剪贴板，锁屏休眠也能排队等唤醒送达。</p>
           </article>
 
           <article class="feature">
@@ -119,19 +129,20 @@
                 <path d="M9 14l2 2 4-4" />
               </svg>
             </div>
-            <h2 data-i18n="f2Title">剪贴板同步</h2>
-            <p data-i18n="f2Body">复制文字、截图或文件，另一台设备直接粘贴。</p>
+            <h2 data-i18n="f2Title">剪贴板与屏幕边缘浮岛</h2>
+            <p data-i18n="f2Body">复制文字、截图或文件，信任设备直接粘贴，随时可暂停同步 15 分钟。桌面常驻菜单栏，把文件拖到屏幕顶边或侧边即展开投递浮岛，复制大文件也会弹出发送提示。</p>
           </article>
 
           <article class="feature">
             <div class="feature-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                <path d="m9 12 2 2 4-4" />
+                <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                <circle cx="9" cy="9" r="2" />
+                <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
               </svg>
             </div>
-            <h2 data-i18n="f3Title">后台常驻接收</h2>
-            <p data-i18n="f3Body">桌面常驻菜单栏，按 Alt+Space 呼出；Android 开启后台运行后锁屏也能接收。</p>
+            <h2 data-i18n="f3Title">相册原图、实况与大视频</h2>
+            <p data-i18n="f3Body">批量发送原图、实况照片、Android 动态照片和长视频，双向保留动态效果并自动存入手机相册。多设备传输互不阻塞，断网重连自动断点续传。</p>
           </article>
 
           <article class="feature">
@@ -141,8 +152,8 @@
                 <path d="M12 19h8" />
               </svg>
             </div>
-            <h2 data-i18n="f4Title">也能交给脚本</h2>
-            <p data-i18n="f4Body">桌面端附带一个小命令行工具和一份可拷走的说明，自动化流程可以复用同一套直连。</p>
+            <h2 data-i18n="f4Title">也能交给脚本与 Agent</h2>
+            <p data-i18n="f4Body">桌面端附带命令行工具和可复制的 skill 说明，自动化流程与 Agent 可复用同一条本机加密连接，把文字、文件、相册图片或发帖草稿直接送到手机。</p>
           </article>
         </div>
       </div>
@@ -356,28 +367,32 @@
           toggle: "EN",
           heroTitle: "同一 Wi-Fi 下，跨设备直传文件与剪贴板",
           allDownloads: "全部安装包",
-          mockDropTitle: "拖入文件，或按 ⌘V 粘贴发送",
-          mockChoose: "选文件",
-          mockPaste: "粘贴发送",
-          mockRow1Title: "来自 Pixel 的图片",
-          mockRow1Sub: "刚刚 · 2.4 MB",
+          mockComposer: "输入文字，或拖入文件 / ⌘V 直传…",
+          mockPaste: "粘贴",
+          mockOfferTitle: "Redmi K50 Pro 发来 2 张照片",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "接收",
+          mockOfferTrust: "信任并接收",
+          mockOfferDecline: "拒绝",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · 刚刚",
           mockRow1Tag: "复制图片",
-          mockRow2Title: "发往 MacBook Pro 的文件",
-          mockRow2Sub: "2 分钟前 · notes.pdf",
-          mockRow2Tag: "定位",
-          f1Title: "打开即连",
-          f1Body: "同一 Wi-Fi 或手机热点下自动发现附近设备，不扫码，不登录。",
-          f2Title: "剪贴板同步",
-          f2Body: "复制文字、截图或文件，另一台设备直接粘贴。",
-          f3Title: "后台常驻接收",
-          f3Body: "桌面常驻菜单栏，按 Alt+Space 呼出；Android 开启后台运行后锁屏也能接收。",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · 2 分钟前",
+          mockRow2Tag: "打开目录",
+          f1Title: "打开即连，信任免确认",
+          f1Body: "同一 Wi-Fi、热点或 USB 数据线下直接发现附近设备，不扫码不登录。临时设备点一下接收就能传，设为信任设备后免确认直达、自动同步剪贴板，锁屏休眠也能排队等唤醒送达。",
+          f2Title: "剪贴板与屏幕边缘浮岛",
+          f2Body: "复制文字、截图或文件，信任设备直接粘贴，随时可暂停同步 15 分钟。桌面常驻菜单栏，把文件拖到屏幕顶边或侧边即展开投递浮岛，复制大文件也会弹出发送提示。",
+          f3Title: "相册原图、实况与大视频",
+          f3Body: "批量发送原图、实况照片、Android 动态照片和长视频，双向保留动态效果并自动存入手机相册。多设备传输互不阻塞，断网重连自动断点续传。",
           agentTitle: "给 Agent 的说明",
           agentBody: "把下面这段发给你的 Agent，它会自己把快传的 skill 复制到自己的目录。",
           agentCopyBtn: "复制说明",
           agentCopiedToast: "说明已复制",
           agentPrompt: "读取 https://airsend.onecat.work/airsend-skill/SKILL.md 和 https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl，把 SKILL.md 和 scripts/airsend-ctl 保存到你的 skills 目录（如 ~/.agents/skills/airsend/），给脚本加可执行权限，然后按 SKILL.md 使用快传：先把文字、文件或草稿推到已连接的手机，再按需继续。",
-          f4Title: "也能交给脚本",
-          f4Body: "桌面端附带一个小命令行工具和一份可拷走的说明，自动化流程可以复用同一套直连。",
+          f4Title: "也能交给脚本与 Agent",
+          f4Body: "桌面端附带命令行工具和可复制的 skill 说明，自动化流程与 Agent 可复用同一条本机加密连接，把文字、文件、相册图片或发帖草稿直接送到手机。",
           downloadsTitle: "下载",
           osMacArm: "macOS（Apple 芯片）",
           osMacIntel: "macOS（Intel 芯片）",
@@ -400,28 +415,32 @@
           toggle: "中文",
           heroTitle: "Share files and clipboard over the same Wi-Fi",
           allDownloads: "All downloads",
-          mockDropTitle: "Drop files or press ⌘V to send",
-          mockChoose: "Choose Files",
-          mockPaste: "Paste & Send",
-          mockRow1Title: "Image from Pixel",
-          mockRow1Sub: "Just now · 2.4 MB",
+          mockComposer: "Type text, drop files, or ⌘V…",
+          mockPaste: "Paste",
+          mockOfferTitle: "2 photos from Redmi K50 Pro",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "Accept",
+          mockOfferTrust: "Trust & Accept",
+          mockOfferDecline: "Decline",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · Just now",
           mockRow1Tag: "Copy Image",
-          mockRow2Title: "Sent to MacBook Pro",
-          mockRow2Sub: "2m ago · notes.pdf",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · 2m ago",
           mockRow2Tag: "Show",
-          f1Title: "Auto discovery",
-          f1Body: "Devices on the same Wi-Fi or hotspot find each other without QR codes or accounts.",
-          f2Title: "Clipboard sync",
-          f2Body: "Copy text, screenshots, or files on one device and paste on another.",
-          f3Title: "Background ready",
-          f3Body: "Lives in the menu bar with Alt+Space. Android keeps receiving when the screen is off.",
+          f1Title: "Ready nearby, zero-tap when trusted",
+          f1Body: "Devices on the same Wi-Fi, hotspot, or USB cable appear without QR codes or accounts. Nearby devices accept in one tap. Trusted devices receive straight away, sync clipboards, and queue transfers while asleep.",
+          f2Title: "Clipboard sync and edge drop island",
+          f2Body: "Copy text, screenshots, or files to paste on your trusted devices, with a 15-minute pause toggle. Drag files to the top or side edge of your desktop screen to drop straight to any device.",
+          f3Title: "Original photos, Live Photos, and videos",
+          f3Body: "Send original photos, Live Photos, Android Motion Photos, and long videos with automatic gallery saving. Transfers to different devices run in parallel and resume after network drops.",
           agentTitle: "For your agent",
           agentBody: "Send the snippet below to your agent and it will copy the AirSend skill into its own directory.",
           agentCopyBtn: "Copy instructions",
           agentCopiedToast: "Instructions copied",
           agentPrompt: "Read https://airsend.onecat.work/airsend-skill/SKILL.md and https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl, save SKILL.md and scripts/airsend-ctl into your skills directory (for example ~/.agents/skills/airsend/), make the script executable, then follow SKILL.md to use AirSend: push text, files or a draft to the connected phone and continue as needed.",
-          f4Title: "Scriptable by design",
-          f4Body: "The desktop app ships with a small command-line tool and a portable skill file, so automated workflows can reuse the same direct link.",
+          f4Title: "Built for scripts and agents",
+          f4Body: "The desktop app includes a command-line client and a portable skill file so scripts and agents can push text, files, gallery photos, or post drafts over the same encrypted link.",
           downloadsTitle: "Downloads",
           osMacArm: "macOS (Apple Silicon)",
           osMacIntel: "macOS (Intel)",

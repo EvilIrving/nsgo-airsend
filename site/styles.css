@@ -257,6 +257,8 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .app-brand {
@@ -290,55 +292,122 @@ button {
   font-weight: 500;
   background: var(--inset);
   color: var(--text);
+  border: 1px solid var(--border);
 }
 
 .chip.active {
   background: var(--accent-soft);
-  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--text);
 }
 
 .dot {
   width: 6px;
   height: 6px;
   border-radius: 999px;
-  background: #22c55e;
+  background: #28cd41;
 }
 
-.app-drop {
-  background: var(--inset);
-  border: 1px dashed var(--border-strong);
-  border-radius: 14px;
-  padding: 18px 16px;
+.dot.usb {
+  background: #0d9488;
+}
+
+.app-composer {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 12px;
-}
-
-.app-drop-title {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text);
-}
-
-.app-drop-btns {
-  display: flex;
   gap: 8px;
-}
-
-.pill-btn {
-  padding: 6px 14px;
+  min-height: 44px;
+  padding: 6px 8px 6px 10px;
   border-radius: 999px;
-  font-size: 12px;
-  font-weight: 500;
   background: var(--surface);
   border: 1px solid var(--border);
 }
 
+.composer-plus,
+.composer-paste {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  color: var(--muted);
+  background: var(--inset);
+  flex-shrink: 0;
+}
+
+.composer-paste {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 600;
+  width: auto;
+  padding: 0 11px;
+}
+
+.composer-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.offer-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.offer-title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.offer-sub {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.offer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pill-btn {
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: var(--inset);
+  color: var(--text);
+}
+
 .pill-btn.primary {
   background: var(--accent);
-  border-color: transparent;
   color: var(--accent-text);
+}
+
+.pill-btn.ghost {
+  margin-left: auto;
+  background: transparent;
+  color: var(--muted);
 }
 
 .app-feed {
@@ -393,7 +462,7 @@ button {
 
 .features {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -665,6 +734,10 @@ footer {
 }
 
 @media (max-width: 780px) {
+  .wrap {
+    padding: 0 16px;
+  }
+
   .hero {
     padding: 52px 0 40px;
   }
@@ -702,6 +775,7 @@ footer {
 .agent-card {
   display: grid;
   gap: 12px;
+  min-width: 0;
   padding: 20px;
   border-radius: var(--radius);
   background: var(--surface);
