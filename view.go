@@ -2317,17 +2317,28 @@ func (a *airApp) renderMobileBottomDock(cx *core.Scope, m uiMetrics) core.Node {
 		},
 	}
 
+	var dockTransition core.Transition
+	if cx.Env().OS() == core.OSIOS && !ui.ReduceMotion(cx) {
+		// Animate only the bottom dock's own layout on iOS keyboard transitions without firing
+		// tree-wide cx.AnimateLayout across recent-feed-list's recycled virtual cells.
+		dockTransition = core.Transition{
+			Duration:   250 * time.Millisecond,
+			Easing:     core.Curve{X1: 0.38, Y1: 0.7, X2: 0.125, Y2: 1},
+			Properties: core.TransitionLayout,
+		}
+	}
+
 	return core.View{
 		Style: core.Style{
 			Gap:        6,
-			PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard},
+			Transition: dockTransition,
 		},
 		StyleFunc: func() core.Style {
-			rem := cx.Env().SafeArea().Bottom - cx.Env().KeyboardHeight()
-			if rem < 0 {
-				rem = 0
+			bottom := cx.Env().SafeArea().Bottom
+			if kb := cx.Env().KeyboardHeight(); kb > bottom {
+				bottom = kb
 			}
-			return core.Style{Padding: core.Edges{Bottom: rem}}
+			return core.Style{Padding: core.Edges{Bottom: bottom}}
 		},
 		Children: []core.Node{
 			statusLine,
@@ -4304,7 +4315,9 @@ func (a *airApp) renderSettingsAgentSection(cx *core.Scope, m uiMetrics) core.No
 func (a *airApp) renderSettingsSystemSection(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
 	prof := surfaceProfileOf(cx)
-	var rows []core.Node
+	rows := []core.Node{
+		a.renderSettingsLanguageRow(cx, m),
+	}
 	if prof.SupportsLaunchAtLogin {
 		rows = append(rows, a.settingsToggleRow(cx, m, "switch-login",
 			func() string { return launchAtLoginSettingLabel(cx) },
@@ -4557,6 +4570,56 @@ func (a *airApp) renderSettingsNetworkSection(cx *core.Scope, m uiMetrics) core.
 							}),
 						},
 					},
+				},
+			},
+		},
+	}
+}
+
+func (a *airApp) renderSettingsLanguageRow(cx *core.Scope, m uiMetrics) core.Node {
+	colors := ui.ColorsOf(cx)
+	minH := core.Points(28)
+	if m.touch {
+		minH = 34
+	}
+	fieldStyle := modernFieldStyle(m)
+	fieldStyle.Width = core.Pt(162)
+	return core.View{
+		TestID: "settings-language-row",
+		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(minH)},
+		Children: []core.Node{
+			core.Text{
+				ContentFunc: func() string { return locales.LanguageLabel(cx) },
+				Style:       core.Style{FontSize: m.bodySize, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				StyleFunc:   ui.Colored(colors.Text),
+			},
+			ui.Select[string]{
+				TestID:    "select-app-language",
+				LabelFunc: func() string { return locales.LanguageLabel(cx) },
+				Style:     fieldStyle,
+				Value: func() string {
+					return normalizePreferredLanguage(a.prefs.Get().Language)
+				},
+				OptionsFunc: func() []ui.Option[string] {
+					return []ui.Option[string]{
+						{Value: "", Label: locales.LanguageSystem(cx), TestID: "opt-lang-system"},
+						{Value: "zh-Hans", Label: "简体中文", TestID: "opt-lang-zh-Hans"},
+						{Value: "zh-Hant", Label: "繁體中文", TestID: "opt-lang-zh-Hant"},
+						{Value: "en", Label: "English", TestID: "opt-lang-en"},
+						{Value: "ja", Label: "日本語", TestID: "opt-lang-ja"},
+						{Value: "ko", Label: "한국어", TestID: "opt-lang-ko"},
+						{Value: "de", Label: "Deutsch", TestID: "opt-lang-de"},
+						{Value: "fr", Label: "Français", TestID: "opt-lang-fr"},
+						{Value: "es", Label: "Español", TestID: "opt-lang-es"},
+					}
+				},
+				OnChange: func(val string) {
+					a.haptic(core.HapticSelection)
+					norm := normalizePreferredLanguage(val)
+					a.prefs.Update(func(p prefs) prefs {
+						p.Language = norm
+						return p
+					})
 				},
 			},
 		},

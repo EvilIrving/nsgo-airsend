@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.MutableContextWrapper;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -12,8 +13,12 @@ import android.util.Log;
 import android.view.ContextThemeWrapper;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsAnimation;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import java.lang.ref.WeakReference;
+import java.util.List;
 
 /** Hosts the AirSend NSGo app while preserving off-screen background host services when closed. */
 public final class MainActivity extends Activity {
@@ -86,8 +91,14 @@ public final class MainActivity extends Activity {
         if (app.getParent() instanceof ViewGroup parent) {
             parent.removeView(app);
         }
-        setContentView(app, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (Build.VERSION.SDK_INT >= 30) {
+            FrameLayout hostFrame = createImeSyncedHostFrame(app);
+            setContentView(hostFrame, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            setContentView(app, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
 
         Intent intent = getIntent();
         if (intent != null && !isShareAction(intent.getAction())) {
@@ -110,6 +121,70 @@ public final class MainActivity extends Activity {
             openNotification(intent);
         }
         openLink(intent);
+    }
+
+    private FrameLayout createImeSyncedHostFrame(NsgoView target) {
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(target, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (Build.VERSION.SDK_INT >= 30) {
+            final int[] state = new int[2]; // [0] = activeImeAnims, [1] = currentImeBottomPx
+            frame.setOnApplyWindowInsetsListener((v, insets) -> {
+                if (state[0] > 0) {
+                    // Android dispatches the final target IME inset (e.g. 0 on dismiss) before the
+                    // WindowInsetsAnimation begins drawing frames. Return the live IME height so
+                    // ViewGroup dispatches held insets to NsgoView and never drops behind the keyboard.
+                    return new WindowInsets.Builder(insets)
+                            .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, state[1]))
+                            .build();
+                }
+                state[1] = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                return insets;
+            });
+            frame.setWindowInsetsAnimationCallback(new WindowInsetsAnimation.Callback(
+                    WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
+                @Override
+                public void onPrepare(WindowInsetsAnimation animation) {
+                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                        state[0]++;
+                    }
+                }
+
+                @Override
+                public WindowInsets onProgress(WindowInsets insets, List<WindowInsetsAnimation> running) {
+                    boolean hasIme = false;
+                    for (int i = 0; i < running.size(); i++) {
+                        if ((running.get(i).getTypeMask() & WindowInsets.Type.ime()) != 0) {
+                            hasIme = true;
+                            break;
+                        }
+                    }
+                    if (hasIme) {
+                        state[1] = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                        target.dispatchApplyWindowInsets(insets);
+                        target.environment();
+                    }
+                    return insets;
+                }
+
+                @Override
+                public void onEnd(WindowInsetsAnimation animation) {
+                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) {
+                        return;
+                    }
+                    state[0] = Math.max(0, state[0] - 1);
+                    if (state[0] == 0) {
+                        WindowInsets root = frame.getRootWindowInsets();
+                        if (root != null) {
+                            state[1] = root.getInsets(WindowInsets.Type.ime()).bottom;
+                            target.dispatchApplyWindowInsets(root);
+                            target.environment();
+                        }
+                    }
+                }
+            });
+        }
+        return frame;
     }
 
     private void openNotification(Intent intent) {

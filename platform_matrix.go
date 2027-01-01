@@ -300,22 +300,22 @@ func composerHeroAnimationForOS(osKind core.OS, opening bool) core.LayoutAnimati
 		}
 		return core.LayoutAnimation{
 			Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 260 * time.Millisecond, DampingRatio: 0.88},
-			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 170 * time.Millisecond, Delay: 25 * time.Millisecond},
-			Delete: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 120 * time.Millisecond},
+			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 160 * time.Millisecond},
+			Delete: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 110 * time.Millisecond},
 		}
 
 	case core.OSAndroid:
 		if opening {
 			return core.LayoutAnimation{
 				Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 275 * time.Millisecond, DampingRatio: 0.86},
-				Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 195 * time.Millisecond},
-				Delete: &core.LayoutTransition{Curve: core.LayoutEaseIn, Property: core.LayoutOpacity, Duration: 120 * time.Millisecond},
+				Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 185 * time.Millisecond},
+				Delete: &core.LayoutTransition{Curve: core.LayoutEaseIn, Property: core.LayoutOpacity, Duration: 110 * time.Millisecond},
 			}
 		}
 		return core.LayoutAnimation{
 			Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 225 * time.Millisecond, DampingRatio: 1.0},
-			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 175 * time.Millisecond, Delay: 20 * time.Millisecond},
-			Delete: &core.LayoutTransition{Curve: core.LayoutEaseIn, Property: core.LayoutOpacity, Duration: 100 * time.Millisecond},
+			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 155 * time.Millisecond},
+			Delete: &core.LayoutTransition{Curve: core.LayoutEaseIn, Property: core.LayoutOpacity, Duration: 95 * time.Millisecond},
 		}
 
 	case core.OSMacOS:
