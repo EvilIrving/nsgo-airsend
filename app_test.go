@@ -92,9 +92,9 @@ func TestAirPipeZeroQRAutoMeshAndZeroStepStream(t *testing.T) {
 	inst.busMu.Unlock()
 
 	busA.ConnectEndpoint("127.0.0.1", busB.Port())
-	app.WaitFor("id:btn-trust-"+idB.ID.Hex(), 5*time.Second)
-	app.Press("id:btn-trust-" + idB.ID.Hex())
 	app.WaitFor("id:peer-"+idB.ID.Hex(), 5*time.Second)
+	app.Press("id:peer-" + idB.ID.Hex())
+	app.Settle()
 
 	// 1. Stream file at 0-RTT over the persistent binary tunnel
 	sample := filepath.Join(dirA, "hotspot-note.md")
@@ -267,9 +267,11 @@ func TestMobileResidentToggleAndPermissionBanners(t *testing.T) {
 			At:        time.Now().Unix(),
 		})
 	})
-	iosApp.WaitFor("id:act-copy-img-img1", 2*time.Second)
 	iosApp.WaitFor("id:act-share-img1", 2*time.Second)
 	iosApp.WaitFor("id:act-share-vid1", 2*time.Second)
+	if iosApp.Exists("id:act-copy-img-img1") {
+		t.Fatal("mobile image row should stay uncluttered without redundant inline copy button")
+	}
 	if iosApp.Exists("id:act-save-photo-img1") || iosApp.Exists("id:act-save-photo-vid1") || iosApp.Exists("id:act-open-vid1") {
 		t.Fatal("auto-gallery enabled should hide redundant manual save and folder open buttons on mobile")
 	}
@@ -331,6 +333,7 @@ func TestBidirectionalClipboardSyncZeroEcho(t *testing.T) {
 		Alias:        func() string { return "Mac-A" },
 		Addr:         "127.0.0.1:0",
 		ReceiveDir:   func() string { return filepath.Join(dirA, "dl") },
+		TrustsPeer:   instA.trustsPeerNodeID,
 		DisableRadar: true,
 		OnPeersChanged: func(list []airpipe.PeerInfo) {
 			instA.cx.Post(func() { instA.onPeersUpdated(list) })
@@ -350,6 +353,7 @@ func TestBidirectionalClipboardSyncZeroEcho(t *testing.T) {
 		Alias:        func() string { return "Mac-B" },
 		Addr:         "127.0.0.1:0",
 		ReceiveDir:   func() string { return filepath.Join(dirB, "dl") },
+		TrustsPeer:   instB.trustsPeerNodeID,
 		DisableRadar: true,
 		OnPeersChanged: func(list []airpipe.PeerInfo) {
 			instB.cx.Post(func() { instB.onPeersUpdated(list) })
@@ -372,12 +376,14 @@ func TestBidirectionalClipboardSyncZeroEcho(t *testing.T) {
 	instB.busMu.Unlock()
 
 	busA.ConnectEndpoint("127.0.0.1", busB.Port())
-	appA.WaitFor("id:btn-trust-"+idB.ID.Hex(), 3*time.Second)
-	appB.WaitFor("id:btn-trust-"+idA.ID.Hex(), 3*time.Second)
-	appA.Press("id:btn-trust-" + idB.ID.Hex())
-	appB.Press("id:btn-trust-" + idA.ID.Hex())
 	appA.WaitFor("id:peer-"+idB.ID.Hex(), 3*time.Second)
 	appB.WaitFor("id:peer-"+idA.ID.Hex(), 3*time.Second)
+	// A trusts B (granting clipboard sync privilege) -> B gets 1-tap mutual trust prompt and accepts.
+	appA.Post(func() { instA.trustPeer(idB.ID.Hex(), "Mac-B") })
+	appA.Settle()
+	appB.WaitFor("id:btn-trust-"+idA.ID.Hex(), 3*time.Second)
+	appB.Press("id:btn-trust-" + idA.ID.Hex())
+	appB.Settle()
 
 	// Poll right after connection -> pre-existing clipboards must NOT be blasted!
 	appA.Post(func() { instA.pollClipboardOnce() })
@@ -530,7 +536,7 @@ func TestMultiPeerTopBarSwitcherNoHorizontalScroll(t *testing.T) {
 		t.Fatalf("selectedHex after choosing All = %q, want empty", got)
 	}
 
-	// 5+ peers automatically fall back to anchored dropdown picker without overlapping settings
+	// 5+ peers stay on direct horizontal scrollable pills on desktop too (no dropdown menu), never overlapping settings.
 	var idPad, idLinux airpipe.NodeID
 	copy(idPad[:], []byte{5, 6, 7, 8})
 	copy(idLinux[:], []byte{9, 10, 11, 12})
@@ -544,21 +550,23 @@ func TestMultiPeerTopBarSwitcherNoHorizontalScroll(t *testing.T) {
 		}
 		panelInst.onPeersUpdated(peers5)
 	})
-	panel.WaitFor("id:mesh-picker", 2*time.Second)
+	panel.WaitFor("id:mesh-pills", 2*time.Second)
 	panel.Settle()
-
-	pickerFrame := panel.Find("id:mesh-picker").Frame
-	gearFrame = panel.Find("id:btn-settings").Frame
-	if pickerFrame.Origin.X+pickerFrame.Size.Width > gearFrame.Origin.X {
-		t.Fatalf("picker %v overlaps settings button %v", pickerFrame, gearFrame)
+	if panel.Exists("id:mesh-picker") {
+		t.Fatal("desktop must stay on direct horizontal pills instead of dropdown menu even with 5 peers")
 	}
 
-	panel.Press("id:mesh-picker")
+	pillsFrame = panel.Find("id:mesh-pills").Frame
+	gearFrame = panel.Find("id:btn-settings").Frame
+	if pillsFrame.Origin.X+pillsFrame.Size.Width > gearFrame.Origin.X {
+		t.Fatalf("pills %v overlaps settings button %v", pillsFrame, gearFrame)
+	}
+
 	panel.WaitFor("id:peer-all", 2*time.Second)
 	panel.WaitFor("id:peer-"+idPhone.Hex(), 2*time.Second)
-	saveShot(panel, "panel_5peers_menu_open.png")
+	saveShot(panel, "panel_5peers_pills.png")
 
-	// Simulate 4s PING/PONG RTT heartbeat while menu is open: menu must remain open!
+	// Simulate 4s PING/PONG RTT heartbeat: direct peer pills remain intact and clickable.
 	panel.Post(func() {
 		updated := append([]airpipe.PeerInfo(nil), peers5...)
 		updated[1].RTT = 7 * time.Millisecond
@@ -566,16 +574,13 @@ func TestMultiPeerTopBarSwitcherNoHorizontalScroll(t *testing.T) {
 	})
 	panel.Settle()
 	if !panel.Exists("id:peer-" + idPhone.Hex()) {
-		t.Fatal("RTT update unexpectedly closed the open multi-peer menu")
+		t.Fatal("RTT update unexpectedly removed direct peer pills")
 	}
 
 	panel.Press("id:peer-" + idPhone.Hex())
 	panel.Settle()
 	if got := readSelected(panel, panelInst); got != idPhone.Hex() {
 		t.Fatalf("selectedHex = %q, want %q", got, idPhone.Hex())
-	}
-	if panel.Exists("id:peer-all") {
-		t.Fatal("expected menu to close after selecting peer")
 	}
 
 	if nsgotest.Target() != "" {
@@ -596,10 +601,28 @@ func TestMultiPeerTopBarSwitcherNoHorizontalScroll(t *testing.T) {
 		iosInst.onPeersUpdated(peers3)
 	})
 	iosApp.WaitFor("id:mesh-pills", 2*time.Second)
+	iosApp.WaitFor("id:peer-"+idMac.Hex(), 2*time.Second)
 	iosApp.Press("id:peer-" + idMac.Hex())
 	iosApp.Settle()
 	if got := iosInst.selectedHex.GetUntracked(); got != idMac.Hex() {
-		t.Fatalf("iOS selectedHex = %q, want %q", got, idMac.Hex())
+		t.Fatalf("iOS 3-peer direct selectedHex = %q, want %q", got, idMac.Hex())
+	}
+
+	iosApp.Post(func() {
+		for _, p := range peers5 {
+			iosInst.trustPeer(p.ID.Hex(), p.Alias)
+		}
+		iosInst.onPeersUpdated(peers5)
+	})
+	iosApp.WaitFor("id:mesh-pills", 2*time.Second)
+	if iosApp.Exists("id:mesh-picker") {
+		t.Fatal("iOS must stay on direct horizontal pills instead of dropdown picker even with 5 peers")
+	}
+	iosApp.WaitFor("id:peer-"+idPhone.Hex(), 2*time.Second)
+	iosApp.Press("id:peer-" + idPhone.Hex())
+	iosApp.Settle()
+	if got := iosInst.selectedHex.GetUntracked(); got != idPhone.Hex() {
+		t.Fatalf("iOS 5-peer direct pill selectedHex = %q, want %q", got, idPhone.Hex())
 	}
 }
 
@@ -672,10 +695,10 @@ func TestStreamingMediaPipelineDeletesEachStagedFileImmediately(t *testing.T) {
 	inst.busMu.Unlock()
 
 	busA.ConnectEndpoint("127.0.0.1", busB.Port())
-	// Wait for busA <-> busB TLS 1.3 handshake and trust confirmation
-	app.WaitFor("id:btn-trust-"+idB.ID.Hex(), 3*time.Second)
-	app.Press("id:btn-trust-" + idB.ID.Hex())
+	// Wait for busA <-> busB TLS 1.3 handshake and select peer directly in 1 tap (no forced trust needed)
 	app.WaitFor("id:peer-"+idB.ID.Hex(), 3*time.Second)
+	app.Press("id:peer-" + idB.ID.Hex())
+	app.Settle()
 
 	stageDir := t.TempDir()
 	var liveOnDisk atomic.Int32
@@ -834,7 +857,10 @@ func TestManualSingleTargetBlocksDefaultAndAllBroadcast(t *testing.T) {
 		instA.trustPeer(idC.ID.Hex(), "iPhone 17 Pro")
 	})
 	busA.ConnectEndpoint("127.0.0.1", busB.Port())
-	appA.WaitFor("id:mesh-picker", 3*time.Second)
+	appA.WaitFor("id:mesh-pills", 3*time.Second)
+	if appA.Exists("id:mesh-picker") {
+		t.Fatal("desktop must use direct peer pills instead of dropdown picker even with ManualSingleTarget")
+	}
 
 	appA.Post(func() {
 		instA.cx.SetClipboard("未选设备前的敏感密码")
@@ -847,7 +873,7 @@ func TestManualSingleTargetBlocksDefaultAndAllBroadcast(t *testing.T) {
 		t.Fatalf("expected 0 messages sent before choosing a target device, got %d", len(gotOnB))
 	}
 
-	// 2. Connect second peer (iPhone 17 Pro): menu must NOT offer "peer-all" broadcast option
+	// 2. Connect second peer (iPhone 17 Pro): direct pills must NOT offer "peer-all" broadcast option
 	busA.ConnectEndpoint("127.0.0.1", busC.Port())
 	deadline := time.Now().Add(3 * time.Second)
 	for len(busA.Peers()) < 2 && time.Now().Before(deadline) {
@@ -855,7 +881,6 @@ func TestManualSingleTargetBlocksDefaultAndAllBroadcast(t *testing.T) {
 	}
 	appA.Settle()
 
-	appA.Press("id:mesh-picker")
 	appA.WaitFor("id:peer-"+idB.ID.Hex(), 2*time.Second)
 	appA.WaitFor("id:peer-"+idC.ID.Hex(), 2*time.Second)
 	if appA.Exists("id:peer-all") {
@@ -909,7 +934,7 @@ func TestSettingsSheetSwitchAndCloseInCompactPanel(t *testing.T) {
 	app.WaitFor("id:settings-sheet", 2*time.Second)
 	app.WaitFor("id:btn-close-settings", 2*time.Second)
 	app.WaitUntil(2*time.Second, func() bool {
-		return app.Exists("text:指定接收设备") || app.Exists("text:Choose receiving device")
+		return app.Exists("text:每次发送前确认目标") || app.Exists("text:Confirm target before sending")
 	})
 
 	sheetBounds := app.Find("id:settings-sheet").Frame
@@ -933,10 +958,10 @@ func TestSettingsSheetSwitchAndCloseInCompactPanel(t *testing.T) {
 	app.WaitUntil(2*time.Second, manualOn.Load)
 
 	// 2. Click the row label text directly
-	if app.Exists("text:指定接收设备") {
-		app.Press("text:指定接收设备")
+	if app.Exists("text:每次发送前确认目标") {
+		app.Press("text:每次发送前确认目标")
 	} else {
-		app.Press("text:Choose receiving device")
+		app.Press("text:Confirm target before sending")
 	}
 	app.WaitUntil(2*time.Second, func() bool { return !manualOn.Load() })
 

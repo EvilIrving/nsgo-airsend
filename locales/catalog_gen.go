@@ -59,34 +59,47 @@ func For(cx *core.Scope) Messages {
 // its method, for code that calls the messages by name, such as a
 // binding that declares them to another language.
 var Parameters = map[string][]string{
-	"AllPeersChip":          {"count"},
-	"SelectPeerChip":        {"count"},
-	"SendingToSub":          {"peer"},
-	"ReceivedText":          {"peer"},
-	"ReceivedImage":         {"peer"},
-	"SentText":              {"peer"},
-	"ReceivedFile":          {"peer"},
-	"SentFile":              {"peer"},
-	"ClipboardImageTitle":   {"size"},
-	"DirOut":                {"peer"},
-	"DirIn":                 {"peer"},
-	"TimeMinutesAgo":        {"n"},
-	"TimeHoursAgo":          {"n"},
-	"AgentInstalledToast":   {"path"},
-	"SendingProgress":       {"name", "percent"},
-	"SendingMultiProgress":  {"index", "total", "name", "percent"},
-	"BatchFilesTitle":       {"name", "count"},
-	"QueuedSuffix":          {"n"},
-	"EtaSeconds":            {"n"},
-	"EtaMinutes":            {"m", "s_"},
-	"TrustNewPeerTitle":     {"peer"},
-	"ShareSummaryFiles":     {"count"},
-	"ConnectingToast":       {"addr"},
-	"ReceivingProgress":     {"name", "percent"},
-	"TempOpenActiveLabel":   {"mins"},
-	"ClipSyncedUndoToast":   {"peer"},
-	"ExecRevealOnlyToast":   {"name"},
-	"ClipPausedActiveLabel": {"mins"},
+	"AllPeersChip":              {"count"},
+	"SelectPeerChip":            {"count"},
+	"SendingToSub":              {"peer"},
+	"ReceivedText":              {"peer"},
+	"ReceivedImage":             {"peer"},
+	"SentText":                  {"peer"},
+	"ReceivedFile":              {"peer"},
+	"SentFile":                  {"peer"},
+	"ClipboardImageTitle":       {"size"},
+	"DirOut":                    {"peer"},
+	"DirIn":                     {"peer"},
+	"TimeMinutesAgo":            {"n"},
+	"TimeHoursAgo":              {"n"},
+	"AgentInstalledToast":       {"path"},
+	"SendingProgress":           {"name", "percent"},
+	"SendingMultiProgress":      {"index", "total", "name", "percent"},
+	"BatchFilesTitle":           {"name", "count"},
+	"QueuedSuffix":              {"n"},
+	"EtaSeconds":                {"n"},
+	"EtaMinutes":                {"m", "s_"},
+	"TrustNewPeerTitle":         {"peer"},
+	"ShareSummaryFiles":         {"count"},
+	"ConnectingToast":           {"addr"},
+	"ReceivingProgress":         {"name", "percent"},
+	"TempOpenActiveLabel":       {"mins"},
+	"ClipSyncedUndoToast":       {"peer"},
+	"ExecRevealOnlyToast":       {"name"},
+	"ClipPausedActiveLabel":     {"mins"},
+	"TrustRequestPeerTitle":     {"peer"},
+	"OutboxWaitingSub":          {"peer"},
+	"OutboxWaitingSubSize":      {"peer", "size"},
+	"SelectedPhotosHint":        {"count"},
+	"SendSelectedPhotosBtn":     {"count"},
+	"LargeClipCopiedTitle":      {"name", "size"},
+	"SendToPeerBtn":             {"peer"},
+	"IncomingOfferTextTitle":    {"peer"},
+	"IncomingOfferImageTitle":   {"peer"},
+	"IncomingOfferPhotosTitle":  {"count", "peer"},
+	"IncomingOfferFilesTitle":   {"count", "peer"},
+	"IncomingOfferOneFileTitle": {"name", "peer"},
+	"WaitingPeerAccept":         {"peer"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -94,35 +107,48 @@ var Parameters = map[string][]string{
 // of the others; a key or a field left out leaves the message to the
 // catalog.
 type Translation struct {
-	Texts                 map[string]string
-	AllPeersChip          func(count string) string
-	SelectPeerChip        func(count string) string
-	SendingToSub          func(peer string) string
-	ReceivedText          func(peer string) string
-	ReceivedImage         func(peer string) string
-	SentText              func(peer string) string
-	ReceivedFile          func(peer string) string
-	SentFile              func(peer string) string
-	ClipboardImageTitle   func(size string) string
-	DirOut                func(peer string) string
-	DirIn                 func(peer string) string
-	TimeMinutesAgo        func(n string) string
-	TimeHoursAgo          func(n string) string
-	AgentInstalledToast   func(path string) string
-	SendingProgress       func(name string, percent string) string
-	SendingMultiProgress  func(index string, total string, name string, percent string) string
-	BatchFilesTitle       func(name string, count string) string
-	QueuedSuffix          func(n string) string
-	EtaSeconds            func(n string) string
-	EtaMinutes            func(m string, s_ string) string
-	TrustNewPeerTitle     func(peer string) string
-	ShareSummaryFiles     func(count string) string
-	ConnectingToast       func(addr string) string
-	ReceivingProgress     func(name string, percent string) string
-	TempOpenActiveLabel   func(mins string) string
-	ClipSyncedUndoToast   func(peer string) string
-	ExecRevealOnlyToast   func(name string) string
-	ClipPausedActiveLabel func(mins string) string
+	Texts                     map[string]string
+	AllPeersChip              func(count string) string
+	SelectPeerChip            func(count string) string
+	SendingToSub              func(peer string) string
+	ReceivedText              func(peer string) string
+	ReceivedImage             func(peer string) string
+	SentText                  func(peer string) string
+	ReceivedFile              func(peer string) string
+	SentFile                  func(peer string) string
+	ClipboardImageTitle       func(size string) string
+	DirOut                    func(peer string) string
+	DirIn                     func(peer string) string
+	TimeMinutesAgo            func(n string) string
+	TimeHoursAgo              func(n string) string
+	AgentInstalledToast       func(path string) string
+	SendingProgress           func(name string, percent string) string
+	SendingMultiProgress      func(index string, total string, name string, percent string) string
+	BatchFilesTitle           func(name string, count string) string
+	QueuedSuffix              func(n string) string
+	EtaSeconds                func(n string) string
+	EtaMinutes                func(m string, s_ string) string
+	TrustNewPeerTitle         func(peer string) string
+	ShareSummaryFiles         func(count string) string
+	ConnectingToast           func(addr string) string
+	ReceivingProgress         func(name string, percent string) string
+	TempOpenActiveLabel       func(mins string) string
+	ClipSyncedUndoToast       func(peer string) string
+	ExecRevealOnlyToast       func(name string) string
+	ClipPausedActiveLabel     func(mins string) string
+	TrustRequestPeerTitle     func(peer string) string
+	OutboxWaitingSub          func(peer string) string
+	OutboxWaitingSubSize      func(peer string, size string) string
+	SelectedPhotosHint        func(count string) string
+	SendSelectedPhotosBtn     func(count string) string
+	LargeClipCopiedTitle      func(name string, size string) string
+	SendToPeerBtn             func(peer string) string
+	IncomingOfferTextTitle    func(peer string) string
+	IncomingOfferImageTitle   func(peer string) string
+	IncomingOfferPhotosTitle  func(count string, peer string) string
+	IncomingOfferFilesTitle   func(count string, peer string) string
+	IncomingOfferOneFileTitle func(name string, peer string) string
+	WaitingPeerAccept         func(peer string) string
 }
 
 var supplyMu sync.Mutex
@@ -204,7 +230,11 @@ const (
 	textAndroidStandbyBody
 	textPermLocalNetDenied
 	textPermNotifDenied
+	textPermBatteryOptDenied
 	textPermOpenSettingsBtn
+	textAndroidBatteryOptBtn
+	textAndroidBatteryOptDoneBtn
+	textAndroidBgRunSettingsBtn
 	textErrPeerPaused
 	textErrNoPeer
 	textErrCanceled
@@ -225,6 +255,7 @@ const (
 	textUntrustBtn
 	textTrustedDevicesLabel
 	textRequireTrustLabel
+	textTrustedDirectSendLabel
 	textErrPeerUntrusted
 	textShareChooseTargetTitle
 	textRenamePlaceholder
@@ -252,6 +283,21 @@ const (
 	textLinkBadgeOverlay
 	textClipPause15mBtn
 	textClipResumeBtn
+	textPeerReconnecting
+	textPeerSleeping
+	textPeerAwaitingTrust
+	textClipSourceTag
+	textCopyFullTextBtn
+	textFullTextTitle
+	textFeedSearchPlaceholder
+	textLargeClipPromptSub
+	textDesktopComposerPlaceholder
+	textAcceptOfferBtn
+	textAcceptAndTrustBtn
+	textDeclineOfferBtn
+	textPeerTrustedBadge
+	textPeerNearbyBadge
+	textErrPeerDeclined
 	textNSLocalNetworkUsageDescription
 	textNSPhotoLibraryUsageDescription
 	textNSPhotoLibraryAddUsageDescription
@@ -334,7 +380,11 @@ var keyOfText = [numTexts]string{
 	"androidStandbyBody",
 	"permLocalNetDenied",
 	"permNotifDenied",
+	"permBatteryOptDenied",
 	"permOpenSettingsBtn",
+	"androidBatteryOptBtn",
+	"androidBatteryOptDoneBtn",
+	"androidBgRunSettingsBtn",
 	"errPeerPaused",
 	"errNoPeer",
 	"errCanceled",
@@ -355,6 +405,7 @@ var keyOfText = [numTexts]string{
 	"untrustBtn",
 	"trustedDevicesLabel",
 	"requireTrustLabel",
+	"trustedDirectSendLabel",
 	"errPeerUntrusted",
 	"shareChooseTargetTitle",
 	"renamePlaceholder",
@@ -382,35 +433,52 @@ var keyOfText = [numTexts]string{
 	"linkBadgeOverlay",
 	"clipPause15mBtn",
 	"clipResumeBtn",
+	"peerReconnecting",
+	"peerSleeping",
+	"peerAwaitingTrust",
+	"clipSourceTag",
+	"copyFullTextBtn",
+	"fullTextTitle",
+	"feedSearchPlaceholder",
+	"largeClipPromptSub",
+	"desktopComposerPlaceholder",
+	"acceptOfferBtn",
+	"acceptAndTrustBtn",
+	"declineOfferBtn",
+	"peerTrustedBadge",
+	"peerNearbyBadge",
+	"errPeerDeclined",
 	"NSLocalNetworkUsageDescription",
 	"NSPhotoLibraryUsageDescription",
 	"NSPhotoLibraryAddUsageDescription",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstChoose FilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyChoose receiving deviceAllow incoming transfersSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsChange FolderResetCheck for Updates…This deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeEnableReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try againUndoItem removedHistory clearedOpen LinkExpandCollapseOpen FolderPreviewRetryTrustIgnoreRemoveTrusted devicesOnly auto-receive from trusted devicesReceiver has not trusted this device yetSend to deviceDevice nameSaveDevice name updatedDirect ConnectEnter LAN IP (e.g. 192.168.1.20)ConnectEnter a valid IP addressDrag directly into any appDrop onto a device to sendNo trusted devices onlineClick to open in browserQuick LookOpen 10mLock nowRecent PhotosTap to sendSystem Right-Click MenuAdd “Send with AirSend” to Finder / ExplorerContext menu addedContext menu removedUSBP2PMeshPause Clip 15mResumeFinds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.Saves received photos, videos, and Live Photos to your Photo Library.",
+var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstChoose FilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyConfirm target before sendingAllow incoming contentSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsChange FolderResetCheck for Updates…This deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeAllow unrestricted battery use to stay active in backgroundEnableUnrestricted BatteryBattery UnrestrictedBackground & AutostartReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try againUndoItem removedHistory clearedOpen LinkExpandCollapseOpen FolderPreviewRetryTrustIgnoreRemoveTrusted devicesOnly receive from trusted devicesDirect send & clipboard sync with trusted devicesReceiver declined or only accepts trusted devicesSend to deviceDevice nameSaveDevice name updatedDirect ConnectEnter LAN IP (e.g. 192.168.1.20)ConnectEnter a valid IP addressDrag directly into any appDrop onto a device to sendNo trusted devices onlineClick to open in browserQuick LookOpen 10mLock nowRecent PhotosTap to sendSystem Right-Click MenuAdd “Send with AirSend” to Finder / ExplorerContext menu addedContext menu removedUSBP2PMeshPause Clip 15mResumeReconnectingAsleepWaitingClipboardCopy allFull textSearch recent transfers…Over auto-sync limit · Tap to sendType text, drop files, or ⌘V…AcceptTrust & AcceptDeclineTrustedNearbyReceiver declined transferFinds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.Saves received photos, videos, and Live Photos to your Photo Library.",
 	[]uint16{
 		7, 29, 39, 12, 5, 12, 5, 5, 5, 32, 40, 51, 29, 37, 20, 4,
 		6, 5, 4, 8, 6, 55, 59, 4, 10, 9, 19, 12, 11, 10, 15, 5,
 		4, 4, 6, 13, 10, 9, 5, 5, 19, 17, 8, 8, 21, 11, 19, 17,
-		19, 16, 28, 23, 24, 40, 34, 15, 26, 14, 13, 5, 20, 11, 13, 17,
-		12, 14, 12, 18, 27, 31, 50, 27, 55, 6, 38, 27, 17, 43, 27, 29,
-		4, 12, 15, 9, 6, 8, 11, 7, 5, 5, 6, 6, 15, 38, 40, 14,
-		11, 4, 19, 14, 32, 7, 24, 26, 26, 25, 24, 10, 8, 8, 13, 11,
-		23, 48, 18, 20, 3, 3, 4, 14, 6, 108, 100, 69,
+		19, 16, 28, 29, 22, 40, 34, 15, 26, 14, 13, 5, 20, 11, 13, 17,
+		12, 14, 12, 18, 27, 31, 50, 27, 55, 59, 6, 20, 20, 22, 38, 27,
+		17, 43, 27, 29, 4, 12, 15, 9, 6, 8, 11, 7, 5, 5, 6, 6,
+		15, 33, 49, 49, 14, 11, 4, 19, 14, 32, 7, 24, 26, 26, 25, 24,
+		10, 8, 8, 13, 11, 23, 48, 18, 20, 3, 3, 4, 14, 6, 12, 6,
+		7, 9, 8, 9, 26, 35, 33, 6, 14, 7, 7, 6, 26, 108, 100, 69,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备选文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板指定接收设备允许接收文件与剪贴板收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录更改目录恢复默认检查更新…本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒去开启对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试撤销已移除记录已清空记录打开链接展开收起打开目录预览重试信任忽略移除已信任设备仅信任设备自动收发对方尚未信任此设备发送到哪台设备输入本机名称保存已更新本机名称手动连接输入局域网 IP（如 192.168.1.20）连接请输入有效的 IP 地址可直接拖到其他应用拖到设备上松手即发暂无在线的信任设备点击在浏览器打开快速预览临时开放 10 分钟立即关闭最近照片轻点直发系统右键菜单在访达 / 资源管理器右键菜单添加「用 AirSend 快传」已添加系统右键菜单已移除系统右键菜单USB直连异地暂停同步 15 分钟恢复用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。用于在快传内直接展示最近拍摄的照片缩略图，方便一点直发给附近设备。用于将收到的照片、视频和实况照片保存到系统相册。",
+var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备选文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板每次发送前确认目标允许接收内容收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录更改目录恢复默认检查更新…本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒允许忽略电池优化以保持后台持续运行去开启后台耗电无限制后台耗电已开启后台运行与自启动对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试撤销已移除记录已清空记录打开链接展开收起打开目录预览重试信任忽略移除已信任设备仅接收信任设备已信任设备直接收发与同步剪贴板对方拒绝或仅接收信任设备发送到哪台设备输入本机名称保存已更新本机名称手动连接输入局域网 IP（如 192.168.1.20）连接请输入有效的 IP 地址可直接拖到其他应用拖到设备上松手即发暂无在线的信任设备点击在浏览器打开快速预览临时开放 10 分钟立即关闭最近照片轻点直发系统右键菜单在访达 / 资源管理器右键菜单添加「用 AirSend 快传」已添加系统右键菜单已移除系统右键菜单USB直连异地暂停同步 15 分钟恢复重连中待唤醒待对方确认剪贴板复制全文全文内容搜索最近传输…超过自动同步上限 · 点右侧直发输入文字，或拖入文件 / ⌘V 直传…接收信任并接收拒绝已信任附近对方已拒绝接收用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。用于在快传内直接展示最近拍摄的照片缩略图，方便一点直发给附近设备。用于将收到的照片、视频和实况照片保存到系统相册。",
 	[]uint16{
 		6, 27, 33, 9, 9, 12, 6, 6, 6, 39, 42, 37, 42, 54, 24, 6,
 		6, 6, 6, 6, 12, 60, 69, 6, 12, 12, 21, 15, 15, 9, 18, 6,
 		6, 6, 6, 9, 12, 12, 6, 6, 15, 15, 6, 6, 18, 18, 24, 22,
-		15, 15, 21, 18, 30, 39, 36, 18, 18, 18, 12, 12, 15, 12, 15, 15,
-		12, 18, 12, 15, 24, 30, 56, 54, 54, 9, 21, 24, 15, 36, 27, 24,
-		6, 15, 15, 12, 6, 6, 12, 6, 6, 6, 6, 6, 15, 27, 27, 21,
-		18, 6, 21, 12, 40, 6, 28, 27, 27, 27, 24, 12, 22, 12, 12, 12,
-		18, 69, 27, 27, 3, 6, 6, 22, 6, 100, 99, 72,
+		15, 15, 21, 27, 18, 39, 36, 18, 18, 18, 12, 12, 15, 12, 15, 15,
+		12, 18, 12, 15, 24, 30, 56, 54, 54, 51, 9, 21, 21, 24, 21, 24,
+		15, 36, 27, 24, 6, 15, 15, 12, 6, 6, 12, 6, 6, 6, 6, 6,
+		15, 21, 45, 36, 21, 18, 6, 21, 12, 40, 6, 28, 27, 27, 27, 24,
+		12, 22, 12, 12, 12, 18, 69, 27, 27, 3, 6, 6, 22, 6, 9, 9,
+		15, 9, 12, 12, 21, 43, 47, 6, 15, 6, 9, 6, 21, 100, 99, 72,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -511,6 +579,19 @@ func init() {
 		i18n.MessageSpec{Key: "clipSyncedUndoToast", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "execRevealOnlyToast", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clipPausedActiveLabel", Params: []i18n.Param{{Name: "mins", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "trustRequestPeerTitle", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "outboxWaitingSub", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "outboxWaitingSubSize", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}, {Name: "size", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "selectedPhotosHint", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sendSelectedPhotosBtn", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "largeClipCopiedTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "size", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sendToPeerBtn", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "incomingOfferTextTitle", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "incomingOfferImageTitle", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "incomingOfferPhotosTitle", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}, {Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "incomingOfferFilesTitle", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}, {Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "incomingOfferOneFileTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "waitingPeerAccept", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -627,6 +708,45 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ClipPausedActiveLabel != nil {
 		s.ClipPausedActiveLabel = t.ClipPausedActiveLabel
+	}
+	if t.TrustRequestPeerTitle != nil {
+		s.TrustRequestPeerTitle = t.TrustRequestPeerTitle
+	}
+	if t.OutboxWaitingSub != nil {
+		s.OutboxWaitingSub = t.OutboxWaitingSub
+	}
+	if t.OutboxWaitingSubSize != nil {
+		s.OutboxWaitingSubSize = t.OutboxWaitingSubSize
+	}
+	if t.SelectedPhotosHint != nil {
+		s.SelectedPhotosHint = t.SelectedPhotosHint
+	}
+	if t.SendSelectedPhotosBtn != nil {
+		s.SendSelectedPhotosBtn = t.SendSelectedPhotosBtn
+	}
+	if t.LargeClipCopiedTitle != nil {
+		s.LargeClipCopiedTitle = t.LargeClipCopiedTitle
+	}
+	if t.SendToPeerBtn != nil {
+		s.SendToPeerBtn = t.SendToPeerBtn
+	}
+	if t.IncomingOfferTextTitle != nil {
+		s.IncomingOfferTextTitle = t.IncomingOfferTextTitle
+	}
+	if t.IncomingOfferImageTitle != nil {
+		s.IncomingOfferImageTitle = t.IncomingOfferImageTitle
+	}
+	if t.IncomingOfferPhotosTitle != nil {
+		s.IncomingOfferPhotosTitle = t.IncomingOfferPhotosTitle
+	}
+	if t.IncomingOfferFilesTitle != nil {
+		s.IncomingOfferFilesTitle = t.IncomingOfferFilesTitle
+	}
+	if t.IncomingOfferOneFileTitle != nil {
+		s.IncomingOfferOneFileTitle = t.IncomingOfferOneFileTitle
+	}
+	if t.WaitingPeerAccept != nil {
+		s.WaitingPeerAccept = t.WaitingPeerAccept
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -1609,14 +1729,14 @@ func ClipSyncLabel(cx *core.Scope) string { return textFor(cx, textClipSyncLabel
 // ClipSyncLabel is the package's ClipSyncLabel in the language of msgs.
 func (msgs Messages) ClipSyncLabel() string { return msgs.text(textClipSyncLabel) }
 
-// ManualSingleTargetLabel says "Choose receiving device"
+// ManualSingleTargetLabel says "Confirm target before sending"
 // in the language the app shows under cx.
 func ManualSingleTargetLabel(cx *core.Scope) string { return textFor(cx, textManualSingleTargetLabel) }
 
 // ManualSingleTargetLabel is the package's ManualSingleTargetLabel in the language of msgs.
 func (msgs Messages) ManualSingleTargetLabel() string { return msgs.text(textManualSingleTargetLabel) }
 
-// AutoAcceptLabel says "Allow incoming transfers"
+// AutoAcceptLabel says "Allow incoming content"
 // in the language the app shows under cx.
 func AutoAcceptLabel(cx *core.Scope) string { return textFor(cx, textAutoAcceptLabel) }
 
@@ -1853,12 +1973,44 @@ func PermNotifDenied(cx *core.Scope) string { return textFor(cx, textPermNotifDe
 // PermNotifDenied is the package's PermNotifDenied in the language of msgs.
 func (msgs Messages) PermNotifDenied() string { return msgs.text(textPermNotifDenied) }
 
+// PermBatteryOptDenied says "Allow unrestricted battery use to stay active in background"
+// in the language the app shows under cx.
+func PermBatteryOptDenied(cx *core.Scope) string { return textFor(cx, textPermBatteryOptDenied) }
+
+// PermBatteryOptDenied is the package's PermBatteryOptDenied in the language of msgs.
+func (msgs Messages) PermBatteryOptDenied() string { return msgs.text(textPermBatteryOptDenied) }
+
 // PermOpenSettingsBtn says "Enable"
 // in the language the app shows under cx.
 func PermOpenSettingsBtn(cx *core.Scope) string { return textFor(cx, textPermOpenSettingsBtn) }
 
 // PermOpenSettingsBtn is the package's PermOpenSettingsBtn in the language of msgs.
 func (msgs Messages) PermOpenSettingsBtn() string { return msgs.text(textPermOpenSettingsBtn) }
+
+// AndroidBatteryOptBtn says "Unrestricted Battery"
+// in the language the app shows under cx.
+func AndroidBatteryOptBtn(cx *core.Scope) string { return textFor(cx, textAndroidBatteryOptBtn) }
+
+// AndroidBatteryOptBtn is the package's AndroidBatteryOptBtn in the language of msgs.
+func (msgs Messages) AndroidBatteryOptBtn() string { return msgs.text(textAndroidBatteryOptBtn) }
+
+// AndroidBatteryOptDoneBtn says "Battery Unrestricted"
+// in the language the app shows under cx.
+func AndroidBatteryOptDoneBtn(cx *core.Scope) string {
+	return textFor(cx, textAndroidBatteryOptDoneBtn)
+}
+
+// AndroidBatteryOptDoneBtn is the package's AndroidBatteryOptDoneBtn in the language of msgs.
+func (msgs Messages) AndroidBatteryOptDoneBtn() string {
+	return msgs.text(textAndroidBatteryOptDoneBtn)
+}
+
+// AndroidBgRunSettingsBtn says "Background & Autostart"
+// in the language the app shows under cx.
+func AndroidBgRunSettingsBtn(cx *core.Scope) string { return textFor(cx, textAndroidBgRunSettingsBtn) }
+
+// AndroidBgRunSettingsBtn is the package's AndroidBgRunSettingsBtn in the language of msgs.
+func (msgs Messages) AndroidBgRunSettingsBtn() string { return msgs.text(textAndroidBgRunSettingsBtn) }
 
 // ErrPeerPaused says "Receiver has paused incoming transfers"
 // in the language the app shows under cx.
@@ -2210,14 +2362,21 @@ func TrustedDevicesLabel(cx *core.Scope) string { return textFor(cx, textTrusted
 // TrustedDevicesLabel is the package's TrustedDevicesLabel in the language of msgs.
 func (msgs Messages) TrustedDevicesLabel() string { return msgs.text(textTrustedDevicesLabel) }
 
-// RequireTrustLabel says "Only auto-receive from trusted devices"
+// RequireTrustLabel says "Only receive from trusted devices"
 // in the language the app shows under cx.
 func RequireTrustLabel(cx *core.Scope) string { return textFor(cx, textRequireTrustLabel) }
 
 // RequireTrustLabel is the package's RequireTrustLabel in the language of msgs.
 func (msgs Messages) RequireTrustLabel() string { return msgs.text(textRequireTrustLabel) }
 
-// ErrPeerUntrusted says "Receiver has not trusted this device yet"
+// TrustedDirectSendLabel says "Direct send & clipboard sync with trusted devices"
+// in the language the app shows under cx.
+func TrustedDirectSendLabel(cx *core.Scope) string { return textFor(cx, textTrustedDirectSendLabel) }
+
+// TrustedDirectSendLabel is the package's TrustedDirectSendLabel in the language of msgs.
+func (msgs Messages) TrustedDirectSendLabel() string { return msgs.text(textTrustedDirectSendLabel) }
+
+// ErrPeerUntrusted says "Receiver declined or only accepts trusted devices"
 // in the language the app shows under cx.
 func ErrPeerUntrusted(cx *core.Scope) string { return textFor(cx, textErrPeerUntrusted) }
 
@@ -2724,6 +2883,694 @@ func ClipResumeBtn(cx *core.Scope) string { return textFor(cx, textClipResumeBtn
 
 // ClipResumeBtn is the package's ClipResumeBtn in the language of msgs.
 func (msgs Messages) ClipResumeBtn() string { return msgs.text(textClipResumeBtn) }
+
+// PeerReconnecting says "Reconnecting"
+// in the language the app shows under cx.
+func PeerReconnecting(cx *core.Scope) string { return textFor(cx, textPeerReconnecting) }
+
+// PeerReconnecting is the package's PeerReconnecting in the language of msgs.
+func (msgs Messages) PeerReconnecting() string { return msgs.text(textPeerReconnecting) }
+
+// PeerSleeping says "Asleep"
+// in the language the app shows under cx.
+func PeerSleeping(cx *core.Scope) string { return textFor(cx, textPeerSleeping) }
+
+// PeerSleeping is the package's PeerSleeping in the language of msgs.
+func (msgs Messages) PeerSleeping() string { return msgs.text(textPeerSleeping) }
+
+// PeerAwaitingTrust says "Waiting"
+// in the language the app shows under cx.
+func PeerAwaitingTrust(cx *core.Scope) string { return textFor(cx, textPeerAwaitingTrust) }
+
+// PeerAwaitingTrust is the package's PeerAwaitingTrust in the language of msgs.
+func (msgs Messages) PeerAwaitingTrust() string { return msgs.text(textPeerAwaitingTrust) }
+
+// TrustRequestPeerTitle says "{peer} wants to be a trusted device"
+// in the language the app shows under cx.
+func TrustRequestPeerTitle(cx *core.Scope, peer string) string {
+	return For(cx).TrustRequestPeerTitle(peer)
+}
+
+// TrustRequestPeerTitle is the package's TrustRequestPeerTitle in the language of msgs.
+func (msgs Messages) TrustRequestPeerTitle(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrustRequestPeerTitle(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "trustRequestPeerTitle", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TrustRequestPeerTitle; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "trustRequestPeerTitle", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TrustRequestPeerTitle; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(peer) + " wants to be a trusted device"
+		case "zh-Hans":
+			return peer + " 请求成为信任设备"
+		}
+	}
+}
+
+// OutboxWaitingSub says "Waiting for {peer} to wake"
+// in the language the app shows under cx.
+func OutboxWaitingSub(cx *core.Scope, peer string) string { return For(cx).OutboxWaitingSub(peer) }
+
+// OutboxWaitingSub is the package's OutboxWaitingSub in the language of msgs.
+func (msgs Messages) OutboxWaitingSub(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OutboxWaitingSub(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "outboxWaitingSub", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].OutboxWaitingSub; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "outboxWaitingSub", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].OutboxWaitingSub; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Waiting for " + msgs.arg(peer) + " to wake"
+		case "zh-Hans":
+			return "等待 " + peer + " 唤醒后自动送达"
+		}
+	}
+}
+
+// OutboxWaitingSubSize says "Waiting for {peer} · {size}"
+// in the language the app shows under cx.
+func OutboxWaitingSubSize(cx *core.Scope, peer string, size string) string {
+	return For(cx).OutboxWaitingSubSize(peer, size)
+}
+
+// OutboxWaitingSubSize is the package's OutboxWaitingSubSize in the language of msgs.
+func (msgs Messages) OutboxWaitingSubSize(peer string, size string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OutboxWaitingSubSize(peer, size))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "outboxWaitingSubSize", peer, size); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].OutboxWaitingSubSize; f != nil {
+					return f(peer, size)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "outboxWaitingSubSize", peer, size); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].OutboxWaitingSubSize; f != nil {
+					return f(peer, size)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Waiting for " + msgs.arg(peer) + " · " + msgs.arg(size)
+		case "zh-Hans":
+			return "等待 " + peer + " 唤醒送达 · " + size
+		}
+	}
+}
+
+// ClipSourceTag says "Clipboard"
+// in the language the app shows under cx.
+func ClipSourceTag(cx *core.Scope) string { return textFor(cx, textClipSourceTag) }
+
+// ClipSourceTag is the package's ClipSourceTag in the language of msgs.
+func (msgs Messages) ClipSourceTag() string { return msgs.text(textClipSourceTag) }
+
+// CopyFullTextBtn says "Copy all"
+// in the language the app shows under cx.
+func CopyFullTextBtn(cx *core.Scope) string { return textFor(cx, textCopyFullTextBtn) }
+
+// CopyFullTextBtn is the package's CopyFullTextBtn in the language of msgs.
+func (msgs Messages) CopyFullTextBtn() string { return msgs.text(textCopyFullTextBtn) }
+
+// FullTextTitle says "Full text"
+// in the language the app shows under cx.
+func FullTextTitle(cx *core.Scope) string { return textFor(cx, textFullTextTitle) }
+
+// FullTextTitle is the package's FullTextTitle in the language of msgs.
+func (msgs Messages) FullTextTitle() string { return msgs.text(textFullTextTitle) }
+
+// FeedSearchPlaceholder says "Search recent transfers…"
+// in the language the app shows under cx.
+func FeedSearchPlaceholder(cx *core.Scope) string { return textFor(cx, textFeedSearchPlaceholder) }
+
+// FeedSearchPlaceholder is the package's FeedSearchPlaceholder in the language of msgs.
+func (msgs Messages) FeedSearchPlaceholder() string { return msgs.text(textFeedSearchPlaceholder) }
+
+// SelectedPhotosHint says "{count} photos selected · Tap to send"
+// in the language the app shows under cx.
+func SelectedPhotosHint(cx *core.Scope, count string) string {
+	return For(cx).SelectedPhotosHint(count)
+}
+
+// SelectedPhotosHint is the package's SelectedPhotosHint in the language of msgs.
+func (msgs Messages) SelectedPhotosHint(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SelectedPhotosHint(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "selectedPhotosHint", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SelectedPhotosHint; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "selectedPhotosHint", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SelectedPhotosHint; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " photos selected · Tap to send"
+		case "zh-Hans":
+			return "已选 " + count + " 张照片 · 点右侧发送"
+		}
+	}
+}
+
+// SendSelectedPhotosBtn says "Send {count}"
+// in the language the app shows under cx.
+func SendSelectedPhotosBtn(cx *core.Scope, count string) string {
+	return For(cx).SendSelectedPhotosBtn(count)
+}
+
+// SendSelectedPhotosBtn is the package's SendSelectedPhotosBtn in the language of msgs.
+func (msgs Messages) SendSelectedPhotosBtn(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SendSelectedPhotosBtn(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sendSelectedPhotosBtn", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SendSelectedPhotosBtn; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sendSelectedPhotosBtn", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SendSelectedPhotosBtn; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Send " + msgs.arg(count)
+		case "zh-Hans":
+			return "发 " + count + " 张"
+		}
+	}
+}
+
+// LargeClipCopiedTitle says "Copied {name} · {size}"
+// in the language the app shows under cx.
+func LargeClipCopiedTitle(cx *core.Scope, name string, size string) string {
+	return For(cx).LargeClipCopiedTitle(name, size)
+}
+
+// LargeClipCopiedTitle is the package's LargeClipCopiedTitle in the language of msgs.
+func (msgs Messages) LargeClipCopiedTitle(name string, size string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.LargeClipCopiedTitle(name, size))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "largeClipCopiedTitle", name, size); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].LargeClipCopiedTitle; f != nil {
+					return f(name, size)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "largeClipCopiedTitle", name, size); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].LargeClipCopiedTitle; f != nil {
+					return f(name, size)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Copied " + msgs.arg(name) + " · " + msgs.arg(size)
+		case "zh-Hans":
+			return "已复制 " + name + " · " + size
+		}
+	}
+}
+
+// LargeClipPromptSub says "Over auto-sync limit · Tap to send"
+// in the language the app shows under cx.
+func LargeClipPromptSub(cx *core.Scope) string { return textFor(cx, textLargeClipPromptSub) }
+
+// LargeClipPromptSub is the package's LargeClipPromptSub in the language of msgs.
+func (msgs Messages) LargeClipPromptSub() string { return msgs.text(textLargeClipPromptSub) }
+
+// SendToPeerBtn says "Send to {peer}"
+// in the language the app shows under cx.
+func SendToPeerBtn(cx *core.Scope, peer string) string { return For(cx).SendToPeerBtn(peer) }
+
+// SendToPeerBtn is the package's SendToPeerBtn in the language of msgs.
+func (msgs Messages) SendToPeerBtn(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SendToPeerBtn(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sendToPeerBtn", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SendToPeerBtn; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sendToPeerBtn", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SendToPeerBtn; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Send to " + msgs.arg(peer)
+		case "zh-Hans":
+			return "发往 " + peer
+		}
+	}
+}
+
+// DesktopComposerPlaceholder says "Type text, drop files, or ⌘V…"
+// in the language the app shows under cx.
+func DesktopComposerPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textDesktopComposerPlaceholder)
+}
+
+// DesktopComposerPlaceholder is the package's DesktopComposerPlaceholder in the language of msgs.
+func (msgs Messages) DesktopComposerPlaceholder() string {
+	return msgs.text(textDesktopComposerPlaceholder)
+}
+
+// IncomingOfferTextTitle says "Text from {peer}"
+// in the language the app shows under cx.
+func IncomingOfferTextTitle(cx *core.Scope, peer string) string {
+	return For(cx).IncomingOfferTextTitle(peer)
+}
+
+// IncomingOfferTextTitle is the package's IncomingOfferTextTitle in the language of msgs.
+func (msgs Messages) IncomingOfferTextTitle(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.IncomingOfferTextTitle(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "incomingOfferTextTitle", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].IncomingOfferTextTitle; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "incomingOfferTextTitle", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].IncomingOfferTextTitle; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Text from " + msgs.arg(peer)
+		case "zh-Hans":
+			return peer + " 发来文字"
+		}
+	}
+}
+
+// IncomingOfferImageTitle says "Image from {peer}"
+// in the language the app shows under cx.
+func IncomingOfferImageTitle(cx *core.Scope, peer string) string {
+	return For(cx).IncomingOfferImageTitle(peer)
+}
+
+// IncomingOfferImageTitle is the package's IncomingOfferImageTitle in the language of msgs.
+func (msgs Messages) IncomingOfferImageTitle(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.IncomingOfferImageTitle(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "incomingOfferImageTitle", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].IncomingOfferImageTitle; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "incomingOfferImageTitle", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].IncomingOfferImageTitle; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Image from " + msgs.arg(peer)
+		case "zh-Hans":
+			return peer + " 发来图片"
+		}
+	}
+}
+
+// IncomingOfferPhotosTitle says "{count} photos from {peer}"
+// in the language the app shows under cx.
+func IncomingOfferPhotosTitle(cx *core.Scope, count string, peer string) string {
+	return For(cx).IncomingOfferPhotosTitle(count, peer)
+}
+
+// IncomingOfferPhotosTitle is the package's IncomingOfferPhotosTitle in the language of msgs.
+func (msgs Messages) IncomingOfferPhotosTitle(count string, peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.IncomingOfferPhotosTitle(count, peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "incomingOfferPhotosTitle", count, peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].IncomingOfferPhotosTitle; f != nil {
+					return f(count, peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "incomingOfferPhotosTitle", count, peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].IncomingOfferPhotosTitle; f != nil {
+					return f(count, peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " photos from " + msgs.arg(peer)
+		case "zh-Hans":
+			return peer + " 发来 " + count + " 张照片"
+		}
+	}
+}
+
+// IncomingOfferFilesTitle says "{count} files from {peer}"
+// in the language the app shows under cx.
+func IncomingOfferFilesTitle(cx *core.Scope, count string, peer string) string {
+	return For(cx).IncomingOfferFilesTitle(count, peer)
+}
+
+// IncomingOfferFilesTitle is the package's IncomingOfferFilesTitle in the language of msgs.
+func (msgs Messages) IncomingOfferFilesTitle(count string, peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.IncomingOfferFilesTitle(count, peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "incomingOfferFilesTitle", count, peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].IncomingOfferFilesTitle; f != nil {
+					return f(count, peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "incomingOfferFilesTitle", count, peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].IncomingOfferFilesTitle; f != nil {
+					return f(count, peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " files from " + msgs.arg(peer)
+		case "zh-Hans":
+			return peer + " 发来 " + count + " 个文件"
+		}
+	}
+}
+
+// IncomingOfferOneFileTitle says "{name} from {peer}"
+// in the language the app shows under cx.
+func IncomingOfferOneFileTitle(cx *core.Scope, name string, peer string) string {
+	return For(cx).IncomingOfferOneFileTitle(name, peer)
+}
+
+// IncomingOfferOneFileTitle is the package's IncomingOfferOneFileTitle in the language of msgs.
+func (msgs Messages) IncomingOfferOneFileTitle(name string, peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.IncomingOfferOneFileTitle(name, peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "incomingOfferOneFileTitle", name, peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].IncomingOfferOneFileTitle; f != nil {
+					return f(name, peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "incomingOfferOneFileTitle", name, peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].IncomingOfferOneFileTitle; f != nil {
+					return f(name, peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " from " + msgs.arg(peer)
+		case "zh-Hans":
+			return peer + " 发来 " + name
+		}
+	}
+}
+
+// AcceptOfferBtn says "Accept"
+// in the language the app shows under cx.
+func AcceptOfferBtn(cx *core.Scope) string { return textFor(cx, textAcceptOfferBtn) }
+
+// AcceptOfferBtn is the package's AcceptOfferBtn in the language of msgs.
+func (msgs Messages) AcceptOfferBtn() string { return msgs.text(textAcceptOfferBtn) }
+
+// AcceptAndTrustBtn says "Trust & Accept"
+// in the language the app shows under cx.
+func AcceptAndTrustBtn(cx *core.Scope) string { return textFor(cx, textAcceptAndTrustBtn) }
+
+// AcceptAndTrustBtn is the package's AcceptAndTrustBtn in the language of msgs.
+func (msgs Messages) AcceptAndTrustBtn() string { return msgs.text(textAcceptAndTrustBtn) }
+
+// DeclineOfferBtn says "Decline"
+// in the language the app shows under cx.
+func DeclineOfferBtn(cx *core.Scope) string { return textFor(cx, textDeclineOfferBtn) }
+
+// DeclineOfferBtn is the package's DeclineOfferBtn in the language of msgs.
+func (msgs Messages) DeclineOfferBtn() string { return msgs.text(textDeclineOfferBtn) }
+
+// WaitingPeerAccept says "Waiting for {peer}…"
+// in the language the app shows under cx.
+func WaitingPeerAccept(cx *core.Scope, peer string) string { return For(cx).WaitingPeerAccept(peer) }
+
+// WaitingPeerAccept is the package's WaitingPeerAccept in the language of msgs.
+func (msgs Messages) WaitingPeerAccept(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WaitingPeerAccept(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "waitingPeerAccept", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].WaitingPeerAccept; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "waitingPeerAccept", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].WaitingPeerAccept; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Waiting for " + msgs.arg(peer) + "…"
+		case "zh-Hans":
+			return "等待 " + peer + " 接收…"
+		}
+	}
+}
+
+// PeerTrustedBadge says "Trusted"
+// in the language the app shows under cx.
+func PeerTrustedBadge(cx *core.Scope) string { return textFor(cx, textPeerTrustedBadge) }
+
+// PeerTrustedBadge is the package's PeerTrustedBadge in the language of msgs.
+func (msgs Messages) PeerTrustedBadge() string { return msgs.text(textPeerTrustedBadge) }
+
+// PeerNearbyBadge says "Nearby"
+// in the language the app shows under cx.
+func PeerNearbyBadge(cx *core.Scope) string { return textFor(cx, textPeerNearbyBadge) }
+
+// PeerNearbyBadge is the package's PeerNearbyBadge in the language of msgs.
+func (msgs Messages) PeerNearbyBadge() string { return msgs.text(textPeerNearbyBadge) }
+
+// ErrPeerDeclined says "Receiver declined transfer"
+// in the language the app shows under cx.
+func ErrPeerDeclined(cx *core.Scope) string { return textFor(cx, textErrPeerDeclined) }
+
+// ErrPeerDeclined is the package's ErrPeerDeclined in the language of msgs.
+func (msgs Messages) ErrPeerDeclined() string { return msgs.text(textErrPeerDeclined) }
 
 // NSLocalNetworkUsageDescription says "Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly."
 // in the language the app shows under cx.

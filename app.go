@@ -42,6 +42,7 @@ type prefs struct {
 	ManualSingleTarget       bool              `json:"manualSingleTarget,omitempty"`
 	LastTargetHex            string            `json:"lastTargetHex,omitempty"`
 	RequireTrust             *bool             `json:"requireTrust,omitempty"`
+	TrustedDirectSend        *bool             `json:"trustedDirectSend,omitempty"`
 	TrustedPeers             map[string]string `json:"trustedPeers,omitempty"`
 	SaveMediaToGallery       *bool             `json:"saveMediaToGallery,omitempty"`
 	SaveClipImageToDownloads bool              `json:"saveClipImageToDownloads"`
@@ -72,6 +73,7 @@ type feedItem struct {
 	BatchCount    int         `json:"batchCount,omitempty"`
 	BatchDir      string      `json:"batchDir,omitempty"`
 	BatchChildren []feedChild `json:"batchChildren,omitempty"`
+	AutoClip      bool        `json:"autoClip,omitempty"`
 }
 
 type activeProgress struct {
@@ -81,9 +83,28 @@ type activeProgress struct {
 	Total     int
 	Outgoing  bool
 	Preparing bool
+	Waiting   bool
 	SpeedBPS  int64
 	ETASec    int
 	Queued    int
+}
+
+type pendingTransferOffer struct {
+	OfferID   string
+	PeerHex   string
+	PeerAlias string
+	PeerPlat  string
+	PeerModel string
+	Kind      string
+	Count     int
+	TotalSize int64
+	Preview   string
+	Reply     func(accept, trust bool, reason string)
+}
+
+type undoBannerState struct {
+	Message string
+	Undo    func()
 }
 
 type airApp struct {
@@ -100,37 +121,61 @@ type airApp struct {
 	draftText       *core.Signal[string]
 	transferring    *core.Signal[*activeProgress]
 	feed            *core.Signal[[]feedItem]
-	expandedBatches *core.Signal[map[string]bool]
-	previewItem     *core.Signal[*feedItem]
-	aliasDraft       *core.Signal[string]
-	manualAddrDraft  *core.Signal[string]
+	feedTopSeq      *core.Signal[uint64]
+	expandedBatches    *core.Signal[map[string]bool]
+	previewItem        *core.Signal[*feedItem]
+	fullTextItem       *core.Signal[*feedItem]
+	feedSearch         *core.Signal[string]
+	aliasDraft         *core.Signal[string]
+	manualAddrDraft    *core.Signal[string]
 	dropCard           *core.Signal[*dropCardState]
+	dropCardIdx        *core.Signal[int]
+	largeClipPrompt    *core.Signal[*largeClipPromptState]
 	portalDropMode     *core.Signal[bool]
 	portalSentLabel    *core.Signal[string]
 	tempOpenUntil      *core.Signal[int64]
 	clipPauseUntil     *core.Signal[int64]
 	recentPhotos       *core.Signal[[]recentPhotoItem]
 	sentRecentIDs      *core.Signal[map[string]bool]
+	selectedRecentIDs  *core.Signal[[]string]
+	reconnectingPeers  *core.Signal[map[string]airpipe.PeerInfo]
+	outbox             *core.Signal[[]outboxItem]
+	pendingOffers      *core.Signal[[]pendingTransferOffer]
+	failedTransfer     *core.Signal[*failedTransferState]
+	undoBanner         *core.Signal[*undoBannerState]
+	copiedFeedID       *core.Signal[string]
+	composerSentOK     *core.Signal[bool]
 	contextMenuEnabled *core.Signal[bool]
 	ignoredPeers       *core.Signal[map[string]bool]
 	sharePickerOpen    *core.Signal[bool]
 	sharePickerLabel   *core.Signal[string]
 	loginEnabled       *core.Signal[bool]
-	localNetDenied     *core.Signal[bool]
-	notifDenied        *core.Signal[bool]
-	settingsOpen       *core.Signal[bool]
+	localNetDenied       *core.Signal[bool]
+	notifDenied          *core.Signal[bool]
+	batteryOptRestricted *core.Signal[bool]
+	bgRestricted         *core.Signal[bool]
+	settingsOpen         *core.Signal[bool]
 	keepAlive          *keepAliveManager
 
-	dropPanel         *core.Window
-	dropCardHovered   atomic.Bool
-	dropCardGen       atomic.Uint64
-	portalPointerStop func()
+	dropPanel            *core.Window
+	dropCardHistory      []dropCardState
+	dropCardHovered      atomic.Bool
+	dropCardGen          atomic.Uint64
+	copiedFeedGen        atomic.Uint64
+	composerSentGen      atomic.Uint64
+	undoBannerGen        atomic.Uint64
+	graceGen             atomic.Uint64
+	clipDebounceGen      atomic.Uint64
+	portalPointerStop    func()
 	portalIntent         portalEdgeIntent
 	tempOpenUntilUnix    atomic.Int64
 	tempOpenGen          atomic.Uint64
 	clipPauseUntilUnix   atomic.Int64
 	clipPauseGen         atomic.Uint64
 	inboundClipStartNano atomic.Int64
+
+	recentReceivedMu    sync.Mutex
+	recentReceivedNames map[string]time.Time
 
 	trustMu          sync.RWMutex
 	requireTrustSnap bool
@@ -160,6 +205,7 @@ type airApp struct {
 	transferCancel  context.CancelFunc
 	transferRunning bool
 	transferQueue   []func(context.Context)
+	transferQueues  map[string]*peerTransferQueue
 	speedMeter      transferSpeedMeter
 
 	receiveFolderMu sync.Mutex
@@ -289,17 +335,30 @@ func newAirApp(cx *core.Scope) *airApp {
 	a.draftText = core.NewSignal(cx, "")
 	a.transferring = core.NewSignal[*activeProgress](cx, nil)
 	a.feed = core.NewSignalFunc(cx, loadFeed(cx), nil)
+	a.feedTopSeq = core.NewSignal[uint64](cx, 0)
 	a.expandedBatches = core.NewSignalFunc(cx, map[string]bool{}, nil)
 	a.previewItem = core.NewSignal[*feedItem](cx, nil)
+	a.fullTextItem = core.NewSignal[*feedItem](cx, nil)
+	a.feedSearch = core.NewSignal(cx, "")
 	a.aliasDraft = core.NewSignal(cx, p.Alias)
 	a.manualAddrDraft = core.NewSignal(cx, "")
 	a.dropCard = core.NewSignal[*dropCardState](cx, nil)
+	a.dropCardIdx = core.NewSignal(cx, 0)
+	a.largeClipPrompt = core.NewSignal[*largeClipPromptState](cx, nil)
 	a.portalDropMode = core.NewSignal(cx, false)
 	a.portalSentLabel = core.NewSignal(cx, "")
 	a.tempOpenUntil = core.NewSignal[int64](cx, 0)
 	a.clipPauseUntil = core.NewSignal[int64](cx, 0)
 	a.recentPhotos = core.NewSignalFunc(cx, []recentPhotoItem(nil), nil)
 	a.sentRecentIDs = core.NewSignalFunc(cx, map[string]bool{}, nil)
+	a.selectedRecentIDs = core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string])
+	a.reconnectingPeers = core.NewSignalFunc(cx, map[string]airpipe.PeerInfo{}, nil)
+	a.outbox = core.NewSignalFunc(cx, []outboxItem(nil), nil)
+	a.pendingOffers = core.NewSignalFunc(cx, []pendingTransferOffer(nil), nil)
+	a.failedTransfer = core.NewSignal[*failedTransferState](cx, nil)
+	a.undoBanner = core.NewSignal[*undoBannerState](cx, nil)
+	a.copiedFeedID = core.NewSignal(cx, "")
+	a.composerSentOK = core.NewSignal(cx, false)
 	a.contextMenuEnabled = core.NewSignal(cx, desktopContextMenuInstalled())
 	a.ignoredPeers = core.NewSignalFunc(cx, map[string]bool{}, nil)
 	a.sharePickerOpen = core.NewSignal(cx, false)
@@ -307,6 +366,8 @@ func newAirApp(cx *core.Scope) *airApp {
 	a.loginEnabled = core.NewSignal(cx, false)
 	a.localNetDenied = core.NewSignal(cx, false)
 	a.notifDenied = core.NewSignal(cx, false)
+	a.batteryOptRestricted = core.NewSignal(cx, false)
+	a.bgRestricted = core.NewSignal(cx, false)
 	a.settingsOpen = core.NewSignal(cx, false)
 	a.keepAlive = newKeepAliveManager()
 	a.pendingPublishes = map[string]*pendingPublish{}
@@ -522,6 +583,8 @@ func (a *airApp) startBus() {
 			PublishDir:           a.publishStagingDir,
 			AutoAccept:           a.autoAtomic.Load,
 			CanAcceptPeer:        a.canAcceptPeer,
+			IsTrustedPeer:        a.isExplicitlyTrustedPeer,
+			TrustsPeer:           a.trustsPeerNodeID,
 			BatchSubdirThreshold: a.inboundBatchSubdirThreshold(),
 			KnownEndpoints:       known,
 			OnFilesRelocated: func(moves map[string]string) {
@@ -593,6 +656,25 @@ func (a *airApp) startBus() {
 			},
 			OnPublish: func(peer airpipe.PeerInfo, req airpipe.PublishRequest) {
 				a.cx.Post(func() { a.onRemotePublish(peer, req) })
+			},
+			OnTransferOffer: func(peer airpipe.PeerInfo, offer airpipe.TransferOfferPayload, reply func(accept, trust bool, reason string)) {
+				a.onRemoteTransferOffer(peer, offer, reply)
+			},
+			OnOfferWaiting: func(peer airpipe.PeerInfo, offer airpipe.TransferOfferPayload) {
+				a.cx.Post(func() {
+					a.transferring.Set(&activeProgress{
+						Name:     locales.WaitingPeerAccept(a.cx, peer.Alias),
+						Outgoing: true,
+						Waiting:  true,
+					})
+				})
+			},
+			OnOfferResolved: func(peer airpipe.PeerInfo, offer airpipe.TransferOfferPayload) {
+				a.cx.Post(func() {
+					if cur := a.transferring.GetUntracked(); cur != nil && cur.Waiting {
+						a.transferring.Set(nil)
+					}
+				})
 			},
 		})
 		if err != nil {
@@ -808,7 +890,7 @@ func (a *airApp) pauseClipboardSyncFor(d time.Duration) {
 	a.clipPauseUntil.Set(until)
 	gen := a.clipPauseGen.Add(1)
 	a.cx.ClipboardChangeCount(a.clip.PassiveSyncChangeCount)
-	a.cx.AfterFunc(d, func() {
+	a.afterRoot(d, func() {
 		if a.shuttingDown.Load() || a.clipPauseGen.Load() != gen {
 			return
 		}
@@ -846,9 +928,9 @@ func (a *airApp) startClipboardWatcher() {
 			return
 		}
 		a.pollClipboardOnce()
-		a.cx.AfterFunc(650*time.Millisecond, tick)
+		a.afterRoot(650*time.Millisecond, tick)
 	}
-	a.cx.AfterFunc(650*time.Millisecond, tick)
+	a.afterRoot(650*time.Millisecond, tick)
 }
 
 func (a *airApp) pollClipboardOnce() {
@@ -874,15 +956,24 @@ func (a *airApp) pollClipboardOnce() {
 		a.cx.ReadClipboardFiles(func(uris []string) {
 			if len(uris) > 0 {
 				var paths []string
+				var largePaths []string
+				var largeTotal int64
 				for _, u := range uris {
 					if p, ok := fileURLToPath(u); ok {
-						if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() && st.Size() <= maxAutoClipboardFileBytes {
-							paths = append(paths, p)
+						if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+							if st.Size() <= maxAutoClipboardFileBytes {
+								paths = append(paths, p)
+							} else {
+								largePaths = append(largePaths, p)
+								largeTotal += st.Size()
+							}
 						}
 					}
 				}
 				if len(paths) > 0 && a.clip.ClaimAutoOutbound(epoch, canonicalFilesDigest(paths)) {
 					a.sendLocalPaths(paths, true, true)
+				} else if len(largePaths) > 0 && a.clip.ClaimAutoOutbound(epoch, canonicalFilesDigest(largePaths)) {
+					a.showDesktopLargeFilePrompt(largePaths, largeTotal)
 				}
 				finish()
 				return
@@ -898,7 +989,18 @@ func (a *airApp) pollClipboardOnce() {
 				a.cx.ReadClipboard(func(txt string) {
 					trimmed := strings.TrimSpace(txt)
 					if trimmed != "" && a.clip.ClaimAutoOutbound(epoch, canonicalTextDigest(trimmed)) {
-						a.pushTextNow(trimmed, false, true)
+						if a.offline {
+							a.pushTextNow(trimmed, false, true)
+						} else {
+							gen := a.clipDebounceGen.Add(1)
+							payload := trimmed
+							a.afterRoot(380*time.Millisecond, func() {
+								if a.shuttingDown.Load() || a.clipDebounceGen.Load() != gen {
+									return
+								}
+								a.pushTextNow(payload, false, true)
+							})
+						}
 					}
 					finish()
 				})
@@ -978,7 +1080,9 @@ func (a *airApp) selectPeer(hexID string) {
 }
 
 func (a *airApp) onPeersUpdated(list []airpipe.PeerInfo) {
+	prev := a.peers.GetUntracked()
 	a.peers.Set(list)
+	a.updateReconnectGrace(prev, list)
 	trusted := a.trustedPeersUntracked()
 	sel := a.selectedHex.GetUntracked()
 	if sel != "" {
@@ -989,14 +1093,16 @@ func (a *airApp) onPeersUpdated(list []airpipe.PeerInfo) {
 				break
 			}
 		}
-		if !found {
+		// Keep selection stable if the peer is an explicitly trusted device currently
+		// inside the 2.5s reconnect grace window or sleeping (outbox-capable).
+		if !found && !a.isExplicitlyTrustedUntracked(sel) {
 			a.selectedHex.Set("")
 			sel = ""
 		}
 	}
 	if sel == "" && len(trusted) > 0 {
 		pr := a.prefs.GetUntracked()
-		if !pr.ManualSingleTarget && pr.LastTargetHex != "" {
+		if !pr.ManualSingleTarget && pr.trustedDirectSendEnabled() && pr.LastTargetHex != "" && a.isExplicitlyTrustedUntracked(pr.LastTargetHex) {
 			for _, p := range trusted {
 				if p.ID.Hex() == pr.LastTargetHex {
 					a.selectedHex.Set(pr.LastTargetHex)
@@ -1005,23 +1111,63 @@ func (a *airApp) onPeersUpdated(list []airpipe.PeerInfo) {
 			}
 		}
 	}
-	if len(trusted) > 0 && a.hasReadyTargetUntracked() {
-		a.flushPendingShares()
+	if len(trusted) > 0 {
+		a.flushOutboxForOnlinePeers(trusted)
+		if a.hasReadyTargetUntracked() {
+			a.flushPendingShares()
+		} else {
+			a.pendingMu.Lock()
+			hasPending := len(a.pendingFiles) > 0 || len(a.pendingTexts) > 0
+			a.pendingMu.Unlock()
+			if hasPending {
+				a.sharePickerOpen.Set(true)
+			}
+		}
+	}
+	// Notify in background when an untrusted peer actively initiates mutual trust.
+	for _, p := range list {
+		if p.TrustsMe && !a.isExplicitlyTrustedUntracked(p.ID.Hex()) && !a.ignoredPeers.GetUntracked()[p.ID.Hex()] {
+			a.notifyIfBackground(core.Notification{
+				ID:     "trust-req-" + p.ID.Hex(),
+				Title:  locales.TrustRequestPeerTitle(a.cx, p.Alias),
+				Body:   locales.TrustBtn(a.cx),
+				Silent: false,
+			})
+			break
+		}
 	}
 	a.syncAndroidShareTargets(trusted)
 }
 
-func (a *airApp) resolveOutboundTargetFor(list []airpipe.PeerInfo, sel string, manualSingle, autoSync bool) (targetID airpipe.NodeID, label string, ok bool) {
+func (a *airApp) resolveOutboundTargetFor(list []airpipe.PeerInfo, trustedMap map[string]string, sel string, manualSingle, trustedDirect, autoSync bool) (targetID airpipe.NodeID, label string, ok bool) {
 	if len(list) == 0 {
 		return airpipe.NodeID{}, "", false
 	}
-	// When ManualSingleTarget is off, automatic clipboard sync stays synced across all
-	// connected trusted peers even after the user picks a specific device for file transfers.
-	if autoSync && !manualSingle {
-		if len(list) == 1 {
-			return list[0].ID, list[0].Alias, true
+	explicitTrusted := filterExplicitTrusted(list, trustedMap)
+	// Automatic clipboard sync only pushes to explicitly trusted peers when trustedDirect is enabled.
+	// When ManualSingleTarget is off, it stays synced across all connected trusted peers
+	// even after the user picks a specific device for file transfers.
+	if autoSync {
+		if !trustedDirect {
+			return airpipe.NodeID{}, "", false
 		}
-		return airpipe.NodeID{}, locales.AllPeersChip(a.cx, fmt.Sprintf("%d", len(list))), true
+		if !manualSingle {
+			if len(explicitTrusted) == 0 {
+				return airpipe.NodeID{}, "", false
+			}
+			if len(explicitTrusted) == 1 {
+				return explicitTrusted[0].ID, explicitTrusted[0].Alias, true
+			}
+			return airpipe.NodeID{}, locales.AllPeersChip(a.cx, fmt.Sprintf("%d", len(explicitTrusted))), true
+		}
+		if sel != "" {
+			for _, p := range explicitTrusted {
+				if p.ID.Hex() == sel {
+					return p.ID, p.Alias, true
+				}
+			}
+		}
+		return airpipe.NodeID{}, "", false
 	}
 	if sel != "" {
 		for _, p := range list {
@@ -1030,30 +1176,44 @@ func (a *airApp) resolveOutboundTargetFor(list []airpipe.PeerInfo, sel string, m
 			}
 		}
 	}
-	if manualSingle {
+	if manualSingle || !trustedDirect {
 		return airpipe.NodeID{}, "", false
 	}
-	if len(list) == 1 {
-		return list[0].ID, list[0].Alias, true
+	// Untrusted devices cannot receive implicit unselected transfers; trusted devices send directly once connected.
+	if len(explicitTrusted) == 0 {
+		return airpipe.NodeID{}, "", false
 	}
-	return airpipe.NodeID{}, locales.AllPeersChip(a.cx, fmt.Sprintf("%d", len(list))), true
+	if len(explicitTrusted) == 1 {
+		return explicitTrusted[0].ID, explicitTrusted[0].Alias, true
+	}
+	return airpipe.NodeID{}, locales.AllPeersChip(a.cx, fmt.Sprintf("%d", len(explicitTrusted))), true
 }
 
 func (a *airApp) resolveOutboundTarget(list []airpipe.PeerInfo, sel string, manualSingle bool) (targetID airpipe.NodeID, label string, ok bool) {
-	return a.resolveOutboundTargetFor(list, sel, manualSingle, false)
+	pr := a.prefs.GetUntracked()
+	return a.resolveOutboundTargetFor(list, pr.TrustedPeers, sel, manualSingle, pr.trustedDirectSendEnabled(), false)
 }
 
 func (a *airApp) hasReadyTargetTracked() bool {
-	_, _, ok := a.resolveOutboundTargetFor(a.trustedPeersTracked(), a.selectedHex.Get(), a.prefs.Get().ManualSingleTarget, false)
-	return ok
+	pr := a.prefs.Get()
+	_, _, ok := a.resolveOutboundTargetFor(a.trustedPeersTracked(), pr.TrustedPeers, a.selectedHex.Get(), pr.ManualSingleTarget, pr.trustedDirectSendEnabled(), false)
+	if ok {
+		return true
+	}
+	return a.hasDormantTargetTracked()
 }
 
 func (a *airApp) hasReadyTargetUntracked() bool {
-	return a.hasReadyTargetFor(false)
+	if a.hasReadyTargetFor(false) {
+		return true
+	}
+	_, _, ok := a.resolveDormantTargetUntracked()
+	return ok
 }
 
 func (a *airApp) hasReadyTargetFor(autoSync bool) bool {
-	_, _, ok := a.resolveOutboundTargetFor(a.trustedPeersUntracked(), a.selectedHex.GetUntracked(), a.prefs.GetUntracked().ManualSingleTarget, autoSync)
+	pr := a.prefs.GetUntracked()
+	_, _, ok := a.resolveOutboundTargetFor(a.trustedPeersUntracked(), pr.TrustedPeers, a.selectedHex.GetUntracked(), pr.ManualSingleTarget, pr.trustedDirectSendEnabled(), autoSync)
 	return ok
 }
 
@@ -1070,7 +1230,8 @@ func (a *airApp) requireReadyTargetFor(showFeedback, autoSync bool) (airpipe.Nod
 		}
 		return airpipe.NodeID{}, "", false
 	}
-	id, label, ok := a.resolveOutboundTargetFor(list, a.selectedHex.GetUntracked(), a.prefs.GetUntracked().ManualSingleTarget, autoSync)
+	pr := a.prefs.GetUntracked()
+	id, label, ok := a.resolveOutboundTargetFor(list, pr.TrustedPeers, a.selectedHex.GetUntracked(), pr.ManualSingleTarget, pr.trustedDirectSendEnabled(), autoSync)
 	if !ok {
 		if showFeedback {
 			a.haptic(core.HapticWarning)
@@ -1082,7 +1243,7 @@ func (a *airApp) requireReadyTargetFor(showFeedback, autoSync bool) (airpipe.Nod
 }
 
 func (a *airApp) onRemoteClipTextReq(peer airpipe.PeerInfo, req airpipe.ClipTextRequest) {
-	paused := a.isClipboardPauseActive()
+	paused := a.isClipboardPauseActive() || !a.prefs.GetUntracked().trustedDirectSendEnabled()
 	writeNow := func(prevLocal string) {
 		if paused {
 			if req.Ack != nil {
@@ -1108,6 +1269,7 @@ func (a *airApp) onRemoteClipTextReq(peer airpipe.PeerInfo, req airpipe.ClipText
 			Text:      req.Text,
 			URL:       linkURL,
 			At:        time.Now().Unix(),
+			AutoClip:  !req.Quiet && req.Ack == nil,
 		})
 		a.haptic(core.HapticSuccess)
 		if !paused && prevLocal != "" && prevLocal != req.Text {
@@ -1152,12 +1314,12 @@ func (a *airApp) onRemoteClipText(peer airpipe.PeerInfo, text string) {
 }
 
 func (a *airApp) maybeWriteIncomingClipboardFiles(paths []string, arrivedAt time.Time) {
-	if len(paths) == 0 || !surfaceProfileOf(a.cx).DirectFilesystem || a.isClipboardPauseActive() {
+	if len(paths) == 0 || !surfaceProfileOf(a.cx).DirectFilesystem || a.isClipboardPauseActive() || !a.prefs.GetUntracked().trustedDirectSendEnabled() {
 		return
 	}
 	pathsCopy := slices.Clone(paths)
 	a.cx.ClipboardChangeCount(func(curCnt int64) {
-		if a.shuttingDown.Load() || a.isClipboardPauseActive() {
+		if a.shuttingDown.Load() || a.isClipboardPauseActive() || !a.prefs.GetUntracked().trustedDirectSendEnabled() {
 			return
 		}
 		if a.clip.CanWriteRemoteClipboard(curCnt, curCnt, arrivedAt) {
@@ -1173,7 +1335,7 @@ func (a *airApp) onRemoteClipImage(peer airpipe.PeerInfo, png []byte) {
 		if a.shuttingDown.Load() {
 			return
 		}
-		preAllowed := !a.isClipboardPauseActive() && a.clip.CanWriteRemoteClipboard(preCnt, preCnt, arrivedAt)
+		preAllowed := !a.isClipboardPauseActive() && a.prefs.GetUntracked().trustedDirectSendEnabled() && a.clip.CanWriteRemoteClipboard(preCnt, preCnt, arrivedAt)
 		saveDownloads := a.prefs.GetUntracked().SaveClipImageToDownloads
 		recvDir := a.receiveDir()
 		clipDir := a.clipCacheDir()
@@ -1258,6 +1420,7 @@ func (a *airApp) onRemoteFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFile) {
 		// If this is a companion Live Photo motion video whose paired still image already sits next to it, skip importing it standalone.
 		if rf.SubRole != airpipe.MediaRoleLiveVideo && !(isVideoPath(rf.Path) && hasPairedLivePhotoImage(rf.Path)) {
 			origPath := rf.Path
+			a.markRecentReceivedMedia(origPath)
 			pairedVid := findPairedLivePhotoVideo(origPath)
 			saveMediaToLibrary(a.cx, origPath, pairedVid, filepath.Base(origPath), rf.MIME, rf.ModUnix, func(_ string, err error) {
 				if err != nil {
@@ -1836,6 +1999,29 @@ func (a *airApp) relocateFeedPaths(moves map[string]string) {
 	}
 }
 
+// afterRoot schedules fn on the root app scope a.cx instead of whatever transient
+// Dynamic/Show/event-handler scope is currently executing. Without Scope.Run, NSGo binds
+// AfterFunc to the running event handler's owner, so a signal write that re-runs that Dynamic
+// immediately cancels the timer (e.g. leaving the green checkmark stuck forever).
+func (a *airApp) afterRoot(d time.Duration, fn func()) func() bool {
+	var stop func() bool
+	a.cx.Run(func() {
+		stop = a.cx.AfterFunc(d, fn)
+	})
+	return stop
+}
+
+func (a *airApp) showUndoBanner(msg string, undo func()) {
+	gen := a.undoBannerGen.Add(1)
+	a.undoBanner.Set(&undoBannerState{Message: msg, Undo: undo})
+	a.afterRoot(4*time.Second, func() {
+		if a.shuttingDown.Load() || a.undoBannerGen.Load() != gen {
+			return
+		}
+		a.undoBanner.Set(nil)
+	})
+}
+
 func (a *airApp) removeFeedItem(id string) {
 	cur := a.feed.GetUntracked()
 	prev := slices.Clone(cur)
@@ -1850,16 +2036,9 @@ func (a *airApp) removeFeedItem(id string) {
 	}
 	a.feed.Set(next)
 	a.haptic(core.HapticSelection)
-	a.toaster.Show(ui.ToastContent{
-		ID:       "undo-feed",
-		Type:     ui.ToastInfo,
-		Title:    locales.RemovedItemToast(a.cx),
-		Action:   locales.UndoBtn(a.cx),
-		Duration: 6 * time.Second,
-		OnAction: func() {
-			a.feed.Set(prev)
-			a.haptic(core.HapticSelection)
-		},
+	a.showUndoBanner(locales.RemovedItemToast(a.cx), func() {
+		a.feed.Set(prev)
+		a.haptic(core.HapticSelection)
 	})
 }
 
@@ -1871,16 +2050,9 @@ func (a *airApp) clearFeed() {
 	prev := slices.Clone(cur)
 	a.feed.Set([]feedItem{})
 	a.haptic(core.HapticSelection)
-	a.toaster.Show(ui.ToastContent{
-		ID:       "undo-feed",
-		Type:     ui.ToastInfo,
-		Title:    locales.ClearedFeedToast(a.cx),
-		Action:   locales.UndoBtn(a.cx),
-		Duration: 6 * time.Second,
-		OnAction: func() {
-			a.feed.Set(prev)
-			a.haptic(core.HapticSelection)
-		},
+	a.showUndoBanner(locales.ClearedFeedToast(a.cx), func() {
+		a.feed.Set(prev)
+		a.haptic(core.HapticSelection)
 	})
 }
 
@@ -1912,6 +2084,21 @@ func (a *airApp) prependFeedBatch(items []feedItem) {
 		next = append(next, old)
 	}
 	a.feed.Set(next)
+	a.feedTopSeq.Set(a.feedTopSeq.GetUntracked() + 1)
+}
+
+func (a *airApp) setDraftText(v string) {
+	if strings.TrimSpace(v) != "" {
+		a.clearComposerSent()
+	}
+	a.draftText.Set(v)
+}
+
+func (a *airApp) clearComposerSent() {
+	a.composerSentGen.Add(1)
+	if a.composerSentOK.GetUntracked() {
+		a.composerSentOK.Set(false)
+	}
 }
 
 func (a *airApp) submitDraftText() {
@@ -1923,7 +2110,33 @@ func (a *airApp) submitDraftText() {
 	if !a.clip.AllowManualSend(canonicalTextDigest(txt), false) {
 		return
 	}
+	a.flashComposerSent()
 	a.pushTextNow(txt, true, false)
+}
+
+func (a *airApp) flashCopiedFeed(id string) {
+	if id == "" {
+		return
+	}
+	gen := a.copiedFeedGen.Add(1)
+	a.copiedFeedID.Set(id)
+	a.afterRoot(1150*time.Millisecond, func() {
+		if a.shuttingDown.Load() || a.copiedFeedGen.Load() != gen {
+			return
+		}
+		a.copiedFeedID.Set("")
+	})
+}
+
+func (a *airApp) flashComposerSent() {
+	gen := a.composerSentGen.Add(1)
+	a.composerSentOK.Set(true)
+	a.afterRoot(950*time.Millisecond, func() {
+		if a.shuttingDown.Load() || a.composerSentGen.Load() != gen {
+			return
+		}
+		a.composerSentOK.Set(false)
+	})
 }
 
 func (a *airApp) pushTextNow(txt string, showFeedback, autoSync bool) {
@@ -1931,16 +2144,34 @@ func (a *airApp) pushTextNow(txt string, showFeedback, autoSync bool) {
 	if txt == "" {
 		return
 	}
-	targetID, targetLabel, ok := a.requireReadyTargetFor(showFeedback && !autoSync, autoSync)
+	targetID, targetLabel, ok := a.requireReadyTargetFor(false, autoSync)
 	if !ok {
+		if !autoSync {
+			if dormHex, dormAlias, dormOK := a.resolveDormantTargetUntracked(); dormOK {
+				a.enqueueOutboxText(dormHex, dormAlias, txt)
+				return
+			}
+			if showFeedback {
+				a.requireReadyTargetFor(true, false)
+			}
+		}
 		return
 	}
+	a.pushTextToTarget(targetID, targetLabel, txt, showFeedback, autoSync)
+}
+
+func (a *airApp) pushTextToTarget(targetID airpipe.NodeID, targetLabel, txt string, showFeedback, autoSync bool) {
 	b := a.currentBus()
 	if b == nil {
 		return
 	}
+	a.failedTransfer.Set(nil)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		timeout := 6 * time.Second
+		if !autoSync {
+			timeout = 65 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		err := b.PushClipText(ctx, targetID, txt, autoSync)
 		if errors.Is(err, airpipe.ErrEchoSuppressed) {
@@ -1949,7 +2180,7 @@ func (a *airApp) pushTextNow(txt string, showFeedback, autoSync bool) {
 		a.cx.Post(func() {
 			if err != nil {
 				if showFeedback {
-					a.showSendFailure(err, func() { a.pushTextNow(txt, true, false) })
+					a.showSendFailureFor(singleLinePreview(txt, 28), err, func() { a.pushTextNow(txt, true, false) })
 				}
 				return
 			}
@@ -1962,6 +2193,7 @@ func (a *airApp) pushTextNow(txt string, showFeedback, autoSync bool) {
 				Text:      txt,
 				URL:       extractSingleURL(txt),
 				At:        time.Now().Unix(),
+				AutoClip:  autoSync,
 			})
 			if showFeedback {
 				a.haptic(core.HapticSuccess)
@@ -2023,18 +2255,21 @@ func (a *airApp) manualPushClipboard() {
 	}
 	a.cx.ReadClipboardFiles(func(uris []string) {
 		if len(uris) > 0 {
+			a.flashComposerSent()
 			a.dropURIsAndSend(uris, true)
 			return
 		}
 		a.cx.ReadClipboardImage(func(img core.ClipboardImage, ok bool, err error) {
 			if err == nil && ok && len(img.PNG) > 0 {
 				if a.clip.AllowManualSend(canonicalImageDigest(img.PNG), true) {
+					a.flashComposerSent()
 					a.pushClipboardImageNow(img.PNG, true, false)
 				}
 				return
 			}
 			a.cx.ReadClipboardItems(func(items []core.ClipboardItem, ierr error) {
 				if ierr == nil && a.pushClipboardItems(items) {
+					a.flashComposerSent()
 					return
 				}
 				a.cx.ReadClipboard(func(txt string) {
@@ -2043,6 +2278,7 @@ func (a *airApp) manualPushClipboard() {
 						return
 					}
 					if a.clip.AllowManualSend(canonicalTextDigest(txt), true) {
+						a.flashComposerSent()
 						a.pushTextNow(txt, true, false)
 					}
 				})
@@ -2513,6 +2749,29 @@ func (a *airApp) sendLocalPaths(paths []string, asClipboard, autoSync bool) {
 	if len(paths) == 0 {
 		return
 	}
+	if !autoSync {
+		if _, _, ok := a.requireReadyTargetFor(false, false); !ok {
+			if dormHex, dormAlias, dormOK := a.resolveDormantTargetUntracked(); dormOK {
+				var totalBytes int64
+				for _, p := range paths {
+					if st, err := os.Stat(p); err == nil {
+						totalBytes += st.Size()
+					}
+				}
+				a.enqueueOutboxFiles(dormHex, dormAlias, paths, totalBytes)
+				return
+			}
+		}
+	}
+	a.sendLocalPathsToTarget(airpipe.NodeID{}, "", paths, asClipboard, autoSync)
+}
+
+func (a *airApp) sendLocalPathsToTarget(explicitTarget airpipe.NodeID, explicitLabel string, paths []string, opts ...bool) {
+	if len(paths) == 0 {
+		return
+	}
+	asClipboard := len(opts) > 0 && opts[0]
+	autoSync := len(opts) > 1 && opts[1]
 	go func() {
 		if asClipboard {
 			if b := a.currentBus(); b != nil && b.ShouldSuppressClipFiles(paths, autoSync) {
@@ -2569,7 +2828,13 @@ func (a *airApp) sendLocalPaths(paths []string, asClipboard, autoSync bool) {
 			}
 		}
 		if len(out) > 0 {
-			a.cx.Post(func() { a.sendOutgoingFilesWithPaths(out, outPaths, nil) })
+			a.cx.Post(func() {
+				if !explicitTarget.IsZero() {
+					a.sendOutgoingFilesToTarget(explicitTarget, explicitLabel, out, outPaths, nil)
+					return
+				}
+				a.sendOutgoingFilesWithPaths(out, outPaths, nil)
+			})
 		}
 	}()
 }
@@ -2637,7 +2902,7 @@ func (a *airApp) handleSharedItems(items []core.SharedItem) {
 	}
 	a.sharePickerLabel.Set(summary)
 
-	if len(a.trustedPeersUntracked()) > 0 {
+	if len(a.trustedPeersUntracked()) > 0 || len(a.sleepingTrustedPeersUntracked()) > 0 {
 		a.sharePickerOpen.Set(true)
 	}
 }
@@ -2690,6 +2955,16 @@ func (a *airApp) sendOutgoingFilesWithPaths(files []airpipe.OutgoingFile, localP
 		}
 		return
 	}
+	a.sendOutgoingFilesToTarget(targetID, targetLabel, files, localPaths, onDone)
+}
+
+func (a *airApp) sendOutgoingFilesToTarget(targetID airpipe.NodeID, targetLabel string, files []airpipe.OutgoingFile, localPaths []string, onDone func()) {
+	if len(files) == 0 {
+		if onDone != nil {
+			onDone()
+		}
+		return
+	}
 	b := a.currentBus()
 	if b == nil {
 		if onDone != nil {
@@ -2697,6 +2972,7 @@ func (a *airApp) sendOutgoingFilesWithPaths(files []airpipe.OutgoingFile, localP
 		}
 		return
 	}
+	a.failedTransfer.Set(nil)
 	looseCount := 0
 	for i := range files {
 		if !files[i].Clipboard && !files[i].Gallery && !strings.Contains(filepath.ToSlash(files[i].Name), "/") {
@@ -2716,8 +2992,12 @@ func (a *airApp) sendOutgoingFilesWithPaths(files []airpipe.OutgoingFile, localP
 
 	filesCopy := slices.Clone(files)
 	pathsCopy := slices.Clone(localPaths)
+	queueKey := "broadcast"
+	if !targetID.IsZero() {
+		queueKey = targetID.Hex()
+	}
 
-	a.enqueueTransferJob(func(ctx context.Context) {
+	a.enqueueTransferJobFor(queueKey, func(ctx context.Context) {
 		a.cx.Post(func() {
 			a.transferring.Set(&activeProgress{
 				Name:     filepath.Base(filesCopy[0].Name),
@@ -2741,8 +3021,8 @@ func (a *airApp) sendOutgoingFilesWithPaths(files []airpipe.OutgoingFile, localP
 				retryFiles := slices.Clone(filesCopy)
 				retryPaths := slices.Clone(pathsCopy)
 				retryCleanup := onDone
-				a.showSendFailure(err, func() {
-					a.sendOutgoingFilesWithPaths(retryFiles, retryPaths, retryCleanup)
+				a.showSendFailureFor(filepath.Base(filesCopy[0].Name), err, func() {
+					a.sendOutgoingFilesToTarget(targetID, targetLabel, retryFiles, retryPaths, retryCleanup)
 				})
 				return
 			}
@@ -2851,13 +3131,11 @@ func (a *airApp) sendOutgoingFilesWithPaths(files []airpipe.OutgoingFile, localP
 }
 
 func (a *airApp) cancelTransfer() {
-	a.transferMu.Lock()
-	cancel := a.transferCancel
-	a.transferCancel = nil
-	a.transferQueue = nil
-	a.transferMu.Unlock()
-	if cancel != nil {
-		cancel()
+	cancels := a.cancelAllTransferQueues()
+	for _, cancel := range cancels {
+		if cancel != nil {
+			cancel()
+		}
 	}
 	a.transferring.Set(nil)
 	a.haptic(core.HapticWarning)
@@ -2867,7 +3145,10 @@ func (a *airApp) copyFeedItem(item feedItem) {
 	if item.Kind == "text" {
 		a.writeLocalClipboardText(item.Text, nil)
 		a.haptic(core.HapticSuccess)
-		a.toaster.Show(ui.ToastContent{Type: ui.ToastSuccess, Title: locales.CopiedToast(a.cx)})
+		a.flashCopiedFeed(item.ID)
+		if !isMobileSurface(a.cx) {
+			a.toaster.Show(ui.ToastContent{Type: ui.ToastSuccess, Title: locales.CopiedToast(a.cx)})
+		}
 		return
 	}
 	if !hasLocalFile(item.Path) {
@@ -2877,7 +3158,10 @@ func (a *airApp) copyFeedItem(item feedItem) {
 		if raw, err := os.ReadFile(item.Path); err == nil && len(raw) > 0 {
 			a.writeLocalClipboardImage(raw)
 			a.haptic(core.HapticSuccess)
-			a.toaster.Show(ui.ToastContent{Type: ui.ToastSuccess, Title: locales.CopiedImageToast(a.cx)})
+			a.flashCopiedFeed(item.ID)
+			if !isMobileSurface(a.cx) {
+				a.toaster.Show(ui.ToastContent{Type: ui.ToastSuccess, Title: locales.CopiedImageToast(a.cx)})
+			}
 			return
 		}
 	}
@@ -2953,18 +3237,30 @@ func (a *airApp) haptic(h core.Haptic) {
 }
 
 func (a *airApp) showSendFailure(err error, retry func()) {
+	a.showSendFailureFor("", err, retry)
+}
+
+func (a *airApp) showSendFailureFor(title string, err error, retry func()) {
 	a.haptic(core.HapticError)
-	tc := ui.ToastContent{
-		ID:       "send-error",
-		Type:     ui.ToastError,
-		Title:    a.friendlySendError(err),
-		Duration: 8 * time.Second,
+	reason := a.friendlySendError(err)
+	a.failedTransfer.Set(&failedTransferState{
+		Title:  title,
+		Reason: reason,
+		Retry: func() {
+			a.failedTransfer.Set(nil)
+			if retry != nil {
+				retry()
+			}
+		},
+	})
+	if retry == nil {
+		a.toaster.Show(ui.ToastContent{
+			ID:       "send-error",
+			Type:     ui.ToastError,
+			Title:    reason,
+			Duration: 6 * time.Second,
+		})
 	}
-	if retry != nil {
-		tc.Action = locales.RetryBtn(a.cx)
-		tc.OnAction = retry
-	}
-	a.toaster.Show(tc)
 }
 
 func (a *airApp) friendlySendError(err error) string {
@@ -2979,7 +3275,9 @@ func (a *airApp) friendlySendError(err error) string {
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(msg, "peer not trusted"):
+	case strings.Contains(msg, "declined"):
+		return locales.ErrPeerDeclined(a.cx)
+	case strings.Contains(msg, "peer not trusted"), strings.Contains(msg, "only accepting trusted"):
 		return locales.ErrPeerUntrusted(a.cx)
 	case strings.Contains(msg, "auto-receive paused"):
 		return locales.ErrPeerPaused(a.cx)

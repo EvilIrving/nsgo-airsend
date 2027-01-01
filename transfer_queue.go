@@ -96,22 +96,45 @@ func formatETA(cx *core.Scope, sec int) string {
 	return locales.EtaMinutes(cx, fmt.Sprintf("%d", sec/60), fmt.Sprintf("%d", sec%60))
 }
 
-// enqueueTransferJob appends a send task to the sequential transfer queue.
-// Unlike cancelling the in-flight transfer, consecutive drops or selections
-// run back-to-back without interrupting work already in progress.
-func (a *airApp) enqueueTransferJob(run func(ctx context.Context)) {
+type peerTransferQueue struct {
+	running bool
+	cancel  context.CancelFunc
+	jobs    []func(context.Context)
+}
+
+// enqueueTransferJob appends a send task to the default queue (compatibility wrapper).
+func (a *airApp) enqueueTransferJob(run func(context.Context)) {
+	a.enqueueTransferJobFor("default", run)
+}
+
+// enqueueTransferJobFor appends a send task to a target-isolated sequential queue.
+// Sending a multi-GB video to one peer never blocks sending photos or documents to
+// another peer in parallel.
+func (a *airApp) enqueueTransferJobFor(targetKey string, run func(context.Context)) {
 	if run == nil {
 		return
 	}
+	if targetKey == "" {
+		targetKey = "default"
+	}
 	a.transferMu.Lock()
-	if !a.transferRunning {
+	if a.transferQueues == nil {
+		a.transferQueues = make(map[string]*peerTransferQueue)
+	}
+	q := a.transferQueues[targetKey]
+	if q == nil {
+		q = &peerTransferQueue{}
+		a.transferQueues[targetKey] = q
+	}
+	if !q.running {
+		q.running = true
 		a.transferRunning = true
 		a.transferMu.Unlock()
-		go a.runTransferLoop(run)
+		go a.runPeerTransferLoop(targetKey, q, run)
 		return
 	}
-	a.transferQueue = append(a.transferQueue, run)
-	queued := len(a.transferQueue)
+	q.jobs = append(q.jobs, run)
+	queued := a.queuedTransferCountLocked()
 	a.transferMu.Unlock()
 
 	a.cx.Post(func() {
@@ -123,21 +146,24 @@ func (a *airApp) enqueueTransferJob(run func(ctx context.Context)) {
 	})
 }
 
-func (a *airApp) runTransferLoop(first func(ctx context.Context)) {
+func (a *airApp) runPeerTransferLoop(targetKey string, q *peerTransferQueue, first func(context.Context)) {
 	job := first
 	for job != nil {
 		ctx, cancel := context.WithCancel(context.Background())
 		a.transferMu.Lock()
 		if a.shuttingDown.Load() {
-			a.transferCancel = nil
-			a.transferQueue = nil
-			a.transferRunning = false
+			q.cancel = nil
+			q.jobs = nil
+			q.running = false
+			delete(a.transferQueues, targetKey)
+			a.refreshTransferRunningLocked()
 			a.transferMu.Unlock()
 			cancel()
 			return
 		}
+		q.cancel = cancel
 		a.transferCancel = cancel
-		queued := len(a.transferQueue)
+		queued := a.queuedTransferCountLocked()
 		a.transferMu.Unlock()
 
 		a.cx.Post(func() {
@@ -153,23 +179,69 @@ func (a *airApp) runTransferLoop(first func(ctx context.Context)) {
 		cancel()
 
 		a.transferMu.Lock()
-		a.transferCancel = nil
-		if a.shuttingDown.Load() || len(a.transferQueue) == 0 {
-			a.transferQueue = nil
-			a.transferRunning = false
+		q.cancel = nil
+		if a.shuttingDown.Load() || len(q.jobs) == 0 {
+			q.jobs = nil
+			q.running = false
+			delete(a.transferQueues, targetKey)
+			a.refreshTransferRunningLocked()
 			a.transferMu.Unlock()
 			return
 		}
-		job = a.transferQueue[0]
-		a.transferQueue[0] = nil
-		a.transferQueue = a.transferQueue[1:]
+		job = q.jobs[0]
+		q.jobs[0] = nil
+		q.jobs = q.jobs[1:]
 		a.transferMu.Unlock()
 	}
 }
 
+func (a *airApp) queuedTransferCountLocked() int {
+	total := 0
+	for _, q := range a.transferQueues {
+		total += len(q.jobs)
+	}
+	return total
+}
+
+func (a *airApp) refreshTransferRunningLocked() {
+	anyRunning := false
+	var latestCancel context.CancelFunc
+	for _, q := range a.transferQueues {
+		if q.running {
+			anyRunning = true
+			if q.cancel != nil {
+				latestCancel = q.cancel
+			}
+		}
+	}
+	a.transferRunning = anyRunning
+	a.transferCancel = latestCancel
+}
+
 func (a *airApp) queuedTransferCount() int {
 	a.transferMu.Lock()
-	n := len(a.transferQueue)
+	n := a.queuedTransferCountLocked()
 	a.transferMu.Unlock()
 	return n
+}
+
+func (a *airApp) cancelAllTransferQueues() []context.CancelFunc {
+	a.transferMu.Lock()
+	var cancels []context.CancelFunc
+	for k, q := range a.transferQueues {
+		if q.cancel != nil {
+			cancels = append(cancels, q.cancel)
+			q.cancel = nil
+		}
+		q.jobs = nil
+		q.running = false
+		delete(a.transferQueues, k)
+	}
+	if a.transferCancel != nil {
+		cancels = append(cancels, a.transferCancel)
+		a.transferCancel = nil
+	}
+	a.transferRunning = false
+	a.transferMu.Unlock()
+	return cancels
 }

@@ -35,24 +35,29 @@ func TestGenerateAppStoreRawScreens(t *testing.T) {
 	now := time.Now().Unix()
 	tmpDir := t.TempDir()
 	samplePhoto := filepath.Join(tmpDir, "IMG_4821.HEIC")
+	samplePhoto2 := filepath.Join(tmpDir, "IMG_4822.HEIC")
+	samplePhoto3 := filepath.Join(tmpDir, "IMG_4823.HEIC")
 	sampleVideo := filepath.Join(tmpDir, "Trip_4K60.MOV")
 	sampleDoc := filepath.Join(tmpDir, "SlideDeck.pdf")
-	{
-		img := image.NewRGBA(image.Rect(0, 0, 96, 96))
-		for y := 0; y < 96; y++ {
-			for x := 0; x < 96; x++ {
+	writeTonePhoto := func(path string, r0, g0, b0 int) {
+		img := image.NewRGBA(image.Rect(0, 0, 120, 120))
+		for y := 0; y < 120; y++ {
+			for x := 0; x < 120; x++ {
 				img.SetRGBA(x, y, color.RGBA{
-					R: uint8(240 - y/2),
-					G: uint8(92 + x),
-					B: uint8(48 + (x+y)/3),
+					R: uint8(min(255, max(0, r0+(x-y)/4))),
+					G: uint8(min(255, max(0, g0+(x+y)/6))),
+					B: uint8(min(255, max(0, b0+(y-x)/4))),
 					A: 255,
 				})
 			}
 		}
 		var buf bytes.Buffer
 		_ = png.Encode(&buf, img)
-		_ = os.WriteFile(samplePhoto, buf.Bytes(), 0o644)
+		_ = os.WriteFile(path, buf.Bytes(), 0o644)
 	}
+	writeTonePhoto(samplePhoto, 118, 126, 140)
+	writeTonePhoto(samplePhoto2, 132, 98, 76)
+	writeTonePhoto(samplePhoto3, 72, 92, 102)
 	for _, p := range []string{sampleVideo, sampleDoc} {
 		_ = os.WriteFile(p, []byte("sample"), 0o644)
 	}
@@ -154,12 +159,38 @@ func TestGenerateAppStoreRawScreens(t *testing.T) {
 				inst.lanIPs.Set([]string{"192.168.31.18"})
 				inst.peers.Set([]airpipe.PeerInfo{
 					{ID: idMac, Alias: sp.peerMac, Platform: "macos", Model: "MacBookPro", RTT: 2 * time.Millisecond},
+					{ID: idPix, Alias: sp.peerPix, Platform: "windows", Model: "Desktop", RTT: 3 * time.Millisecond},
+				})
+				inst.selectedHex.Set(idMac.Hex())
+				inst.recentPhotos.Set([]recentPhotoItem{
+					{ID: "rp1", ThumbPath: samplePhoto2, Path: samplePhoto2, Name: "IMG_4822.HEIC"},
+					{ID: "rp2", ThumbPath: samplePhoto3, Path: samplePhoto3, Name: "IMG_4823.HEIC"},
+					{ID: "rp3", ThumbPath: samplePhoto, Path: samplePhoto, Name: "IMG_4821.HEIC"},
+					{ID: "rp4", ThumbPath: samplePhoto2, Path: samplePhoto2, Name: "IMG_4824.HEIC"},
+					{ID: "rp5", ThumbPath: samplePhoto3, Path: samplePhoto3, Name: "IMG_4825.HEIC"},
 				})
 				inst.feed.Set([]feedItem{
-					{ID: "f1", Kind: "image", Direction: "in", PeerAlias: sp.peerMac, Title: "IMG_4821.HEIC", Path: samplePhoto, Size: 3_840_000, At: now - 20},
-					{ID: "f2", Kind: "video", Direction: "out", PeerAlias: sp.peerMac, Title: "Trip_4K60.MOV", Path: sampleVideo, Size: 184_500_000, At: now - 120},
-					{ID: "f3", Kind: "text", Direction: "in", PeerAlias: sp.peerMac, Title: sp.clipIn, Text: sp.clipIn, At: now - 240},
+					{
+						ID:         "f1",
+						Kind:       "batch",
+						Direction:  "in",
+						PeerAlias:  sp.peerMac,
+						Title:      "6 photos",
+						BatchCount: 6,
+						BatchChildren: []feedChild{
+							{Kind: "image", Title: "IMG_4821.HEIC", Path: samplePhoto, ThumbPath: samplePhoto, Size: 3_840_000},
+							{Kind: "image", Title: "IMG_4822.HEIC", Path: samplePhoto2, ThumbPath: samplePhoto2, Size: 4_120_000},
+							{Kind: "image", Title: "IMG_4823.HEIC", Path: samplePhoto3, ThumbPath: samplePhoto3, Size: 3_560_000},
+							{Kind: "image", Title: "IMG_4824.HEIC", Path: samplePhoto, ThumbPath: samplePhoto, Size: 3_900_000},
+							{Kind: "image", Title: "IMG_4825.HEIC", Path: samplePhoto2, ThumbPath: samplePhoto2, Size: 4_010_000},
+							{Kind: "image", Title: "IMG_4826.HEIC", Path: samplePhoto3, ThumbPath: samplePhoto3, Size: 3_780_000},
+						},
+						At: now - 20,
+					},
+					{ID: "f2", Kind: "text", Direction: "out", PeerAlias: sp.peerMac, Title: sp.clipOut, Text: sp.clipOut, At: now - 60},
+					{ID: "f3", Kind: "video", Direction: "out", PeerAlias: sp.peerMac, Title: "Trip_4K60.MOV", Path: sampleVideo, Size: 184_500_000, At: now - 120},
 					{ID: "f4", Kind: "file", Direction: "in", PeerAlias: sp.peerMac, Title: "SlideDeck.pdf", Path: sampleDoc, Size: 12_600_000, At: now - 540},
+					{ID: "f5", Kind: "text", Direction: "in", PeerAlias: sp.peerPix, Title: sp.clipIn, Text: sp.clipIn, At: now - 840},
 				})
 			})
 			save(app, locDir, dv.prefix+"-01.png")
@@ -193,11 +224,19 @@ func TestGenerateAppStoreRawScreens(t *testing.T) {
 			})
 			save(app, locDir, dv.prefix+"-03.png")
 
-			// Screen 4: Switch target directly on top bar pills, then save
-			app.WaitFor("id:peer-"+idMac.Hex(), 2*time.Second)
-			app.Press("id:peer-" + idMac.Hex())
-			time.Sleep(240 * time.Millisecond)
+			// Screen 4: In-place Apple green checkmark feedback loop (copied text + sent recent photo + sent composer)
+			app.Post(func() {
+				inst.draftText.Set("")
+				inst.copiedFeedID.Set("m1")
+				inst.composerSentOK.Set(true)
+				inst.sentRecentIDs.Set(map[string]bool{"rp1": true})
+			})
 			save(app, locDir, dv.prefix+"-04.png")
+			app.Post(func() {
+				inst.copiedFeedID.Set("")
+				inst.composerSentOK.Set(false)
+				inst.sentRecentIDs.Set(nil)
+			})
 
 			// Screen 5: iOS Settings sheet (auto-save to Photo Library, choose target, local IP)
 			app.Post(func() {

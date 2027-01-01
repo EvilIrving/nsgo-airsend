@@ -63,8 +63,8 @@ agentInstalledToast: 已安装到 {path}
 settingsSectionSystem: 系统与后台
 settingsSectionNetwork: 本机与网络
 clipSyncLabel: 自动同步剪贴板
-manualSingleTargetLabel: 指定接收设备
-autoAcceptLabel: 允许接收文件与剪贴板
+manualSingleTargetLabel: 每次发送前确认目标
+autoAcceptLabel: 允许接收内容
 saveMediaGalleryLabel: 收到照片与视频自动存入相册
 saveClipImgLabel: 收到图片同时存到下载目录
 launchAtLoginLabel: 开机自动启动
@@ -87,7 +87,11 @@ sendingMultiProgress: 正在发送 ({index}/{total}) {name} · {percent}%
 androidStandbyBody: 后台运行中 · 同一 Wi-Fi 或热点下随时收发
 permLocalNetDenied: 本地网络权限未开启，无法发现附近设备
 permNotifDenied: 开启通知权限以保持后台接收与进度提醒
+permBatteryOptDenied: 允许忽略电池优化以保持后台持续运行
 permOpenSettingsBtn: 去开启
+androidBatteryOptBtn: 后台耗电无限制
+androidBatteryOptDoneBtn: 后台耗电已开启
+androidBgRunSettingsBtn: 后台运行与自启动
 errPeerPaused: 对方已暂停接收
 errNoPeer: 未连接到任何设备
 errCanceled: 传输已取消
@@ -112,8 +116,9 @@ ignoreBtn: 忽略
 untrustBtn: 移除
 trustNewPeerTitle: "发现新设备 {peer}"
 trustedDevicesLabel: 已信任设备
-requireTrustLabel: 仅信任设备自动收发
-errPeerUntrusted: 对方尚未信任此设备
+requireTrustLabel: 仅接收信任设备
+trustedDirectSendLabel: 已信任设备直接收发与同步剪贴板
+errPeerUntrusted: 对方拒绝或仅接收信任设备
 shareChooseTargetTitle: 发送到哪台设备
 shareSummaryFiles: "{count} 个文件"
 renamePlaceholder: 输入本机名称
@@ -147,6 +152,34 @@ linkBadgeOverlay: 异地
 clipPause15mBtn: 暂停同步 15 分钟
 clipPausedActiveLabel: "剪贴板同步已暂停（剩余 {mins} 分钟）"
 clipResumeBtn: 恢复
+peerReconnecting: 重连中
+peerSleeping: 待唤醒
+peerAwaitingTrust: 待对方确认
+trustRequestPeerTitle: "{peer} 请求成为信任设备"
+outboxWaitingSub: "等待 {peer} 唤醒后自动送达"
+outboxWaitingSubSize: "等待 {peer} 唤醒送达 · {size}"
+clipSourceTag: 剪贴板
+copyFullTextBtn: 复制全文
+fullTextTitle: 全文内容
+feedSearchPlaceholder: 搜索最近传输…
+selectedPhotosHint: "已选 {count} 张照片 · 点右侧发送"
+sendSelectedPhotosBtn: "发 {count} 张"
+largeClipCopiedTitle: "已复制 {name} · {size}"
+largeClipPromptSub: 超过自动同步上限 · 点右侧直发
+sendToPeerBtn: "发往 {peer}"
+desktopComposerPlaceholder: 输入文字，或拖入文件 / ⌘V 直传…
+incomingOfferTextTitle: "{peer} 发来文字"
+incomingOfferImageTitle: "{peer} 发来图片"
+incomingOfferPhotosTitle: "{peer} 发来 {count} 张照片"
+incomingOfferFilesTitle: "{peer} 发来 {count} 个文件"
+incomingOfferOneFileTitle: "{peer} 发来 {name}"
+acceptOfferBtn: 接收
+acceptAndTrustBtn: 信任并接收
+declineOfferBtn: 拒绝
+waitingPeerAccept: "等待 {peer} 接收…"
+peerTrustedBadge: 已信任
+peerNearbyBadge: 附近
+errPeerDeclined: 对方已拒绝接收
 NSLocalNetworkUsageDescription: 用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。
 NSPhotoLibraryUsageDescription: 用于在快传内直接展示最近拍摄的照片缩略图，方便一点直发给附近设备。
 NSPhotoLibraryAddUsageDescription: 用于将收到的照片、视频和实况照片保存到系统相册。

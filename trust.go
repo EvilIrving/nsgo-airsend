@@ -15,8 +15,15 @@ import (
 	"work.onecat.airsend/locales"
 )
 
+// requireTrustEnabled reports whether strict privacy mode ("Only receive from trusted devices")
+// is enabled. Default is false: untrusted nearby devices are visible and directly usable
+// with one-tap acceptance on the receiver, while trusted devices enjoy zero-confirm privileges.
 func (p prefs) requireTrustEnabled() bool {
-	return p.RequireTrust == nil || *p.RequireTrust
+	return p.RequireTrust != nil && *p.RequireTrust
+}
+
+func (p prefs) trustedDirectSendEnabled() bool {
+	return p.TrustedDirectSend == nil || *p.TrustedDirectSend
 }
 
 func (a *airApp) syncTrustSnapshot(p prefs) {
@@ -29,19 +36,17 @@ func (a *airApp) syncTrustSnapshot(p prefs) {
 	a.trustMu.Unlock()
 }
 
-// canAcceptPeer is called from airpipe network goroutines to enforce trusted-circle
-// isolation at the protocol layer before any clipboard write or disk staging occurs.
+// canAcceptPeer is called from airpipe network goroutines to decide whether incoming frames
+// auto-accept silently (0-tap privilege for trusted devices or temporary open window).
+// Untrusted peers return false so airpipe routes their FrameTransferOffer to the 1-tap UI prompt
+// and blocks unsolicited silent clipboard/disk writes.
 func (a *airApp) canAcceptPeer(peer airpipe.PeerInfo) bool {
 	if a.isTempOpenReceiveActive() {
 		return true
 	}
 	a.trustMu.RLock()
-	req := a.requireTrustSnap
 	trusted := a.trustedSnap[peer.ID.Hex()]
 	a.trustMu.RUnlock()
-	if !req {
-		return true
-	}
 	return trusted
 }
 
@@ -64,7 +69,7 @@ func (a *airApp) enableTempOpenReceive(d time.Duration) {
 	a.tempOpenUntilUnix.Store(until)
 	a.tempOpenUntil.Set(until)
 	gen := a.tempOpenGen.Add(1)
-	a.cx.AfterFunc(d, func() {
+	a.afterRoot(d, func() {
 		if a.shuttingDown.Load() || a.tempOpenGen.Load() != gen {
 			return
 		}
@@ -80,6 +85,48 @@ func (a *airApp) disableTempOpenReceive() {
 	a.tempOpenUntil.Set(0)
 	a.haptic(core.HapticSelection)
 	a.onPeersUpdated(a.peers.GetUntracked())
+}
+
+func (a *airApp) isExplicitlyTrustedPeer(peer airpipe.PeerInfo) bool {
+	return a.trustsPeerNodeID(peer.ID)
+}
+
+func (a *airApp) trustsPeerNodeID(id airpipe.NodeID) bool {
+	a.trustMu.RLock()
+	trusted := a.trustedSnap[id.Hex()]
+	a.trustMu.RUnlock()
+	return trusted
+}
+
+func (a *airApp) isExplicitlyTrustedTracked(hexID string) bool {
+	_, ok := a.prefs.Get().TrustedPeers[hexID]
+	return ok
+}
+
+func (a *airApp) isExplicitlyTrustedUntracked(hexID string) bool {
+	_, ok := a.prefs.GetUntracked().TrustedPeers[hexID]
+	return ok
+}
+
+func filterExplicitTrusted(list []airpipe.PeerInfo, trusted map[string]string) []airpipe.PeerInfo {
+	if len(list) == 0 || len(trusted) == 0 {
+		return nil
+	}
+	out := make([]airpipe.PeerInfo, 0, len(list))
+	for _, p := range list {
+		if _, ok := trusted[p.ID.Hex()]; ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (a *airApp) explicitTrustedPeersTracked() []airpipe.PeerInfo {
+	return filterExplicitTrusted(a.peers.Get(), a.prefs.Get().TrustedPeers)
+}
+
+func (a *airApp) explicitTrustedPeersUntracked() []airpipe.PeerInfo {
+	return filterExplicitTrusted(a.peers.GetUntracked(), a.prefs.GetUntracked().TrustedPeers)
 }
 
 func (a *airApp) isPeerTrustedTracked(hexID string) bool {
@@ -106,14 +153,29 @@ func (a *airApp) isPeerTrustedUntracked(hexID string) bool {
 	return ok
 }
 
-func (a *airApp) trustedPeersTracked() []airpipe.PeerInfo {
-	all := a.peers.Get()
-	if a.isTempOpenReceiveTracked() {
+func sortPeersTrustedFirst(all []airpipe.PeerInfo, trusted map[string]string) []airpipe.PeerInfo {
+	if len(all) <= 1 || len(trusted) == 0 {
 		return all
 	}
+	out := make([]airpipe.PeerInfo, 0, len(all))
+	for _, p := range all {
+		if _, ok := trusted[p.ID.Hex()]; ok {
+			out = append(out, p)
+		}
+	}
+	for _, p := range all {
+		if _, ok := trusted[p.ID.Hex()]; !ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (a *airApp) trustedPeersTracked() []airpipe.PeerInfo {
+	all := a.peers.Get()
 	p := a.prefs.Get()
-	if !p.requireTrustEnabled() {
-		return all
+	if a.isTempOpenReceiveTracked() || !p.requireTrustEnabled() {
+		return sortPeersTrustedFirst(all, p.TrustedPeers)
 	}
 	out := make([]airpipe.PeerInfo, 0, len(all))
 	for _, peer := range all {
@@ -126,12 +188,9 @@ func (a *airApp) trustedPeersTracked() []airpipe.PeerInfo {
 
 func (a *airApp) trustedPeersUntracked() []airpipe.PeerInfo {
 	all := a.peers.GetUntracked()
-	if a.isTempOpenReceiveActive() {
-		return all
-	}
 	p := a.prefs.GetUntracked()
-	if !p.requireTrustEnabled() {
-		return all
+	if a.isTempOpenReceiveActive() || !p.requireTrustEnabled() {
+		return sortPeersTrustedFirst(all, p.TrustedPeers)
 	}
 	out := make([]airpipe.PeerInfo, 0, len(all))
 	for _, peer := range all {
@@ -148,17 +207,25 @@ func (a *airApp) untrustedPeersTracked() []airpipe.PeerInfo {
 	}
 	all := a.peers.Get()
 	p := a.prefs.Get()
-	if !p.requireTrustEnabled() {
-		return nil
-	}
+	strict := p.requireTrustEnabled()
 	ignored := a.ignoredPeers.Get()
+	activeOfferPeers := map[string]bool{}
+	for _, of := range a.pendingOffers.Get() {
+		activeOfferPeers[of.PeerHex] = true
+	}
 	out := make([]airpipe.PeerInfo, 0, len(all))
 	for _, peer := range all {
 		hexID := peer.ID.Hex()
 		if _, ok := p.TrustedPeers[hexID]; ok {
 			continue
 		}
-		if ignored[hexID] {
+		if ignored[hexID] || activeOfferPeers[hexID] {
+			continue
+		}
+		// In default mode, nearby untrusted devices are already visible and usable in the peer bar
+		// without a nag banner; only surface a 1-tap mutual trust banner when the peer actively
+		// trusted us first, or when strict mode hides untrusted peers from the top bar.
+		if !strict && !peer.TrustsMe {
 			continue
 		}
 		out = append(out, peer)
@@ -180,6 +247,7 @@ func (a *airApp) trustPeer(hexID, alias string) {
 		p.TrustedPeers = next
 		return p
 	})
+	a.syncTrustSnapshot(a.prefs.GetUntracked())
 	a.ignoredPeers.Update(func(m map[string]bool) map[string]bool {
 		if !m[hexID] {
 			return m
@@ -189,6 +257,9 @@ func (a *airApp) trustPeer(hexID, alias string) {
 		return next
 	})
 	a.haptic(core.HapticSuccess)
+	if b := a.currentBus(); b != nil {
+		b.NotifyHelloUpdate()
+	}
 	a.onPeersUpdated(a.peers.GetUntracked())
 }
 
@@ -208,8 +279,12 @@ func (a *airApp) untrustPeer(hexID string) {
 		}
 		return p
 	})
+	a.syncTrustSnapshot(a.prefs.GetUntracked())
 	if a.selectedHex.GetUntracked() == hexID {
 		a.selectedHex.Set("")
+	}
+	if b := a.currentBus(); b != nil {
+		b.NotifyHelloUpdate()
 	}
 	a.haptic(core.HapticSelection)
 }
@@ -236,9 +311,36 @@ func shortPeerCode(hexID string) string {
 
 func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
-	return core.Dynamic(func(cx *core.Scope) core.Node {
+	bannerKey := core.NewMemo(cx, func() string {
 		now := time.Now().Unix()
 		if until := a.tempOpenUntil.Get(); until > now {
+			rem := max(1, int((until-now+59)/60))
+			return fmt.Sprintf("open:%d", rem)
+		}
+		pending := a.untrustedPeersTracked()
+		if len(pending) == 0 {
+			return ""
+		}
+		peer := pending[0]
+		for _, cand := range pending {
+			if cand.TrustsMe {
+				peer = cand
+				break
+			}
+		}
+		req := "0"
+		if peer.TrustsMe {
+			req = "1"
+		}
+		return "trust:" + peer.ID.Hex() + ":" + peer.Alias + ":" + req
+	})
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		key := bannerKey.Get()
+		if key == "" {
+			return nil
+		}
+		now := time.Now().Unix()
+		if until := a.tempOpenUntil.GetUntracked(); until > now {
 			rem := max(1, int((until-now+59)/60))
 			return core.View{
 				TestID: "banner-temp-open",
@@ -275,13 +377,25 @@ func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 				},
 			}
 		}
-		pending := a.untrustedPeersTracked()
+		pending := core.Untracked(cx, a.untrustedPeersTracked)
 		if len(pending) == 0 {
 			return nil
 		}
 		peer := pending[0]
+		for _, cand := range pending {
+			if cand.TrustsMe {
+				peer = cand
+				break
+			}
+		}
 		hexID := peer.ID.Hex()
 		label := fmt.Sprintf("%s · %s", peer.Alias, shortPeerCode(hexID))
+		bannerTitle := func() string {
+			if peer.TrustsMe {
+				return locales.TrustRequestPeerTitle(cx, label)
+			}
+			return locales.TrustNewPeerTitle(cx, label)
+		}
 		return core.View{
 			TestID: "banner-trust-" + hexID,
 			Style: core.Style{
@@ -302,7 +416,7 @@ func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 			Children: []core.Node{
 				ui.IconOf(peerIcon(peer), 16, colors.Accent),
 				core.Text{
-					ContentFunc: func() string { return locales.TrustNewPeerTitle(cx, label) },
+					ContentFunc: bannerTitle,
 					MaxLines:    1,
 					Style:       core.Style{FontSize: m.subSize, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 					StyleFunc:   ui.Colored(colors.Text),

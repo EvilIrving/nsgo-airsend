@@ -63,8 +63,8 @@ agentInstalledToast: Installed to {path}
 settingsSectionSystem: System & Background
 settingsSectionNetwork: Device & Network
 clipSyncLabel: Sync clipboard automatically
-manualSingleTargetLabel: Choose receiving device
-autoAcceptLabel: Allow incoming transfers
+manualSingleTargetLabel: Confirm target before sending
+autoAcceptLabel: Allow incoming content
 saveMediaGalleryLabel: Save received photos & videos to Gallery
 saveClipImgLabel: Save clipboard images to Downloads
 launchAtLoginLabel: Launch at login
@@ -87,7 +87,11 @@ sendingMultiProgress: Sending ({index}/{total}) {name} · {percent}%
 androidStandbyBody: Running in background · Ready on Wi-Fi or Hotspot
 permLocalNetDenied: Local Network access is off
 permNotifDenied: Allow notifications to keep background transfers active
+permBatteryOptDenied: Allow unrestricted battery use to stay active in background
 permOpenSettingsBtn: Enable
+androidBatteryOptBtn: Unrestricted Battery
+androidBatteryOptDoneBtn: Battery Unrestricted
+androidBgRunSettingsBtn: Background & Autostart
 errPeerPaused: Receiver has paused incoming transfers
 errNoPeer: No nearby devices connected
 errCanceled: Transfer canceled
@@ -112,8 +116,9 @@ ignoreBtn: Ignore
 untrustBtn: Remove
 trustNewPeerTitle: "New device {peer}"
 trustedDevicesLabel: Trusted devices
-requireTrustLabel: Only auto-receive from trusted devices
-errPeerUntrusted: Receiver has not trusted this device yet
+requireTrustLabel: Only receive from trusted devices
+trustedDirectSendLabel: Direct send & clipboard sync with trusted devices
+errPeerUntrusted: Receiver declined or only accepts trusted devices
 shareChooseTargetTitle: Send to device
 shareSummaryFiles: "{count} files"
 renamePlaceholder: Device name
@@ -147,6 +152,34 @@ linkBadgeOverlay: Mesh
 clipPause15mBtn: Pause Clip 15m
 clipPausedActiveLabel: "Clipboard sync paused ({mins}m left)"
 clipResumeBtn: Resume
+peerReconnecting: Reconnecting
+peerSleeping: Asleep
+peerAwaitingTrust: Waiting
+trustRequestPeerTitle: "{peer} wants to be a trusted device"
+outboxWaitingSub: "Waiting for {peer} to wake"
+outboxWaitingSubSize: "Waiting for {peer} · {size}"
+clipSourceTag: Clipboard
+copyFullTextBtn: Copy all
+fullTextTitle: Full text
+feedSearchPlaceholder: Search recent transfers…
+selectedPhotosHint: "{count} photos selected · Tap to send"
+sendSelectedPhotosBtn: "Send {count}"
+largeClipCopiedTitle: "Copied {name} · {size}"
+largeClipPromptSub: Over auto-sync limit · Tap to send
+sendToPeerBtn: "Send to {peer}"
+desktopComposerPlaceholder: Type text, drop files, or ⌘V…
+incomingOfferTextTitle: "Text from {peer}"
+incomingOfferImageTitle: "Image from {peer}"
+incomingOfferPhotosTitle: "{count} photos from {peer}"
+incomingOfferFilesTitle: "{count} files from {peer}"
+incomingOfferOneFileTitle: "{name} from {peer}"
+acceptOfferBtn: Accept
+acceptAndTrustBtn: Trust & Accept
+declineOfferBtn: Decline
+waitingPeerAccept: "Waiting for {peer}…"
+peerTrustedBadge: Trusted
+peerNearbyBadge: Nearby
+errPeerDeclined: Receiver declined transfer
 NSLocalNetworkUsageDescription: Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.
 NSPhotoLibraryUsageDescription: Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.
 NSPhotoLibraryAddUsageDescription: Saves received photos, videos, and Live Photos to your Photo Library.

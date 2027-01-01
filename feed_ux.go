@@ -341,6 +341,7 @@ func feedItemEqual(a, b feedItem) bool {
 		a.At == b.At &&
 		a.BatchCount == b.BatchCount &&
 		a.BatchDir == b.BatchDir &&
+		a.AutoClip == b.AutoClip &&
 		slices.Equal(a.BatchChildren, b.BatchChildren)
 }
 
@@ -381,6 +382,13 @@ func (a *airApp) openLocalFileOrDir(path string) {
 	})
 }
 
+func isLongTextFeedItem(item feedItem) bool {
+	if item.Kind != "text" || item.URL != "" {
+		return false
+	}
+	return len([]rune(strings.TrimSpace(item.Text))) > 48 || strings.Contains(item.Text, "\n")
+}
+
 func (a *airApp) activateFeedItem(item feedItem) {
 	switch {
 	case item.BatchCount > 1:
@@ -388,6 +396,12 @@ func (a *airApp) activateFeedItem(item feedItem) {
 	case item.Kind == "text":
 		if item.URL != "" {
 			a.openFeedURL(item.URL)
+			return
+		}
+		if isLongTextFeedItem(item) {
+			a.haptic(core.HapticSelection)
+			copied := item
+			a.fullTextItem.Set(&copied)
 			return
 		}
 		a.copyFeedItem(item)
@@ -398,12 +412,14 @@ func (a *airApp) activateFeedItem(item feedItem) {
 			a.previewItem.Set(&copied)
 			return
 		}
+	case isVideoFeedItem(item):
+		if item.Path != "" {
+			a.openLocalFileOrDir(item.Path)
+		}
 	case item.Path != "":
 		if desktop.IsAvailable(a.cx) {
 			a.openLocalFileOrDir(item.Path)
-			return
 		}
-		a.openLocalFileOrDir(item.Path)
 	}
 }
 

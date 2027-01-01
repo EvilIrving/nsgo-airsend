@@ -4,10 +4,11 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -19,13 +20,14 @@ import (
 const (
 	portalEdgeMarginPt       = 18
 	portalMinDragDistancePt  = 36
-	portalEdgeDwellTime      = 140 * time.Millisecond
+	portalEdgeDwellTime      = 120 * time.Millisecond
 	portalReceiveStayFile    = 18 * time.Second
 	portalReceiveStayLink    = 10 * time.Second
-	portalSentConfirmStay    = 950 * time.Millisecond
-	portalDropReleaseHide    = 1200 * time.Millisecond
-	portalHoverLeaveHide     = 3000 * time.Millisecond
+	portalSentConfirmStay    = 1150 * time.Millisecond
+	portalDropReleaseHide    = 1400 * time.Millisecond
+	portalHoverLeaveHide     = 2600 * time.Millisecond
 	portalMaxPeerDropTargets = 4
+	portalNotchMinInsetPt    = 30
 )
 
 type dropCardState struct {
@@ -38,17 +40,33 @@ type dropCardState struct {
 	URL       string
 }
 
-// portalEdgeIntent filters accidental edge sweeps and window title-bar clicks using
-// drag-distance hysteresis (>= 36pt) and dwell timing (>= 140ms inside the edge zone).
+type largeClipPromptState struct {
+	Paths       []string
+	FileName    string
+	TotalSize   int64
+	TargetLabel string
+}
+
+// inspectDragPasteboard is a hook over platformDragPasteboardState so unit tests can
+// deterministically verify anti-misfire behavior (window drag vs. real file drag).
+var inspectDragPasteboard = platformDragPasteboardState
+
+// portalEdgeIntent filters accidental edge sweeps, window title-bar drags, and browser
+// tab splits using drag-distance hysteresis (>= 36pt), dwell timing (>= 120ms), and
+// macOS NSDragPboard transferable-payload verification.
 type portalEdgeIntent struct {
-	downActive   bool
-	downOrigin   core.Point
-	edgeEntered  bool
-	edgeEnterAt  time.Duration
+	downActive        bool
+	downOrigin        core.Point
+	downDragSupported bool
+	downDragCount     int64
+	edgeEntered       bool
+	edgeEnterAt       time.Duration
 }
 
 func (p *portalEdgeIntent) Reset() {
 	p.downActive = false
+	p.downDragSupported = false
+	p.downDragCount = 0
 	p.edgeEntered = false
 	p.edgeEnterAt = 0
 }
@@ -58,6 +76,7 @@ func (p *portalEdgeIntent) Feed(osKind core.OS, ev core.PointerEvent, monitors [
 	case core.PointerDown:
 		p.downActive = true
 		p.downOrigin = ev.Point
+		p.downDragSupported, p.downDragCount, _ = inspectDragPasteboard()
 		p.edgeEntered = false
 		p.edgeEnterAt = 0
 		return false
@@ -69,6 +88,7 @@ func (p *portalEdgeIntent) Feed(osKind core.OS, ev core.PointerEvent, monitors [
 			// Some OS hooks deliver drag directly without a prior PointerDown.
 			p.downActive = true
 			p.downOrigin = ev.Point
+			p.downDragSupported, p.downDragCount, _ = inspectDragPasteboard()
 		}
 		dx := float64(ev.Point.X - p.downOrigin.X)
 		dy := float64(ev.Point.Y - p.downOrigin.Y)
@@ -79,6 +99,14 @@ func (p *portalEdgeIntent) Feed(osKind core.OS, ev core.PointerEvent, monitors [
 		if !pointerHitsPortalEdge(osKind, ev.Point, monitors) {
 			p.edgeEntered = false
 			return false
+		}
+		if supported, curCnt, hasPayload := inspectDragPasteboard(); supported {
+			// On macOS, a real Finder/Browser file/image drag bumps NSDragPboard's changeCount
+			// and populates transferable UTI types; dragging windows or tabs leaves it untouched.
+			if !hasPayload || (p.downDragSupported && curCnt == p.downDragCount) {
+				p.edgeEntered = false
+				return false
+			}
 		}
 		if !p.edgeEntered {
 			p.edgeEntered = true
@@ -93,9 +121,69 @@ func (p *portalEdgeIntent) Feed(osKind core.OS, ev core.PointerEvent, monitors [
 
 func desktopPortalDockForOS(osKind core.OS) core.PanelDock {
 	if osKind == core.OSMacOS {
-		return core.PanelDock{Edge: core.PlaceTop, Margin: 10}
+		return core.PanelDock{Edge: core.PlaceTop, Margin: 8}
 	}
-	return core.PanelDock{Edge: core.PlaceRight, Margin: 10}
+	return core.PanelDock{Edge: core.PlaceRight, Margin: 0}
+}
+
+func desktopPrimaryDisplay(monitors []core.DisplayInfo) (core.DisplayInfo, bool) {
+	for _, mon := range monitors {
+		if mon.Main && mon.Frame.Size.Width > 0 && mon.Frame.Size.Height > 0 {
+			return mon, true
+		}
+	}
+	for _, mon := range monitors {
+		if mon.Frame.Size.Width > 0 && mon.Frame.Size.Height > 0 {
+			return mon, true
+		}
+	}
+	return core.DisplayInfo{}, false
+}
+
+// desktopNotchTopInset returns the physical notch height in points on notched MacBooks
+// (VisibleFrame starts >= 30pt below Frame top). On Mac mini, Mac Studio, or standard
+// external displays without a hardware notch, it returns 0.
+func desktopNotchTopInset(osKind core.OS, monitors []core.DisplayInfo) core.Points {
+	if osKind != core.OSMacOS {
+		return 0
+	}
+	mon, ok := desktopPrimaryDisplay(monitors)
+	if !ok {
+		return 0
+	}
+	topInset := mon.VisibleFrame.Origin.Y - mon.Frame.Origin.Y
+	if topInset >= portalNotchMinInsetPt {
+		return topInset
+	}
+	return 0
+}
+
+func desktopPortalPanelOptions(osKind core.OS, monitors []core.DisplayInfo) desktop.PanelOptions {
+	w, h := core.Points(388), core.Points(184)
+	if osKind != core.OSMacOS {
+		w, h = 264, 360
+	}
+	opts := desktop.PanelOptions{
+		Key:         "airsend-drop-card",
+		Width:       w,
+		Height:      h,
+		FitContent:  true,
+		Transparent: true,
+		NoActivate:  true,
+	}
+	if notchH := desktopNotchTopInset(osKind, monitors); notchH > 0 {
+		if mon, ok := desktopPrimaryDisplay(monitors); ok {
+			opts.Frame = core.WindowFrame{
+				X:      mon.Frame.Origin.X + (mon.Frame.Size.Width-w)/2,
+				Y:      mon.Frame.Origin.Y,
+				Width:  w,
+				Height: h,
+			}
+			return opts
+		}
+	}
+	opts.Dock = desktopPortalDockForOS(osKind)
+	return opts
 }
 
 func pointerHitsPortalEdge(osKind core.OS, pt core.Point, monitors []core.DisplayInfo) bool {
@@ -204,6 +292,12 @@ func (a *airApp) showDesktopDropCard(card dropCardState) {
 	}
 	a.portalDropMode.Set(false)
 	a.portalSentLabel.Set("")
+	a.largeClipPrompt.Set(nil)
+	a.dropCardHistory = append([]dropCardState{card}, a.dropCardHistory...)
+	if len(a.dropCardHistory) > 5 {
+		a.dropCardHistory = a.dropCardHistory[:5]
+	}
+	a.dropCardIdx.Set(0)
 	a.dropCard.Set(&card)
 	a.ensureDesktopDropPanel()
 	if a.dropPanel != nil {
@@ -216,31 +310,51 @@ func (a *airApp) showDesktopDropCard(card dropCardState) {
 	a.scheduleDropCardHide(stay)
 }
 
+func (a *airApp) showDesktopLargeFilePrompt(paths []string, totalBytes int64) {
+	if a.offline || !desktop.IsAvailable(a.cx) || a.shuttingDown.Load() || len(paths) == 0 {
+		return
+	}
+	_, targetLabel, ok := a.requireReadyTargetFor(false, false)
+	if !ok {
+		if _, dormAlias, dormOK := a.resolveDormantTargetUntracked(); dormOK {
+			targetLabel = dormAlias
+		} else {
+			return
+		}
+	}
+	name := filepath.Base(paths[0])
+	if len(paths) > 1 {
+		name = locales.BatchFilesTitle(a.cx, name, fmt.Sprintf("%d", len(paths)))
+	}
+	a.portalDropMode.Set(false)
+	a.portalSentLabel.Set("")
+	a.dropCard.Set(nil)
+	a.largeClipPrompt.Set(&largeClipPromptState{
+		Paths:       slices.Clone(paths),
+		FileName:    name,
+		TotalSize:   totalBytes,
+		TargetLabel: targetLabel,
+	})
+	a.ensureDesktopDropPanel()
+	if a.dropPanel != nil {
+		a.dropPanel.Show()
+	}
+	a.scheduleDropCardHide(6 * time.Second)
+}
+
 func (a *airApp) ensureDesktopDropPanel() {
 	if a.dropPanel != nil || !desktop.IsAvailable(a.cx) {
 		return
 	}
-	osKind := a.cx.Env().OS()
-	w, h := core.Points(384), core.Points(168)
-	if osKind != core.OSMacOS {
-		h = 360
-	}
-	a.dropPanel = desktop.OpenPanel(a.cx, desktop.PanelOptions{
-		Key:         "airsend-drop-card",
-		Width:       w,
-		Height:      h,
-		FitContent:  true,
-		Transparent: true,
-		NoActivate:  true,
-		Dock:        desktopPortalDockForOS(osKind),
-	}, func(cx *core.Scope) core.Node {
+	opts := desktopPortalPanelOptions(a.cx.Env().OS(), desktop.Monitors(a.cx))
+	a.dropPanel = desktop.OpenPanel(a.cx, opts, func(cx *core.Scope) core.Node {
 		return a.renderDesktopDropCard(cx)
 	})
 }
 
 func (a *airApp) scheduleDropCardHide(d time.Duration) {
 	gen := a.dropCardGen.Add(1)
-	a.cx.AfterFunc(d, func() {
+	a.afterRoot(d, func() {
 		if a.shuttingDown.Load() || a.dropCardGen.Load() != gen {
 			return
 		}
@@ -260,6 +374,7 @@ func (a *airApp) hideDesktopDropCard() {
 	a.dropCardHovered.Store(false)
 	a.portalDropMode.Set(false)
 	a.portalSentLabel.Set("")
+	a.largeClipPrompt.Set(nil)
 	a.dropCard.Set(nil)
 	if a.dropPanel != nil {
 		a.dropPanel.Hide()
@@ -268,6 +383,9 @@ func (a *airApp) hideDesktopDropCard() {
 
 func (a *airApp) renderDesktopDropCard(cx *core.Scope) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
+		if prompt := a.largeClipPrompt.Get(); prompt != nil {
+			return a.renderDesktopLargeFilePrompt(cx, prompt)
+		}
 		if a.portalDropMode.Get() {
 			return a.renderDesktopPortalOutbound(cx)
 		}
@@ -279,60 +397,234 @@ func (a *airApp) renderDesktopDropCard(cx *core.Scope) core.Node {
 	})
 }
 
+func (a *airApp) renderDesktopLargeFilePrompt(cx *core.Scope, prompt *largeClipPromptState) core.Node {
+	islandText := core.RGB(0xf5f5f7)
+	islandMuted := core.RGBA(0xf5f5f7, 0.56)
+	islandAccent := core.RGB(0xff3b00)
+	panelWidth := core.Points(412)
+	if cx.Env().OS() != core.OSMacOS {
+		panelWidth = 340
+	}
+	st := islandContainerStyle(cx, panelWidth)
+	st.Direction = core.Row
+	st.AlignItems = core.AlignCenter
+	st.Gap = 12
+
+	pathsCopy := slices.Clone(prompt.Paths)
+	return core.View{
+		TestID: "desktop-large-clip-prompt",
+		OnMouseEnter: func(core.MouseEvent) {
+			a.dropCardHovered.Store(true)
+		},
+		OnMouseLeave: func(core.MouseEvent) {
+			a.dropCardHovered.Store(false)
+			a.scheduleDropCardHide(portalHoverLeaveHide)
+		},
+		Style: st,
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: func() string {
+							return locales.LargeClipCopiedTitle(cx, prompt.FileName, formatSize(prompt.TotalSize))
+						},
+						MaxLines: 1,
+						Style:    core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: islandText},
+					},
+					core.Text{
+						ContentFunc: func() string { return locales.LargeClipPromptSub(cx) },
+						MaxLines:    1,
+						Style:       core.Style{FontSize: 11, Color: islandMuted},
+					},
+				},
+			},
+			base.Button{
+				TestID:    "btn-large-clip-send",
+				LabelFunc: func() string { return locales.SendToPeerBtn(cx, prompt.TargetLabel) },
+				OnPress: func(core.PressEvent) {
+					a.largeClipPrompt.Set(nil)
+					a.portalDropMode.Set(true)
+					a.sendLocalPaths(pathsCopy, false, false)
+				},
+				Style: core.Style{
+					Padding:      core.Symmetric(7, 13),
+					CornerRadius: 999,
+					FlexShrink:   core.NoShrink,
+					Background:   islandAccent,
+					Transition:   tactileTransition(cx),
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Active: &core.Style{Transform: tactilePressTransform(cx)},
+					}
+				},
+				Children: []core.Node{
+					core.Text{
+						ContentFunc: func() string { return locales.SendToPeerBtn(cx, prompt.TargetLabel) },
+						MaxLines:    1,
+						Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)},
+					},
+				},
+			},
+		},
+	}
+}
+
+func islandContainerStyle(cx *core.Scope, width core.Points) core.Style {
+	osKind := cx.Env().OS()
+	notchH := desktopNotchTopInset(osKind, desktop.Monitors(cx))
+	st := core.Style{
+		Width:       core.Pt(width),
+		BorderCurve: core.BorderCurveContinuous,
+		Background:  core.RGB(0x000000),
+		Transition:  expressiveTransition(cx),
+		Shadows: []core.BoxShadow{
+			{Offset: core.Point{Y: 12}, Blur: 32, Color: core.RGBA(0x000000, 0.36)},
+			{Offset: core.Point{Y: 2}, Blur: 8, Color: core.RGBA(0x000000, 0.24)},
+		},
+	}
+	if osKind == core.OSMacOS && notchH > 0 {
+		// Physically fused into the MacBook hardware notch: flat top edge at y=0,
+		// continuous 26pt bottom corners, camera-safe top clearance.
+		st.Padding = core.Edges{Top: notchH + 6, Right: 14, Bottom: 14, Left: 14}
+		st.CornerRadii = core.Corners{BottomLeft: 26, BottomRight: 26}
+		st.BorderWidth = 0
+		return st
+	}
+	if osKind == core.OSMacOS {
+		// Mac mini / Mac Studio / external display without a notch:
+		// standalone top-center obsidian floating pill with crisp specular rim.
+		st.Padding = core.Symmetric(12, 14)
+		st.CornerRadius = 24
+		st.BorderWidth = 1
+		st.BorderColor = core.RGBA(0xffffff, 0.12)
+		return st
+	}
+	// Windows / Linux: right-edge obsidian island with flat right edge.
+	st.Background = core.RGB(0x0b0b0d)
+	st.Padding = core.Symmetric(12, 14)
+	st.CornerRadii = core.Corners{TopLeft: 22, BottomLeft: 22}
+	st.BorderWidth = 1
+	st.BorderColor = core.RGBA(0xffffff, 0.10)
+	return st
+}
+
+func appleGreenCheckBadge(cx *core.Scope, size core.Points) core.Node {
+	iconSz := size * 0.56
+	return core.View{
+		Style: core.Style{
+			Width:          core.Pt(size),
+			Height:         core.Pt(size),
+			CornerRadius:   999,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			FlexShrink:     core.NoShrink,
+			Background:     core.RGB(0x28cd41),
+			Transition:     expressiveTransition(cx),
+		},
+		Children: []core.Node{
+			ui.IconOf(lucide.Check, iconSz, func() core.Color { return core.RGB(0xffffff) }),
+		},
+	}
+}
+
 func (a *airApp) renderDesktopPortalOutbound(cx *core.Scope) core.Node {
-	colors := ui.ColorsOf(cx)
 	vertical := cx.Env().OS() != core.OSMacOS
 	peers := a.trustedPeersTracked()
 	if len(peers) > portalMaxPeerDropTargets {
 		peers = peers[:portalMaxPeerDropTargets]
 	}
 
+	islandText := core.RGB(0xf5f5f7)
+	islandMuted := core.RGBA(0xf5f5f7, 0.58)
+	islandAccent := core.RGB(0xff3b00)
+	islandSlotBg := core.RGB(0x18181a)
+	islandSlotRim := core.RGBA(0xffffff, 0.11)
+
 	var body core.Node
 	if sent := a.portalSentLabel.Get(); sent != "" {
 		body = core.View{
 			TestID: "portal-sent-confirm",
-			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.Symmetric(6, 0)},
+			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10, Padding: core.Symmetric(6, 4)},
 			Children: []core.Node{
-				ui.IconOf(lucide.Check, 16, func() core.Color { return core.RGB(0x28cd41) }),
+				appleGreenCheckBadge(cx, 24),
 				core.Text{
-					Content:   sent,
-					MaxLines:  1,
-					Style:     core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold},
-					StyleFunc: ui.Colored(colors.Text),
+					Content:  sent,
+					MaxLines: 1,
+					Style:    core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: islandText},
 				},
 			},
 		}
 	} else if pr := a.transferring.Get(); pr != nil {
-		meta := fmt.Sprintf("%s · %d%%", pr.Name, pr.Percent)
+		pctText := fmt.Sprintf("%d%%", pr.Percent)
 		if sp := formatSpeed(pr.SpeedBPS); sp != "" {
-			meta += " · " + sp
+			pctText += " · " + sp
 		}
 		body = core.View{
-			Style: core.Style{Gap: 6, Width: core.Pct(100)},
+			Style: core.Style{Gap: 8, Width: core.Pct(100), Padding: core.Symmetric(2, 2)},
 			Children: []core.Node{
-				core.Text{
-					Content:   meta,
-					MaxLines:  1,
-					Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums},
-					StyleFunc: ui.Colored(colors.Text),
-				},
-				ui.Progress{
-					Value: func() float32 {
-						if cur := a.transferring.Get(); cur != nil {
-							return float32(cur.Percent)
-						}
-						return 0
+				core.View{
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9},
+					Children: []core.Node{
+						core.View{
+							Style: core.Style{
+								Width:          core.Pt(24),
+								Height:         core.Pt(24),
+								CornerRadius:   7,
+								BorderCurve:    core.BorderCurveContinuous,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+								FlexShrink:     core.NoShrink,
+								Background:     islandAccent,
+							},
+							Children: []core.Node{ui.IconOf(lucide.ArrowUp, 13, func() core.Color { return core.RGB(0xffffff) })},
+						},
+						core.Text{
+							Content:  pr.Name,
+							MaxLines: 1,
+							Style:    core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, Color: islandText, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						},
+						core.Text{
+							Content:  pctText,
+							MaxLines: 1,
+							Style:    core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, Color: islandAccent, FlexShrink: core.NoShrink},
+						},
 					},
-					Style: core.Style{Width: core.Pct(100), Height: core.Pt(5)},
+				},
+				core.View{
+					Style: core.Style{
+						Width:        core.Pct(100),
+						Height:       core.Pt(4),
+						CornerRadius: 999,
+						Background:   core.RGBA(0xffffff, 0.14),
+						Overflow:     core.Hidden,
+					},
+					Children: []core.Node{
+						core.View{
+							Style: core.Style{
+								Width:        core.Pct(float32(max(2, min(100, pr.Percent)))),
+								Height:       core.Pt(4),
+								CornerRadius: 999,
+								Background:   islandAccent,
+								Transition:   tactileTransition(cx),
+							},
+						},
+					},
 				},
 			},
 		}
 	} else if len(peers) == 0 {
-		body = core.Text{
-			ContentFunc: func() string { return locales.PortalEmptySub(cx) },
-			MaxLines:    1,
-			Style:       core.Style{FontSize: 12},
-			StyleFunc:   ui.Colored(colors.Muted),
+		body = core.View{
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.Symmetric(6, 0)},
+			Children: []core.Node{
+				core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 99, Background: core.RGB(0xff9f0a)}},
+				core.Text{
+					ContentFunc: func() string { return locales.PortalEmptySub(cx) },
+					MaxLines:    1,
+					Style:       core.Style{FontSize: 12, Color: islandMuted},
+				},
+			},
 		}
 	} else {
 		hoveredHex := core.NewSignal(cx, "")
@@ -342,12 +634,16 @@ func (a *airApp) renderDesktopPortalOutbound(cx *core.Scope) core.Node {
 			hexID := peer.ID.Hex()
 			slotChildren := []core.Node{
 				renderPeerStatusDot(cx, peer, 7),
-				ui.IconOf(peerIcon(peer), 15, colors.Accent),
+				ui.IconOf(peerIcon(peer), 15, func() core.Color {
+					if hoveredHex.Get() == hexID {
+						return islandAccent
+					}
+					return islandText
+				}),
 				core.Text{
-					Content:   peer.Alias,
-					MaxLines:  1,
-					Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-					StyleFunc: ui.Colored(colors.Text),
+					Content:  peer.Alias,
+					MaxLines: 1,
+					Style:    core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, Color: islandText, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				},
 			}
 			if badge := renderPeerLinkBadge(cx, peer); badge != nil {
@@ -359,11 +655,11 @@ func (a *airApp) renderDesktopPortalOutbound(cx *core.Scope) core.Node {
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifyCenter,
-					Gap:            6,
-					Padding:        core.Symmetric(10, 12),
-					CornerRadius:   12,
+					Gap:            7,
+					Padding:        core.Symmetric(11, 12),
+					CornerRadius:   15,
 					BorderCurve:    core.BorderCurveContinuous,
-					BorderWidth:    1.5,
+					BorderWidth:    1,
 					FlexGrow:       1,
 					Transition:     tactileTransition(cx),
 				},
@@ -372,27 +668,22 @@ func (a *airApp) renderDesktopPortalOutbound(cx *core.Scope) core.Node {
 					if curHover == hexID {
 						var tr core.Transform
 						if !ui.ReduceMotion(cx) {
-							tr = core.Transform{Scale: 1.015}
+							tr = core.Transform{Scale: 1.02}
 						}
 						return core.Style{
-							Background:  ui.TintsOf(cx).Accent().Over(colors.Surface()),
-							BorderColor: colors.Accent(),
-							BorderStyle: core.BorderSolid,
-							Shadows:     ui.FinOf(cx).Raised().Shadows,
+							Background:  islandAccent.Faded(0.22).Over(islandSlotBg),
+							BorderColor: islandAccent,
 							Transform:   tr,
 						}
 					}
 					var op core.Opacity
 					if curHover != "" {
-						op = core.Alpha(0.55)
+						op = core.Alpha(0.45)
 					}
 					return core.Style{
-						Background:  colors.Inset().Faded(0.86),
-						BorderColor: colors.Border(),
-						BorderStyle: core.BorderDashed,
+						Background:  islandSlotBg,
+						BorderColor: islandSlotRim,
 						Opacity:     op,
-						Hover:       &core.Style{Shadows: ui.FinOf(cx).Raised().Shadows},
-						Active:      &core.Style{Transform: tactilePressTransform(cx)},
 					}
 				},
 				OnFileDragEnter: func() {
@@ -422,9 +713,9 @@ func (a *airApp) renderDesktopPortalOutbound(cx *core.Scope) core.Node {
 		}
 	}
 
-	panelWidth := core.Points(368)
+	panelWidth := core.Points(384)
 	if vertical {
-		panelWidth = 248
+		panelWidth = 256
 	}
 	return core.View{
 		TestID: "desktop-portal-outbound",
@@ -435,53 +726,22 @@ func (a *airApp) renderDesktopPortalOutbound(cx *core.Scope) core.Node {
 			a.dropCardHovered.Store(false)
 			a.scheduleDropCardHide(portalHoverLeaveHide)
 		},
-		Style: core.Style{
-			Width:           core.Pt(panelWidth),
-			Gap:             8,
-			Padding:         core.Symmetric(10, 12),
-			CornerRadius:    16,
-			BorderCurve:     core.BorderCurveContinuous,
-			BorderWidth:     1,
-			GlassEffect:     core.GlassRegular,
-			BackdropFilters: []core.Filter{core.Blur(24)},
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{
-				Background:  colors.Surface().Faded(0.80),
-				BorderColor: colors.Border(),
-				Shadows:     ui.FinOf(cx).Dialog().Shadows,
-			}
-		},
-		Children: []core.Node{
-			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-				Children: []core.Node{
-					core.Text{
-						ContentFunc: func() string { return locales.PortalDropTitle(cx) },
-						MaxLines:    1,
-						Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
-						StyleFunc:   ui.Colored(colors.Muted),
-					},
-					ui.IconButton{
-						TestID:    "portal-close",
-						Icon:      lucide.X,
-						Size:      24,
-						LabelFunc: func() string { return locales.CancelBtn(cx) },
-						OnPress:   a.hideDesktopDropCard,
-					},
-				},
-			},
-			body,
-		},
+		Style:    islandContainerStyle(cx, panelWidth),
+		Children: []core.Node{body},
 	}
 }
 
 func (a *airApp) renderDesktopPortalInbound(cx *core.Scope, card *dropCardState) core.Node {
-	colors := ui.ColorsOf(cx)
 	dragPaths := slices.Clone(card.Paths)
 	if len(dragPaths) == 0 && card.OpenPath != "" {
 		dragPaths = []string{card.OpenPath}
 	}
+
+	islandText := core.RGB(0xf5f5f7)
+	islandMuted := core.RGBA(0xf5f5f7, 0.56)
+	islandAccent := core.RGB(0xff3b00)
+	islandSlotBg := core.RGB(0x18181a)
+	copiedImg := core.NewSignal(cx, false)
 
 	var leading core.Node
 	if card.ThumbPath != "" {
@@ -489,7 +749,7 @@ func (a *airApp) renderDesktopPortalInbound(cx *core.Scope, card *dropCardState)
 			leading = core.Image{
 				Source:     core.Src(card.ThumbPath),
 				ResizeMode: core.Cover,
-				Style:      core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 10, BorderCurve: core.BorderCurveContinuous, FlexShrink: core.NoShrink},
+				Style:      core.Style{Width: core.Pt(44), Height: core.Pt(44), CornerRadius: 12, BorderCurve: core.BorderCurveContinuous, FlexShrink: core.NoShrink},
 			}
 		}
 	}
@@ -507,16 +767,16 @@ func (a *airApp) renderDesktopPortalInbound(cx *core.Scope, card *dropCardState)
 		}
 		leading = core.View{
 			Style: core.Style{
-				Width:          core.Pt(42),
-				Height:         core.Pt(42),
-				CornerRadius:   10,
+				Width:          core.Pt(44),
+				Height:         core.Pt(44),
+				CornerRadius:   12,
 				BorderCurve:    core.BorderCurveContinuous,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
 				FlexShrink:     core.NoShrink,
+				Background:     islandSlotBg,
 			},
-			StyleFunc: ui.Filled(colors.Inset),
-			Children:  []core.Node{ui.IconOf(iconFn, 20, colors.Accent)},
+			Children: []core.Node{ui.IconOf(iconFn, 20, func() core.Color { return islandAccent })},
 		}
 	}
 
@@ -525,80 +785,112 @@ func (a *airApp) renderDesktopPortalInbound(cx *core.Scope, card *dropCardState)
 		openTarget = dragPaths[0]
 	}
 
-	hint := locales.DropCardDragHint(cx)
-	if card.Kind == "link" {
-		hint = locales.PortalLinkHint(cx)
-	}
-	subParts := []string{card.Meta, hint}
-	subText := strings.Join(slices.DeleteFunc(subParts, func(s string) bool { return strings.TrimSpace(s) == "" }), " · ")
-
 	var desktopProps core.DesktopViewProps
 	if len(dragPaths) > 0 {
 		desktopProps.DragFiles = func() []string { return dragPaths }
 		desktopProps.OnDragFilesEnd = func(core.DragOperation) {
-			a.scheduleDropCardHide(800 * time.Millisecond)
+			a.scheduleDropCardHide(750 * time.Millisecond)
+		}
+	}
+
+	islandCircleAction := func(testID string, icon func() *core.SVG, labelFn func() string, accent bool, onPress func()) core.Node {
+		return base.Button{
+			TestID:    testID,
+			LabelFunc: labelFn,
+			OnPress:   func(core.PressEvent) { onPress() },
+			Style: core.Style{
+				Width:          core.Pt(32),
+				Height:         core.Pt(32),
+				CornerRadius:   999,
+				AlignItems:     core.AlignCenter,
+				JustifyContent: core.JustifyCenter,
+				FlexShrink:     core.NoShrink,
+				Transition:     tactileTransition(cx),
+			},
+			StyleFunc: func() core.Style {
+				bg := core.RGBA(0xffffff, 0.11)
+				if accent {
+					bg = islandAccent
+				}
+				return core.Style{
+					Background: bg,
+					Hover:      &core.Style{Background: core.RGBA(0xffffff, 0.18)},
+					Active:     &core.Style{Transform: tactilePressTransform(cx)},
+				}
+			},
+			Children: []core.Node{
+				ui.IconOf(icon, 15, func() core.Color { return core.RGB(0xffffff) }),
+			},
 		}
 	}
 
 	var actionBtns []core.Node
 	if card.Kind == "link" && card.URL != "" {
 		u := card.URL
-		actionBtns = append(actionBtns, ui.Button{
-			TestID:   "drop-card-open-link",
-			Variant:  ui.ButtonPrimary,
-			Size:     ui.SizeSmall,
-			TextFunc: func() string { return locales.OpenLinkBtn(cx) },
-			OnPress: func() {
+		actionBtns = append(actionBtns, islandCircleAction(
+			"drop-card-open-link",
+			lucide.ExternalLink,
+			func() string { return locales.OpenLinkBtn(cx) },
+			true,
+			func() {
 				a.openFeedURL(u)
 				a.hideDesktopDropCard()
 			},
-		})
+		))
 	} else {
 		if card.Kind == "image" && openTarget != "" {
 			imgPath := openTarget
-			actionBtns = append(actionBtns, ui.IconButton{
-				TestID:    "drop-card-copy-image",
-				Icon:      lucide.Copy,
-				Size:      28,
-				LabelFunc: func() string { return locales.CopyImageBtn(cx) },
-				OnPress: func() {
-					a.copyFeedItem(feedItem{Kind: "image", Path: imgPath, Title: card.Title})
-					a.hideDesktopDropCard()
-				},
-			})
+			actionBtns = append(actionBtns, core.Dynamic(func(cx *core.Scope) core.Node {
+				if copiedImg.Get() {
+					return appleGreenCheckBadge(cx, 32)
+				}
+				return islandCircleAction(
+					"drop-card-copy-image",
+					lucide.Copy,
+					func() string { return locales.CopyImageBtn(cx) },
+					false,
+					func() {
+						a.copyFeedItem(feedItem{Kind: "image", Path: imgPath, Title: card.Title})
+						copiedImg.Set(true)
+						a.scheduleDropCardHide(750 * time.Millisecond)
+					},
+				)
+			}))
 		}
 		if desktop.CanQuickLook(cx) && len(dragPaths) > 0 && !isExecutableOrInstallerPath(dragPaths[0]) {
 			qlPaths := slices.Clone(dragPaths)
-			actionBtns = append(actionBtns, ui.IconButton{
-				TestID:    "drop-card-quicklook",
-				Icon:      lucide.Eye,
-				Size:      28,
-				LabelFunc: func() string { return locales.PortalQuickLookBtn(cx) },
-				OnPress: func() {
+			actionBtns = append(actionBtns, islandCircleAction(
+				"drop-card-quicklook",
+				lucide.Eye,
+				func() string { return locales.PortalQuickLookBtn(cx) },
+				false,
+				func() {
 					desktop.QuickLook(cx, qlPaths, 0)
 				},
-			})
+			))
 		}
 		if openTarget != "" {
-			actionBtns = append(actionBtns, ui.IconButton{
-				TestID:    "drop-card-reveal",
-				Icon:      lucide.FolderOpen,
-				Size:      28,
-				LabelFunc: func() string { return locales.RevealBtn(cx) },
-				OnPress: func() {
+			actionBtns = append(actionBtns, islandCircleAction(
+				"drop-card-reveal",
+				lucide.FolderOpen,
+				func() string { return locales.RevealBtn(cx) },
+				false,
+				func() {
 					desktop.RevealFile(cx, openTarget, nil)
 					a.hideDesktopDropCard()
 				},
-			})
+			))
 		}
 	}
-	actionBtns = append(actionBtns, ui.IconButton{
-		TestID:    "drop-card-close",
-		Icon:      lucide.X,
-		Size:      26,
-		LabelFunc: func() string { return locales.CancelBtn(cx) },
-		OnPress:   a.hideDesktopDropCard,
-	})
+
+	panelWidth := core.Points(384)
+	if cx.Env().OS() != core.OSMacOS {
+		panelWidth = 340
+	}
+	st := islandContainerStyle(cx, panelWidth)
+	st.Direction = core.Row
+	st.AlignItems = core.AlignCenter
+	st.Gap = 11
 
 	return core.View{
 		TestID:  "desktop-drop-card",
@@ -610,25 +902,7 @@ func (a *airApp) renderDesktopPortalInbound(cx *core.Scope, card *dropCardState)
 			a.dropCardHovered.Store(false)
 			a.scheduleDropCardHide(portalHoverLeaveHide)
 		},
-		Style: core.Style{
-			Width:           core.Pt(372),
-			Direction:       core.Row,
-			AlignItems:      core.AlignCenter,
-			Gap:             10,
-			Padding:         core.Symmetric(10, 12),
-			CornerRadius:    16,
-			BorderCurve:     core.BorderCurveContinuous,
-			BorderWidth:     1,
-			GlassEffect:     core.GlassRegular,
-			BackdropFilters: []core.Filter{core.Blur(24)},
-		},
-		StyleFunc: func() core.Style {
-			return core.Style{
-				Background:  colors.Surface().Faded(0.80),
-				BorderColor: colors.Border(),
-				Shadows:     ui.FinOf(cx).Dialog().Shadows,
-			}
-		},
+		Style: st,
 		Children: []core.Node{
 			leading,
 			core.View{
@@ -643,21 +917,19 @@ func (a *airApp) renderDesktopPortalInbound(cx *core.Scope, card *dropCardState)
 				},
 				Children: []core.Node{
 					core.Text{
-						Content:   card.Title,
-						MaxLines:  1,
-						Style:     core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold},
-						StyleFunc: ui.Colored(colors.Text),
+						Content:  card.Title,
+						MaxLines: 1,
+						Style:    core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: islandText},
 					},
 					core.Text{
-						Content:   subText,
-						MaxLines:  1,
-						Style:     core.Style{FontSize: 11, FontVariant: core.FontTabularNums},
-						StyleFunc: ui.Colored(colors.Muted),
+						Content:  card.Meta,
+						MaxLines: 1,
+						Style:    core.Style{FontSize: 11, FontVariant: core.FontTabularNums, Color: islandMuted},
 					},
 				},
 			},
 			core.View{
-				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink},
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 				Children: actionBtns,
 			},
 		},

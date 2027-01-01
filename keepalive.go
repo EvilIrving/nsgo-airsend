@@ -49,6 +49,7 @@ func (a *airApp) setupBackgroundAndPermissions() {
 
 	if isAndroidRuntime(cx) {
 		_ = mobile.DataSyncSupported()
+		a.refreshAndroidBackgroundPermissions()
 	}
 
 	// Reactively track OS lifecycle transitions (Active <-> Inactive <-> Background)
@@ -116,6 +117,48 @@ func (a *airApp) refreshPermissionStates() {
 	})
 	a.cx.NotificationPermission(func(p core.NotificationPermission) {
 		a.notifDenied.Set(p == core.NotificationsDenied)
+	})
+	a.refreshAndroidBackgroundPermissions()
+}
+
+func (a *airApp) refreshAndroidBackgroundPermissions() {
+	if a.offline || !isAndroidRuntime(a.cx) {
+		return
+	}
+	a.cx.CallHost("bg.permissions", map[string]any{"action": "status"}, func(res any, err error) {
+		if err != nil {
+			return
+		}
+		m, ok := res.(map[string]any)
+		if !ok {
+			return
+		}
+		if ignoring, ok := m["ignoringBatteryOptimizations"].(bool); ok {
+			a.batteryOptRestricted.Set(!ignoring)
+		}
+		if restricted, ok := m["backgroundRestricted"].(bool); ok {
+			a.bgRestricted.Set(restricted)
+		}
+	})
+}
+
+func (a *airApp) requestIgnoreBatteryOptimization() {
+	if a.offline || !isAndroidRuntime(a.cx) {
+		return
+	}
+	a.haptic(core.HapticSelection)
+	a.cx.CallHost("bg.permissions", map[string]any{"action": "request_battery"}, func(_ any, _ error) {
+		a.refreshAndroidBackgroundPermissions()
+	})
+}
+
+func (a *airApp) openAndroidBackgroundSettings() {
+	if a.offline || !isAndroidRuntime(a.cx) {
+		return
+	}
+	a.haptic(core.HapticSelection)
+	a.cx.CallHost("bg.permissions", map[string]any{"action": "open_autostart"}, func(_ any, _ error) {
+		a.refreshAndroidBackgroundPermissions()
 	})
 }
 

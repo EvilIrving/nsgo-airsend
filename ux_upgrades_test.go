@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -232,20 +233,20 @@ func TestClipboardFileTargetSplitAndLastTargetMemory(t *testing.T) {
 		t.Fatalf("unexpected auto clip sync: B=%q C=%q", gotClipB, gotClipC)
 	}
 
-	// Simulate reconnect: selectedHex clears while offline and auto-restores LastTargetHex when B returns
+	// Simulate brief disconnect: v5 preserves selectedHex for trusted devices (outbox-ready) and restores cleanly on reconnect
 	appA.Post(func() {
 		instA.onPeersUpdated(nil)
 	})
 	appA.Settle()
-	if got := instA.selectedHex.GetUntracked(); got != "" {
-		t.Fatalf("expected selectedHex cleared when offline, got %q", got)
+	if got := instA.selectedHex.GetUntracked(); got != idB.ID.Hex() {
+		t.Fatalf("expected trusted selectedHex %q preserved during brief sleep/reconnect, got %q", idB.ID.Hex(), got)
 	}
 	appA.Post(func() {
 		instA.onPeersUpdated(busA.Peers())
 	})
 	appA.Settle()
 	if got := instA.selectedHex.GetUntracked(); got != idB.ID.Hex() {
-		t.Fatalf("expected LastTargetHex %q restored on reconnect, got %q", idB.ID.Hex(), got)
+		t.Fatalf("expected LastTargetHex %q preserved on reconnect, got %q", idB.ID.Hex(), got)
 	}
 }
 
@@ -521,6 +522,17 @@ func TestTrustedCircleIsolatesUntrustedPeersAtProtocolAndUILayer(t *testing.T) {
 	instA.bus = busA
 	instA.busMu.Unlock()
 
+	// Enable strict mode ("Only receive from trusted devices") to verify full isolation when opted in.
+	appA.Post(func() {
+		instA.prefs.Update(func(p prefs) prefs {
+			on := true
+			p.RequireTrust = &on
+			return p
+		})
+		instA.syncTrustSnapshot(instA.prefs.GetUntracked())
+	})
+	appA.Settle()
+
 	busA.ConnectEndpoint("127.0.0.1", busB.Port())
 
 	// Untrusted peer appears in inline trust banner, NOT as an active send target pill
@@ -626,7 +638,8 @@ func TestMobileShareTargetSheetDirectPickAndSend(t *testing.T) {
 	})
 	busA.ConnectEndpoint("127.0.0.1", busB.Port())
 	busA.ConnectEndpoint("127.0.0.1", busC.Port())
-	app.WaitFor("id:mesh-picker", 3*time.Second)
+	app.WaitFor("id:peer-"+idB.ID.Hex(), 3*time.Second)
+	app.WaitFor("id:peer-"+idC.ID.Hex(), 3*time.Second)
 
 	sharedFile := filepath.Join(dirA, "receipt.pdf")
 	_ = os.WriteFile(sharedFile, []byte("%PDF-1.7"), 0o644)
@@ -741,6 +754,36 @@ func TestDesktopPortalEdgeHitAndPlatformDock(t *testing.T) {
 	}
 	if got := desktopPortalDockForOS(core.OSWindows).Edge; got != core.PlaceRight {
 		t.Fatalf("Windows portal dock edge = %v, want PlaceRight", got)
+	}
+
+	// MacBook notched display (VisibleFrame starts 38pt below Frame top):
+	// island must fuse directly into the physical top edge at y=0.
+	notchedMonitors := []core.DisplayInfo{{
+		Main:         true,
+		Frame:        core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 1512, Height: 982}},
+		VisibleFrame: core.Bounds{Origin: core.Point{X: 0, Y: 38}, Size: core.Size{Width: 1512, Height: 900}},
+	}}
+	if inset := desktopNotchTopInset(core.OSMacOS, notchedMonitors); inset != 38 {
+		t.Fatalf("notched MacBook topInset = %v, want 38", inset)
+	}
+	notchedOpts := desktopPortalPanelOptions(core.OSMacOS, notchedMonitors)
+	if notchedOpts.Frame.Y != 0 || notchedOpts.Frame.Width <= 0 {
+		t.Fatalf("notched MacBook panel should use exact top frame at y=0, got %+v", notchedOpts.Frame)
+	}
+
+	// Mac mini / Mac Studio / external display without physical notch (standard 25pt menu bar):
+	// must NOT fake a notch; falls back to docked standalone top floating pill.
+	studioMonitors := []core.DisplayInfo{{
+		Main:         true,
+		Frame:        core.Bounds{Origin: core.Point{X: 0, Y: 0}, Size: core.Size{Width: 2560, Height: 1440}},
+		VisibleFrame: core.Bounds{Origin: core.Point{X: 0, Y: 25}, Size: core.Size{Width: 2560, Height: 1365}},
+	}}
+	if inset := desktopNotchTopInset(core.OSMacOS, studioMonitors); inset != 0 {
+		t.Fatalf("non-notched Mac Studio topInset = %v, want 0", inset)
+	}
+	studioOpts := desktopPortalPanelOptions(core.OSMacOS, studioMonitors)
+	if studioOpts.Dock.Edge != core.PlaceTop || studioOpts.Frame.Width != 0 {
+		t.Fatalf("non-notched Mac Studio panel should dock as floating pill, got dock=%+v frame=%+v", studioOpts.Dock, studioOpts.Frame)
 	}
 
 	mons := []core.DisplayInfo{
@@ -868,9 +911,9 @@ func TestBatchPhotoGridAndRecentPhotoStripAndDeepLink(t *testing.T) {
 	app.WaitFor("id:recent-photos-strip", 2*time.Second)
 	app.WaitFor("id:recent-photo-p1", 2*time.Second)
 
-	// Expand batch card -> photo thumbnail grid renders.
-	app.Press("id:feed-body-batch-img-1")
-	app.WaitFor("id:batch-photo-grid-batch-img-1", 2*time.Second)
+	// Mobile cardless v4 stream renders multi-photo batch inline as a collage grid immediately (0 clicks to expand).
+	app.WaitFor("id:batch-collage-batch-img-1-0", 2*time.Second)
+	app.WaitFor("id:batch-collage-batch-img-1-1", 2*time.Second)
 
 	// Android Direct Share deep link selects target peer.
 	app.Post(func() {
@@ -1171,5 +1214,279 @@ func TestAndroidSendTextDeepLinkAndMobileLifecycleLowPower(t *testing.T) {
 	app.Settle()
 	if busA.LowPowerMode() {
 		t.Fatal("expected LowPowerMode() restored to false when mobile returns to LifecycleActive")
+	}
+}
+
+func TestUntrustedRequiresExplicitSelectionWhileTrustedSendsDirectly(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless trust target selection test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	var instA *airApp
+	appA := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		instA = newAirApp(cx)
+		return instA.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, ClipboardItems: true}), nsgotest.Size(430, 540))
+
+	dirA, dirU, dirT := t.TempDir(), t.TempDir(), t.TempDir()
+	idA, _ := airpipe.LoadIdentity(filepath.Join(dirA, "id"))
+	idU, _ := airpipe.LoadIdentity(filepath.Join(dirU, "id"))
+	idT, _ := airpipe.LoadIdentity(filepath.Join(dirT, "id"))
+
+	gotU := make(chan string, 4)
+	gotT := make(chan string, 4)
+
+	busA, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:      idA,
+		Alias:         func() string { return "My Mac" },
+		Addr:          "127.0.0.1:0",
+		ReceiveDir:    func() string { return filepath.Join(dirA, "dl") },
+		CanAcceptPeer: instA.canAcceptPeer,
+		IsTrustedPeer: instA.isExplicitlyTrustedPeer,
+		DisableRadar:  true,
+		OnPeersChanged: func(list []airpipe.PeerInfo) {
+			instA.cx.Post(func() { instA.onPeersUpdated(list) })
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busA.Stop()
+
+	busU, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:     idU,
+		Alias:        func() string { return "Guest Phone" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(dirU, "dl") },
+		DisableRadar: true,
+		OnClipText:   func(_ airpipe.PeerInfo, txt string) { gotU <- txt },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busU.Stop()
+
+	busT, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:     idT,
+		Alias:        func() string { return "My iPhone" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(dirT, "dl") },
+		DisableRadar: true,
+		OnClipText:   func(_ airpipe.PeerInfo, txt string) { gotT <- txt },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busT.Stop()
+
+	instA.busMu.Lock()
+	instA.bus = busA
+	instA.busMu.Unlock()
+
+	// Disable RequireTrust so untrusted peer U is visible in picker, while still untrusted.
+	appA.Post(func() {
+		instA.prefs.Update(func(p prefs) prefs {
+			off := false
+			p.RequireTrust = &off
+			p.AutoClipboard = true
+			return p
+		})
+	})
+	appA.Settle()
+
+	// 1. Connect untrusted peer U only: visible as a direct pill (1 tap to select), unselected send & auto-clip are blocked.
+	busA.ConnectEndpoint("127.0.0.1", busU.Port())
+	appA.WaitFor("id:peer-"+idU.ID.Hex(), 3*time.Second)
+	if appA.Exists("id:peer-all") {
+		t.Fatal("peer-all must not appear when only untrusted peers are connected")
+	}
+
+	appA.Post(func() {
+		instA.pushTextNow("unselected-to-untrusted", true, false)
+		instA.pushTextNow("auto-clip-to-untrusted", false, true)
+	})
+	appA.Settle()
+	time.Sleep(80 * time.Millisecond)
+	if len(gotU) != 0 {
+		t.Fatalf("untrusted peer must not receive unselected or auto-clip transfers, got %d", len(gotU))
+	}
+
+	// 2. Explicitly select untrusted peer U in 1 tap -> manual send succeeds, auto-clip still stays blocked.
+	appA.Press("id:peer-" + idU.ID.Hex())
+	appA.Settle()
+	appA.Post(func() {
+		instA.pushTextNow("auto-clip-still-blocked", false, true)
+		instA.pushTextNow("manual-selected-untrusted", true, false)
+	})
+	appA.Settle()
+	select {
+	case got := <-gotU:
+		if got != "manual-selected-untrusted" {
+			t.Fatalf("unexpected text on U: %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for explicitly selected send to U")
+	}
+
+	// 3. Connect trusted peer T and clear selection -> direct send & auto-clip go immediately to T only (never U).
+	appA.Post(func() {
+		instA.trustPeer(idT.ID.Hex(), "My iPhone")
+		instA.selectPeer("")
+	})
+	appA.Settle()
+	busA.ConnectEndpoint("127.0.0.1", busT.Port())
+	appA.WaitUntil(3*time.Second, func() bool {
+		return len(instA.explicitTrustedPeersUntracked()) == 1
+	})
+
+	appA.Post(func() {
+		instA.pushTextNow("direct-to-trusted", true, false)
+		instA.pushTextNow("auto-clip-to-trusted", false, true)
+	})
+	appA.Settle()
+	for i, want := range []string{"direct-to-trusted", "auto-clip-to-trusted"} {
+		select {
+		case got := <-gotT:
+			if got != want {
+				t.Fatalf("msg %d on T: got %q, want %q", i, got, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timed out waiting for %q on trusted peer T", want)
+		}
+	}
+	time.Sleep(80 * time.Millisecond)
+	if len(gotU) != 0 {
+		t.Fatalf("untrusted peer U received %d messages meant for trusted peer T", len(gotU))
+	}
+
+	// 4. Settings exposes the streamlined 3-toggle model (Allow incoming / My devices only / Confirm target before sending)
+	// and turning on Confirm target (or disabling TrustedDirectSend) blocks unselected send & auto-clip.
+	appA.Press("id:btn-settings")
+	appA.WaitFor("id:switch-manual-single-target", 2*time.Second)
+	appA.Post(func() {
+		instA.prefs.Update(func(p prefs) prefs {
+			off := false
+			p.TrustedDirectSend = &off
+			return p
+		})
+		instA.selectPeer("")
+	})
+	appA.Press("id:btn-close-settings")
+	appA.Settle()
+
+	appA.Post(func() {
+		instA.pushTextNow("blocked-when-trusted-direct-off", true, false)
+		instA.pushTextNow("blocked-auto-clip-when-off", false, true)
+	})
+	appA.Settle()
+	time.Sleep(80 * time.Millisecond)
+	if len(gotT) != 0 {
+		t.Fatalf("expected 0 unselected/auto-clip messages on T when TrustedDirectSend is off, got %d", len(gotT))
+	}
+
+	// Explicitly selecting trusted peer T still delivers manual send.
+	appA.Post(func() {
+		instA.selectPeer(idT.ID.Hex())
+		instA.pushTextNow("explicit-send-when-off", true, false)
+	})
+	appA.Settle()
+	select {
+	case got := <-gotT:
+		if got != "explicit-send-when-off" {
+			t.Fatalf("unexpected explicit text on T: %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for explicit send to T when TrustedDirectSend is off")
+	}
+}
+
+func TestFeedListAutoScrollsToTopOnIncomingItem(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless feed auto-scroll test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	var inst *airApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		inst = newAirApp(cx)
+		return inst.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}), nsgotest.Size(420, 420))
+
+	// Populate enough rows to make recent-feed-list scroll.
+	seed := make([]feedItem, 0, 18)
+	for i := 0; i < 18; i++ {
+		seed = append(seed, feedItem{
+			ID:        fmt.Sprintf("seed-%d", i),
+			Kind:      "text",
+			Direction: "in",
+			PeerAlias: "iPhone",
+			Title:     fmt.Sprintf("Message %d", i),
+			Text:      fmt.Sprintf("Message %d", i),
+			At:        time.Now().Add(-time.Duration(i) * time.Minute).Unix(),
+		})
+	}
+	app.Post(func() {
+		inst.feed.Set(seed)
+	})
+	app.WaitFor("id:recent-feed-list", 2*time.Second)
+
+	// Scroll down away from top.
+	app.Scroll("id:recent-feed-list", 400)
+	app.Settle()
+
+	beforeSeq := inst.feedTopSeq.GetUntracked()
+	app.Post(func() {
+		inst.prependFeed(feedItem{
+			ID:        "fresh-in",
+			Kind:      "text",
+			Direction: "in",
+			PeerAlias: "iPhone",
+			Title:     "Newest arrived message",
+			Text:      "Newest arrived message",
+			At:        time.Now().Unix(),
+		})
+	})
+	app.Settle()
+	app.WaitFor("id:feed-fresh-in", 2*time.Second)
+
+	if inst.feedTopSeq.GetUntracked() <= beforeSeq {
+		t.Fatalf("expected feedTopSeq to increment on incoming item (before=%d after=%d)", beforeSeq, inst.feedTopSeq.GetUntracked())
+	}
+}
+
+func TestAndroidBatteryOptAndBackgroundPermissionUI(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless android battery permission UI test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	var inst *airApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		inst = newAirApp(cx)
+		return inst.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSAndroid}), nsgotest.Size(390, 780))
+
+	// Restricted battery optimization shows inline banner on main screen when KeepRunning is on.
+	app.Post(func() {
+		inst.batteryOptRestricted.Set(true)
+	})
+	app.WaitFor("id:banner-battery-opt", 2*time.Second)
+	app.WaitFor("id:btn-banner-battery-opt", 2*time.Second)
+
+	// Settings exposes KeepRunning toggle + battery optimization + background autostart actions.
+	app.Press("id:btn-settings")
+	app.WaitFor("id:switch-android-resident", 2*time.Second)
+	app.WaitFor("id:btn-battery-opt", 2*time.Second)
+	app.WaitFor("id:btn-bg-autostart", 2*time.Second)
+
+	// Closing settings and granting battery exemption removes the banner.
+	app.Press("id:btn-close-settings")
+	app.Post(func() {
+		inst.batteryOptRestricted.Set(false)
+	})
+	app.Settle()
+	if app.Exists("id:banner-battery-opt") {
+		t.Fatal("banner-battery-opt must disappear once battery optimization is ignored")
 	}
 }
