@@ -68,6 +68,7 @@ type BusConfig struct {
 	OnBatchReceived  func(PeerInfo, []ReceivedFile) // optional coalesced callback for FrameSmallBatch; falls back to OnFileReceived per file
 	OnPublish        func(PeerInfo, PublishRequest)
 	OnTransferOffer  func(PeerInfo, TransferOfferPayload, func(accept, trust bool, reason string))
+	OnPeerPaired     func(PeerInfo)
 	OnOfferWaiting   func(PeerInfo, TransferOfferPayload)
 	OnOfferResolved  func(PeerInfo, TransferOfferPayload)
 }
@@ -1103,6 +1104,55 @@ func (b *Bus) ensureTransferAccepted(ctx context.Context, s *PeerSession, offer 
 		}
 		return fmt.Errorf("airpipe: %s", reason)
 	}
+	if reply.Trust {
+		b.completeBidirectionalPair(s.Info())
+	}
+	return nil
+}
+
+func (b *Bus) completeBidirectionalPair(info PeerInfo) {
+	if b.cfg.OnPeerPaired != nil {
+		b.cfg.OnPeerPaired(info)
+	}
+	b.NotifyHelloUpdate()
+	b.emitPeers()
+}
+
+// RequestPair asks an online nearby peer to link as one of the user's own devices in 1 tap.
+// Once the peer accepts, both sides are mutually paired immediately without a second prompt.
+func (b *Bus) RequestPair(ctx context.Context, target NodeID) error {
+	if target.IsZero() {
+		return errors.New("airpipe: missing pair target")
+	}
+	targets := b.targetSessions(target)
+	if len(targets) == 0 {
+		return errors.New("airpipe: peer offline")
+	}
+	s := targets[0]
+	info := s.Info()
+	if info.TrustsMe {
+		b.completeBidirectionalPair(info)
+		return nil
+	}
+	offer := TransferOfferPayload{Kind: "pair", Count: 0}
+	if b.cfg.OnOfferWaiting != nil {
+		b.cfg.OnOfferWaiting(info, offer)
+	}
+	reply, err := s.RequestTransferOffer(ctx, offer)
+	if b.cfg.OnOfferResolved != nil {
+		b.cfg.OnOfferResolved(info, offer)
+	}
+	if err != nil {
+		return err
+	}
+	if !reply.Accept {
+		reason := strings.TrimSpace(reply.Reason)
+		if reason == "" {
+			reason = "peer declined link"
+		}
+		return fmt.Errorf("airpipe: %s", reason)
+	}
+	b.completeBidirectionalPair(s.Info())
 	return nil
 }
 

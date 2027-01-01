@@ -274,7 +274,7 @@ func (a *airApp) processIncomingOpenFiles(paths []string) {
 }
 
 func (a *airApp) pickAndSendDirectories() {
-	if !a.hasReadyTargetUntracked() {
+	if !a.hasAnyAvailablePeerUntracked() {
 		a.requireReadyTarget(true)
 		return
 	}
@@ -331,7 +331,11 @@ func (a *airApp) pickAndSendDirectories() {
 				})
 			}
 			if len(diskPaths) > 0 {
-				a.sendLocalPaths(diskPaths, false, false)
+				if !a.hasReadyTargetUntracked() && a.hasAnyAvailablePeerUntracked() {
+					a.enqueueIncomingOpenFiles(diskPaths)
+				} else {
+					a.sendLocalPaths(diskPaths, false, false)
+				}
 			}
 			if len(vfsOut) > 0 {
 				releaseAll := func() {
@@ -342,6 +346,9 @@ func (a *airApp) pickAndSendDirectories() {
 				if !a.hasReadyTargetFor(false) {
 					if dormHex, dormAlias, dormOK := a.resolveDormantTargetUntracked(); dormOK {
 						a.enqueueOutboxOutgoingFiles(dormHex, dormAlias, vfsOut, nil, releaseAll)
+						return
+					}
+					if a.queuePendingForTargetChoice(vfsOut, nil) {
 						return
 					}
 				}

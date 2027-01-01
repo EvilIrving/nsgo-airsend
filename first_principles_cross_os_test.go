@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -517,6 +518,7 @@ func TestManualProactiveTrustFlowNeverAutoTrustsOnConnect(t *testing.T) {
 		DisableRadar:    true,
 		OnPeersChanged:  func(list []airpipe.PeerInfo) { appA.Post(func() { instA.onPeersUpdated(list) }) },
 		OnTransferOffer: instA.onRemoteTransferOffer,
+		OnPeerPaired:    func(p airpipe.PeerInfo) { appA.Post(func() { instA.trustPeer(p.ID.Hex(), p.Alias) }) },
 		OnClipTextReq:   func(p airpipe.PeerInfo, req airpipe.ClipTextRequest) { appA.Post(func() { instA.onRemoteClipTextReq(p, req) }) },
 	})
 	if err != nil {
@@ -537,6 +539,7 @@ func TestManualProactiveTrustFlowNeverAutoTrustsOnConnect(t *testing.T) {
 		DisableRadar:    true,
 		OnPeersChanged:  func(list []airpipe.PeerInfo) { appB.Post(func() { instB.onPeersUpdated(list) }) },
 		OnTransferOffer: instB.onRemoteTransferOffer,
+		OnPeerPaired:    func(p airpipe.PeerInfo) { appB.Post(func() { instB.trustPeer(p.ID.Hex(), p.Alias) }) },
 		OnClipTextReq:   func(p airpipe.PeerInfo, req airpipe.ClipTextRequest) { appB.Post(func() { instB.onRemoteClipTextReq(p, req) }) },
 	})
 	if err != nil {
@@ -578,18 +581,104 @@ func TestManualProactiveTrustFlowNeverAutoTrustsOnConnect(t *testing.T) {
 	appB.Press("id:btn-close-settings")
 	appB.Settle()
 
-	// 4. User manually triggers Trust on Phone A -> Phone B receives mutual trust request via HELLO_UPDATE -> User taps Trust on Phone B.
+	// 4. User taps "Add to My Devices" on Phone A -> A pairs immediately and notifies B via HELLO_UPDATE -> B taps "Link".
 	appA.Press("id:btn-trust-" + idB.ID.Hex())
 	appB.WaitFor("id:btn-trust-"+idA.ID.Hex(), 3*time.Second)
 	appB.Press("id:btn-trust-" + idA.ID.Hex())
-	appA.WaitUntil(2*time.Second, func() bool { return instA.isExplicitlyTrustedUntracked(idB.ID.Hex()) })
-	appB.WaitUntil(2*time.Second, func() bool { return instB.isExplicitlyTrustedUntracked(idA.ID.Hex()) })
+	appA.WaitUntil(3*time.Second, func() bool { return instA.isExplicitlyTrustedUntracked(idB.ID.Hex()) })
+	appB.WaitUntil(3*time.Second, func() bool { return instB.isExplicitlyTrustedUntracked(idA.ID.Hex()) })
 
-	// 5. After mutual manual trust, transfers require zero confirmation in both directions.
+	// 5. After 1-tap bidirectional pairing, transfers require zero confirmation in BOTH directions.
 	appA.Post(func() { instA.pushTextNow("manual-trust-zero-confirm", true, false) })
 	appA.Settle()
 	appB.WaitFor("text:manual-trust-zero-confirm >> nth=0", 3*time.Second)
-	if len(instB.pendingOffers.GetUntracked()) != 0 {
-		t.Fatal("expected zero confirmation prompts after manual trust")
+	appB.Post(func() { instB.pushTextNow("reverse-pair-zero-confirm", true, false) })
+	appB.Settle()
+	appA.WaitFor("text:reverse-pair-zero-confirm >> nth=0", 3*time.Second)
+	if len(instB.pendingOffers.GetUntracked()) != 0 || len(instA.pendingOffers.GetUntracked()) != 0 {
+		t.Fatal("expected zero confirmation prompts in either direction after 1-tap bidirectional pairing")
 	}
+}
+
+func TestTwoDeclineSpamAutoMuteAndDesktopIncomingFileClipboardPaste(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless spam mute & desktop file clipboard paste test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	var macInst *airApp
+	macApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		macInst = newAirApp(cx)
+		return macInst.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS, ClipboardItems: true, ClipboardFiles: true}), nsgotest.Size(430, 560))
+
+	// 1. Declining an unpaired stranger twice mutes further unsolicited offers for the rest of the session.
+	strangerID := airpipe.NodeID{0xaa, 0xbb, 0xcc, 0x11}
+	stranger := airpipe.PeerInfo{ID: strangerID, Alias: "CoffeeShopTroll", Platform: "Windows"}
+	for i := 1; i <= 2; i++ {
+		offerID := fmt.Sprintf("spam-%d", i)
+		var declined atomic.Bool
+		macInst.onRemoteTransferOffer(stranger, airpipe.TransferOfferPayload{
+			OfferID: offerID,
+			Kind:    "files",
+			Count:   1,
+			Preview: "spam.exe",
+		}, func(accept, _ bool, _ string) {
+			if !accept {
+				declined.Store(true)
+			}
+		})
+		macApp.WaitFor("id:btn-decline-offer-"+offerID, 2*time.Second)
+		macApp.Press("id:btn-decline-offer-" + offerID)
+		macApp.WaitUntil(2*time.Second, declined.Load)
+	}
+	// 3rd offer from the same NodeID must be silently auto-declined without mounting a banner.
+	var thirdAutoDeclined atomic.Bool
+	macInst.onRemoteTransferOffer(stranger, airpipe.TransferOfferPayload{
+		OfferID: "spam-3",
+		Kind:    "files",
+		Count:   1,
+		Preview: "spam3.exe",
+	}, func(accept, _ bool, _ string) {
+		if !accept {
+			thirdAutoDeclined.Store(true)
+		}
+	})
+	macApp.WaitUntil(2*time.Second, thirdAutoDeclined.Load)
+	if macApp.Exists("id:banner-offer-spam-3") || len(macInst.pendingOffers.GetUntracked()) != 0 {
+		t.Fatal("expected 3rd offer from twice-declined peer to be silently auto-muted")
+	}
+
+	// 2. Normal photo/file received on Desktop from "My Devices" automatically populates OS file clipboard for 0-click Cmd+V paste.
+	myPhoneID := airpipe.NodeID{0x11, 0x22, 0x33, 0x44}
+	myPhone := airpipe.PeerInfo{ID: myPhoneID, Alias: "iPhone Air", Platform: "iOS"}
+	dlFile := filepath.Join(t.TempDir(), "Contract-Signed.pdf")
+	if err := os.WriteFile(dlFile, []byte("%PDF-1.7 signed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	macApp.Post(func() {
+		macInst.trustPeer(myPhoneID.Hex(), "iPhone Air")
+		macInst.onRemoteFile(myPhone, airpipe.ReceivedFile{
+			Name:      "Contract-Signed.pdf",
+			Path:      dlFile,
+			Relative:  "Contract-Signed.pdf",
+			Size:      15,
+			MIME:      "application/pdf",
+			Clipboard: false, // sent normally from phone Files/Photos, NOT as clipboard copy
+		})
+	})
+	macApp.Settle()
+
+	var gotClipPath atomic.Value
+	macApp.WaitUntil(2*time.Second, func() bool {
+		macInst.cx.ReadClipboardFiles(func(uris []string) {
+			for _, u := range uris {
+				if p, ok := fileURLToPath(u); ok && filepath.Clean(p) == filepath.Clean(dlFile) {
+					gotClipPath.Store(p)
+				}
+			}
+		})
+		v, _ := gotClipPath.Load().(string)
+		return v != ""
+	})
 }

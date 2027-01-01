@@ -89,6 +89,7 @@ var Parameters = map[string][]string{
 	"ExecRevealOnlyToast":       {"name"},
 	"ClipPausedActiveLabel":     {"mins"},
 	"TrustRequestPeerTitle":     {"peer"},
+	"IncomingOfferPairTitle":    {"peer"},
 	"OutboxWaitingSub":          {"peer"},
 	"OutboxWaitingSubSize":      {"peer", "size"},
 	"SelectedPhotosHint":        {"count"},
@@ -140,6 +141,7 @@ type Translation struct {
 	ExecRevealOnlyToast       func(name string) string
 	ClipPausedActiveLabel     func(mins string) string
 	TrustRequestPeerTitle     func(peer string) string
+	IncomingOfferPairTitle    func(peer string) string
 	OutboxWaitingSub          func(peer string) string
 	OutboxWaitingSubSize      func(peer string, size string) string
 	SelectedPhotosHint        func(count string) string
@@ -255,6 +257,7 @@ const (
 	textPreviewTitle
 	textRetryBtn
 	textTrustBtn
+	textPairAcceptBtn
 	textIgnoreBtn
 	textUntrustBtn
 	textTrustedDevicesLabel
@@ -263,9 +266,11 @@ const (
 	textErrPeerUntrusted
 	textShareChooseTargetTitle
 	textRenamePlaceholder
+	textEditAliasBtn
 	textSaveBtn
 	textSavedNameToast
 	textManualConnectLabel
+	textOpenManualConnectBtn
 	textManualConnectPlaceholder
 	textConnectBtn
 	textInvalidAddrToast
@@ -417,6 +422,7 @@ var keyOfText = [numTexts]string{
 	"previewTitle",
 	"retryBtn",
 	"trustBtn",
+	"pairAcceptBtn",
 	"ignoreBtn",
 	"untrustBtn",
 	"trustedDevicesLabel",
@@ -425,9 +431,11 @@ var keyOfText = [numTexts]string{
 	"errPeerUntrusted",
 	"shareChooseTargetTitle",
 	"renamePlaceholder",
+	"editAliasBtn",
 	"saveBtn",
 	"savedNameToast",
 	"manualConnectLabel",
+	"openManualConnectBtn",
 	"manualConnectPlaceholder",
 	"connectBtn",
 	"invalidAddrToast",
@@ -482,33 +490,33 @@ var keyOfText = [numTexts]string{
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstChoose FilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyConfirm target before sendingAllow incoming contentSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsChange FolderResetCheck for Updates…This deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeAllow unrestricted battery use to stay active in backgroundEnableUnrestricted BatteryBattery UnrestrictedBackground & AutostartReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try againUndoItem removedHistory clearedOpen LinkExpandCollapseOpen FolderPreviewRetryTrustIgnoreRemoveTrusted devicesOnly receive from trusted devicesDirect send & clipboard sync with trusted devicesReceiver declined or only accepts trusted devicesSend to deviceDevice nameSaveDevice name updatedDirect ConnectEnter LAN IP (e.g. 192.168.1.20)ConnectEnter a valid IP addressDrag directly into any appDrop onto a device to sendNo trusted devices onlineClick to open in browserQuick LookOpen 10mLock nowRecent PhotosTap to sendSystem Right-Click MenuAdd “Send with AirSend” to Finder / ExplorerContext menu addedContext menu removedUSBP2PMeshPause Clip 15mResumeReconnectingAsleepWaitingClipboardCopy allFull textSearch recent transfers…Over auto-sync limit · Tap to sendType text, drop files, or ⌘V…AcceptTrust & AcceptDeclineTrustedNearbyReceiver declined transferShow Recent PhotosChoose FolderFolderTextType text (Enter to send, Shift+Enter for new line)…Save VideoSaved to PhotosWrite incoming text to clipboardRun at startupBackSearchNo matching transfersFinds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.Saves received photos, videos, and Live Photos to your Photo Library.",
+var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstChoose FilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyConfirm target before sendingAllow incoming contentSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsChange FolderResetCheck for Updates…This deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeAllow unrestricted battery use to stay active in backgroundEnableUnrestricted BatteryBattery UnrestrictedBackground & AutostartReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try againUndoItem removedHistory clearedOpen LinkExpandCollapseOpen FolderPreviewRetryAdd to My DevicesLinkIgnoreRemoveMy devicesMy devices onlyDirect send & clipboard sync across my devicesReceiver declined or accepts My Devices onlySend to deviceDevice nameRenameSaveDevice name updatedDirect ConnectConnect via IPEnter LAN IP (e.g. 192.168.1.20)ConnectEnter a valid IP addressDrag directly into any appDrop onto a device to sendNo paired devices onlineClick to open in browserQuick LookOpen 10mLock nowRecent PhotosTap to sendSystem Right-Click MenuAdd “Send with AirSend” to Finder / ExplorerContext menu addedContext menu removedUSBP2PMeshPause Clip 15mResumeReconnectingAsleepWaitingClipboardCopy allFull textSearch recent transfers…Over auto-sync limit · Tap to sendType text, drop files, or ⌘V…AcceptAlways AcceptDeclineMy DeviceNearbyReceiver declined transferShow Recent PhotosChoose FolderFolderTextType text (Enter to send, Shift+Enter for new line)…Save VideoSaved to PhotosWrite incoming text to clipboardRun at startupBackSearchNo matching transfersFinds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.Saves received photos, videos, and Live Photos to your Photo Library.",
 	[]uint16{
 		7, 29, 39, 12, 5, 12, 5, 5, 5, 32, 40, 51, 29, 37, 20, 4,
 		6, 5, 4, 8, 6, 55, 59, 4, 10, 9, 19, 12, 11, 10, 15, 5,
 		4, 4, 6, 13, 10, 9, 5, 5, 19, 17, 8, 8, 21, 11, 19, 17,
 		19, 16, 28, 29, 22, 40, 34, 15, 26, 14, 13, 5, 20, 11, 13, 17,
 		12, 14, 12, 18, 27, 31, 50, 27, 55, 59, 6, 20, 20, 22, 38, 27,
-		17, 43, 27, 29, 4, 12, 15, 9, 6, 8, 11, 7, 5, 5, 6, 6,
-		15, 33, 49, 49, 14, 11, 4, 19, 14, 32, 7, 24, 26, 26, 25, 24,
-		10, 8, 8, 13, 11, 23, 48, 18, 20, 3, 3, 4, 14, 6, 12, 6,
-		7, 9, 8, 9, 26, 35, 33, 6, 14, 7, 7, 6, 26, 18, 13, 6,
-		4, 54, 10, 15, 32, 14, 4, 6, 21, 108, 100, 69,
+		17, 43, 27, 29, 4, 12, 15, 9, 6, 8, 11, 7, 5, 17, 4, 6,
+		6, 10, 15, 46, 44, 14, 11, 6, 4, 19, 14, 14, 32, 7, 24, 26,
+		26, 24, 24, 10, 8, 8, 13, 11, 23, 48, 18, 20, 3, 3, 4, 14,
+		6, 12, 6, 7, 9, 8, 9, 26, 35, 33, 6, 13, 7, 9, 6, 26,
+		18, 13, 6, 4, 54, 10, 15, 32, 14, 4, 6, 21, 108, 100, 69,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备选文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板每次发送前确认目标允许接收内容收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录更改目录恢复默认检查更新…本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒允许忽略电池优化以保持后台持续运行去开启后台耗电无限制后台耗电已开启后台运行与自启动对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试撤销已移除记录已清空记录打开链接展开收起打开目录预览重试信任忽略移除已信任设备仅接收信任设备已信任设备直接收发与同步剪贴板对方拒绝或仅接收信任设备发送到哪台设备输入本机名称保存已更新本机名称手动连接输入局域网 IP（如 192.168.1.20）连接请输入有效的 IP 地址可直接拖到其他应用拖到设备上松手即发暂无在线的信任设备点击在浏览器打开快速预览临时开放 10 分钟立即关闭最近照片轻点直发系统右键菜单在访达 / 资源管理器右键菜单添加「用 AirSend 快传」已添加系统右键菜单已移除系统右键菜单USB直连异地暂停同步 15 分钟恢复重连中待唤醒待对方确认剪贴板复制全文全文内容搜索最近传输…超过自动同步上限 · 点右侧直发输入文字，或拖入文件 / ⌘V 直传…接收信任并接收拒绝已信任附近对方已拒绝接收显示最近照片选文件夹文件夹文字输入文字（回车发送，Shift+回车换行）…存视频已保存到相册自动写入收到的剪贴板开机自动启动返回搜索没有匹配的记录用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。用于在快传内直接展示最近拍摄的照片缩略图，方便一点直发给附近设备。用于将收到的照片、视频和实况照片保存到系统相册。",
+var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备选文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板每次发送前确认目标允许接收内容收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录更改目录恢复默认检查更新…本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒允许忽略电池优化以保持后台持续运行去开启后台耗电无限制后台耗电已开启后台运行与自启动对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试撤销已移除记录已清空记录打开链接展开收起打开目录预览重试设为我的设备连接忽略移除我的设备仅连接我的设备我的设备直接收发与同步剪贴板对方已拒绝或开启了仅连接我的设备发送到哪台设备输入本机名称改名保存已更新本机名称手动连接手动输入 IP 连接输入局域网 IP（如 192.168.1.20）连接请输入有效的 IP 地址可直接拖到其他应用拖到设备上松手即发暂无在线的我的设备点击在浏览器打开快速预览临时开放 10 分钟立即关闭最近照片轻点直发系统右键菜单在访达 / 资源管理器右键菜单添加「用 AirSend 快传」已添加系统右键菜单已移除系统右键菜单USB直连异地暂停同步 15 分钟恢复重连中待唤醒待对方确认剪贴板复制全文全文内容搜索最近传输…超过自动同步上限 · 点右侧直发输入文字，或拖入文件 / ⌘V 直传…接收始终自动接收拒绝我的设备附近对方已拒绝接收显示最近照片选文件夹文件夹文字输入文字（回车发送，Shift+回车换行）…存视频已保存到相册自动写入收到的剪贴板开机自动启动返回搜索没有匹配的记录用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。用于在快传内直接展示最近拍摄的照片缩略图，方便一点直发给附近设备。用于将收到的照片、视频和实况照片保存到系统相册。",
 	[]uint16{
 		6, 27, 33, 9, 9, 12, 6, 6, 6, 39, 42, 37, 42, 54, 24, 6,
 		6, 6, 6, 6, 12, 60, 69, 6, 12, 12, 21, 15, 15, 9, 18, 6,
 		6, 6, 6, 9, 12, 12, 6, 6, 15, 15, 6, 6, 18, 18, 24, 22,
 		15, 15, 21, 27, 18, 39, 36, 18, 18, 18, 12, 12, 15, 12, 15, 15,
 		12, 18, 12, 15, 24, 30, 56, 54, 54, 51, 9, 21, 21, 24, 21, 24,
-		15, 36, 27, 24, 6, 15, 15, 12, 6, 6, 12, 6, 6, 6, 6, 6,
-		15, 21, 45, 36, 21, 18, 6, 21, 12, 40, 6, 28, 27, 27, 27, 24,
-		12, 22, 12, 12, 12, 18, 69, 27, 27, 3, 6, 6, 22, 6, 9, 9,
-		15, 9, 12, 12, 21, 43, 47, 6, 15, 6, 9, 6, 21, 18, 12, 9,
-		6, 54, 9, 18, 30, 18, 6, 6, 21, 100, 99, 72,
+		15, 36, 27, 24, 6, 15, 15, 12, 6, 6, 12, 6, 6, 18, 6, 6,
+		6, 12, 21, 42, 48, 21, 18, 6, 6, 21, 12, 22, 40, 6, 28, 27,
+		27, 27, 24, 12, 22, 12, 12, 12, 18, 69, 27, 27, 3, 6, 6, 22,
+		6, 9, 9, 15, 9, 12, 12, 21, 43, 47, 6, 18, 6, 12, 6, 21,
+		18, 12, 9, 6, 54, 9, 18, 30, 18, 6, 6, 21, 100, 99, 72,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -611,6 +619,7 @@ func init() {
 		i18n.MessageSpec{Key: "execRevealOnlyToast", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clipPausedActiveLabel", Params: []i18n.Param{{Name: "mins", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trustRequestPeerTitle", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "incomingOfferPairTitle", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "outboxWaitingSub", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "outboxWaitingSubSize", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}, {Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "selectedPhotosHint", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
@@ -746,6 +755,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.TrustRequestPeerTitle != nil {
 		s.TrustRequestPeerTitle = t.TrustRequestPeerTitle
+	}
+	if t.IncomingOfferPairTitle != nil {
+		s.IncomingOfferPairTitle = t.IncomingOfferPairTitle
 	}
 	if t.OutboxWaitingSub != nil {
 		s.OutboxWaitingSub = t.OutboxWaitingSub
@@ -2329,12 +2341,19 @@ func RetryBtn(cx *core.Scope) string { return textFor(cx, textRetryBtn) }
 // RetryBtn is the package's RetryBtn in the language of msgs.
 func (msgs Messages) RetryBtn() string { return msgs.text(textRetryBtn) }
 
-// TrustBtn says "Trust"
+// TrustBtn says "Add to My Devices"
 // in the language the app shows under cx.
 func TrustBtn(cx *core.Scope) string { return textFor(cx, textTrustBtn) }
 
 // TrustBtn is the package's TrustBtn in the language of msgs.
 func (msgs Messages) TrustBtn() string { return msgs.text(textTrustBtn) }
+
+// PairAcceptBtn says "Link"
+// in the language the app shows under cx.
+func PairAcceptBtn(cx *core.Scope) string { return textFor(cx, textPairAcceptBtn) }
+
+// PairAcceptBtn is the package's PairAcceptBtn in the language of msgs.
+func (msgs Messages) PairAcceptBtn() string { return msgs.text(textPairAcceptBtn) }
 
 // IgnoreBtn says "Ignore"
 // in the language the app shows under cx.
@@ -2350,7 +2369,7 @@ func UntrustBtn(cx *core.Scope) string { return textFor(cx, textUntrustBtn) }
 // UntrustBtn is the package's UntrustBtn in the language of msgs.
 func (msgs Messages) UntrustBtn() string { return msgs.text(textUntrustBtn) }
 
-// TrustNewPeerTitle says "New device {peer}"
+// TrustNewPeerTitle says "Nearby device {peer}"
 // in the language the app shows under cx.
 func TrustNewPeerTitle(cx *core.Scope, peer string) string { return For(cx).TrustNewPeerTitle(peer) }
 
@@ -2386,14 +2405,14 @@ func (msgs Messages) TrustNewPeerTitle(peer string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "New device " + msgs.arg(peer)
+			return "Nearby device " + msgs.arg(peer)
 		case "zh-Hans":
-			return "发现新设备 " + peer
+			return "发现设备 " + peer
 		}
 	}
 }
 
-// TrustManualPeerTitle says "Trust {peer} for instant transfers"
+// TrustManualPeerTitle says "Add {peer} to My Devices for instant sync"
 // in the language the app shows under cx.
 func TrustManualPeerTitle(cx *core.Scope, peer string) string {
 	return For(cx).TrustManualPeerTitle(peer)
@@ -2431,35 +2450,35 @@ func (msgs Messages) TrustManualPeerTitle(peer string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "Trust " + msgs.arg(peer) + " for instant transfers"
+			return "Add " + msgs.arg(peer) + " to My Devices for instant sync"
 		case "zh-Hans":
-			return "信任 " + peer + " 后免确认收发"
+			return "设为我的设备后免确认收发 · " + peer
 		}
 	}
 }
 
-// TrustedDevicesLabel says "Trusted devices"
+// TrustedDevicesLabel says "My devices"
 // in the language the app shows under cx.
 func TrustedDevicesLabel(cx *core.Scope) string { return textFor(cx, textTrustedDevicesLabel) }
 
 // TrustedDevicesLabel is the package's TrustedDevicesLabel in the language of msgs.
 func (msgs Messages) TrustedDevicesLabel() string { return msgs.text(textTrustedDevicesLabel) }
 
-// RequireTrustLabel says "Only receive from trusted devices"
+// RequireTrustLabel says "My devices only"
 // in the language the app shows under cx.
 func RequireTrustLabel(cx *core.Scope) string { return textFor(cx, textRequireTrustLabel) }
 
 // RequireTrustLabel is the package's RequireTrustLabel in the language of msgs.
 func (msgs Messages) RequireTrustLabel() string { return msgs.text(textRequireTrustLabel) }
 
-// TrustedDirectSendLabel says "Direct send & clipboard sync with trusted devices"
+// TrustedDirectSendLabel says "Direct send & clipboard sync across my devices"
 // in the language the app shows under cx.
 func TrustedDirectSendLabel(cx *core.Scope) string { return textFor(cx, textTrustedDirectSendLabel) }
 
 // TrustedDirectSendLabel is the package's TrustedDirectSendLabel in the language of msgs.
 func (msgs Messages) TrustedDirectSendLabel() string { return msgs.text(textTrustedDirectSendLabel) }
 
-// ErrPeerUntrusted says "Receiver declined or only accepts trusted devices"
+// ErrPeerUntrusted says "Receiver declined or accepts My Devices only"
 // in the language the app shows under cx.
 func ErrPeerUntrusted(cx *core.Scope) string { return textFor(cx, textErrPeerUntrusted) }
 
@@ -2523,6 +2542,13 @@ func RenamePlaceholder(cx *core.Scope) string { return textFor(cx, textRenamePla
 // RenamePlaceholder is the package's RenamePlaceholder in the language of msgs.
 func (msgs Messages) RenamePlaceholder() string { return msgs.text(textRenamePlaceholder) }
 
+// EditAliasBtn says "Rename"
+// in the language the app shows under cx.
+func EditAliasBtn(cx *core.Scope) string { return textFor(cx, textEditAliasBtn) }
+
+// EditAliasBtn is the package's EditAliasBtn in the language of msgs.
+func (msgs Messages) EditAliasBtn() string { return msgs.text(textEditAliasBtn) }
+
 // SaveBtn says "Save"
 // in the language the app shows under cx.
 func SaveBtn(cx *core.Scope) string { return textFor(cx, textSaveBtn) }
@@ -2543,6 +2569,13 @@ func ManualConnectLabel(cx *core.Scope) string { return textFor(cx, textManualCo
 
 // ManualConnectLabel is the package's ManualConnectLabel in the language of msgs.
 func (msgs Messages) ManualConnectLabel() string { return msgs.text(textManualConnectLabel) }
+
+// OpenManualConnectBtn says "Connect via IP"
+// in the language the app shows under cx.
+func OpenManualConnectBtn(cx *core.Scope) string { return textFor(cx, textOpenManualConnectBtn) }
+
+// OpenManualConnectBtn is the package's OpenManualConnectBtn in the language of msgs.
+func (msgs Messages) OpenManualConnectBtn() string { return msgs.text(textOpenManualConnectBtn) }
 
 // ManualConnectPlaceholder says "Enter LAN IP (e.g. 192.168.1.20)"
 // in the language the app shows under cx.
@@ -2671,7 +2704,7 @@ func PortalDropTitle(cx *core.Scope) string { return textFor(cx, textPortalDropT
 // PortalDropTitle is the package's PortalDropTitle in the language of msgs.
 func (msgs Messages) PortalDropTitle() string { return msgs.text(textPortalDropTitle) }
 
-// PortalEmptySub says "No trusted devices online"
+// PortalEmptySub says "No paired devices online"
 // in the language the app shows under cx.
 func PortalEmptySub(cx *core.Scope) string { return textFor(cx, textPortalEmptySub) }
 
@@ -2988,7 +3021,7 @@ func PeerAwaitingTrust(cx *core.Scope) string { return textFor(cx, textPeerAwait
 // PeerAwaitingTrust is the package's PeerAwaitingTrust in the language of msgs.
 func (msgs Messages) PeerAwaitingTrust() string { return msgs.text(textPeerAwaitingTrust) }
 
-// TrustRequestPeerTitle says "{peer} wants to be a trusted device"
+// TrustRequestPeerTitle says "{peer} wants to link as your device"
 // in the language the app shows under cx.
 func TrustRequestPeerTitle(cx *core.Scope, peer string) string {
 	return For(cx).TrustRequestPeerTitle(peer)
@@ -3026,9 +3059,54 @@ func (msgs Messages) TrustRequestPeerTitle(peer string) string {
 		}
 		switch lang {
 		case "", "en":
-			return msgs.arg(peer) + " wants to be a trusted device"
+			return msgs.arg(peer) + " wants to link as your device"
 		case "zh-Hans":
-			return peer + " 请求成为信任设备"
+			return peer + " 请求连入我的设备"
+		}
+	}
+}
+
+// IncomingOfferPairTitle says "{peer} wants to link as your device"
+// in the language the app shows under cx.
+func IncomingOfferPairTitle(cx *core.Scope, peer string) string {
+	return For(cx).IncomingOfferPairTitle(peer)
+}
+
+// IncomingOfferPairTitle is the package's IncomingOfferPairTitle in the language of msgs.
+func (msgs Messages) IncomingOfferPairTitle(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.IncomingOfferPairTitle(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "incomingOfferPairTitle", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].IncomingOfferPairTitle; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "incomingOfferPairTitle", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].IncomingOfferPairTitle; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(peer) + " wants to link as your device"
+		case "zh-Hans":
+			return peer + " 请求连入我的设备"
 		}
 	}
 }
@@ -3577,7 +3655,7 @@ func AcceptOfferBtn(cx *core.Scope) string { return textFor(cx, textAcceptOfferB
 // AcceptOfferBtn is the package's AcceptOfferBtn in the language of msgs.
 func (msgs Messages) AcceptOfferBtn() string { return msgs.text(textAcceptOfferBtn) }
 
-// AcceptAndTrustBtn says "Trust & Accept"
+// AcceptAndTrustBtn says "Always Accept"
 // in the language the app shows under cx.
 func AcceptAndTrustBtn(cx *core.Scope) string { return textFor(cx, textAcceptAndTrustBtn) }
 
@@ -3634,7 +3712,7 @@ func (msgs Messages) WaitingPeerAccept(peer string) string {
 	}
 }
 
-// PeerTrustedBadge says "Trusted"
+// PeerTrustedBadge says "My Device"
 // in the language the app shows under cx.
 func PeerTrustedBadge(cx *core.Scope) string { return textFor(cx, textPeerTrustedBadge) }
 

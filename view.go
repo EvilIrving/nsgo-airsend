@@ -1326,7 +1326,7 @@ func (a *airApp) wrapPeerTrustContextMenu(cx *core.Scope, peer airpipe.PeerInfo,
 			ui.MenuItem{
 				Icon:     lucide.ShieldCheck,
 				TextFunc: func() string { return locales.TrustBtn(cx) },
-				OnSelect: func() { a.trustPeer(hexID, alias) },
+				OnSelect: func() { a.requestPairPeer(hexID, alias) },
 			},
 		},
 	}
@@ -3454,11 +3454,6 @@ func (a *airApp) renderSettingsTransferSection(cx *core.Scope, m uiMetrics) core
 	}
 
 	rows = append(rows,
-		a.settingsToggleRow(cx, m, "switch-auto-accept",
-			func() string { return locales.AutoAcceptLabel(cx) },
-			func() bool { return a.prefs.Get().AutoAccept },
-			func(on bool) { a.prefs.Update(func(p prefs) prefs { p.AutoAccept = on; return p }) },
-		),
 		a.settingsToggleRow(cx, m, "switch-require-trust",
 			func() string { return locales.RequireTrustLabel(cx) },
 			func() bool { return a.prefs.Get().requireTrustEnabled() },
@@ -3471,46 +3466,6 @@ func (a *airApp) renderSettingsTransferSection(cx *core.Scope, m uiMetrics) core
 				a.onPeersUpdated(a.peers.GetUntracked())
 			},
 		),
-		a.settingsToggleRow(cx, m, "switch-manual-single-target",
-			func() string { return locales.ManualSingleTargetLabel(cx) },
-			func() bool { return a.prefs.Get().ManualSingleTarget },
-			func(on bool) {
-				a.prefs.Update(func(p prefs) prefs { p.ManualSingleTarget = on; return p })
-				if on {
-					// Clear active selection so the user explicitly confirms a single target before sending.
-					a.selectedHex.Set("")
-				}
-			},
-		),
-		core.Show{
-			When: func() bool { return a.prefs.Get().requireTrustEnabled() },
-			Then: func(cx *core.Scope) core.Node {
-				return core.View{
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-					Children: []core.Node{
-						ui.Button{
-							TestID:  "btn-temp-open-10m",
-							Variant: ui.ButtonSecondary,
-							Size:    ui.SizeSmall,
-							Icon:    lucide.Wifi,
-							TextFunc: func() string {
-								if a.isTempOpenReceiveTracked() {
-									return locales.TempOpenCloseBtn(cx)
-								}
-								return locales.TempOpenBtn(cx)
-							},
-							OnPress: func() {
-								if a.isTempOpenReceiveActive() {
-									a.disableTempOpenReceive()
-								} else {
-									a.enableTempOpenReceive(10 * time.Minute)
-								}
-							},
-						},
-					},
-				}
-			},
-		},
 	)
 
 	if prof.SupportsDesktopContextMenu && desktopContextMenuSupported() {
@@ -3533,16 +3488,6 @@ func (a *airApp) renderSettingsTransferSection(cx *core.Scope, m uiMetrics) core
 				})
 			},
 		))
-	}
-
-	if prof.SupportsSaveClipImageToDownloads {
-		rows = append(rows,
-			a.settingsToggleRow(cx, m, "switch-save-clip-img",
-				func() string { return locales.SaveClipImgLabel(cx) },
-				func() bool { return a.prefs.Get().SaveClipImageToDownloads },
-				func(on bool) { a.prefs.Update(func(p prefs) prefs { p.SaveClipImageToDownloads = on; return p }) },
-			),
-		)
 	}
 
 	if prof.CanOpenReceiveFolder || prof.CanChooseReceiveFolder {
@@ -3747,63 +3692,72 @@ func (a *airApp) renderSettingsNetworkSection(cx *core.Scope, m uiMetrics) core.
 				Style:     core.Style{Padding: core.All(12), CornerRadius: 12, BorderCurve: core.BorderCurveContinuous, Gap: 10},
 				StyleFunc: ui.Filled(colors.Inset),
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						btnSz := ui.SizeSmall
+						var btnStyle core.Style
+						if m.touch {
+							btnSz = ui.SizeDefault
+							btnStyle = core.Style{MinHeight: core.Pt(m.btnHeight)}
+						}
+						if !a.aliasEditOpen.Get() {
+							return core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 								Children: []core.Node{
-									ui.Input{
-										TestID:          "input-device-alias",
-										Value:           a.aliasDraft.Get,
-										OnChange:        a.aliasDraft.Set,
-										PlaceholderFunc: func() string { return locales.RenamePlaceholder(cx) },
-										LabelFunc:       func() string { return locales.ThisDeviceLabel(cx) },
-										OnSubmit:        func(string) { a.saveDeviceAlias() },
+									core.Text{
+										ContentFunc: func() string { return locales.ThisDeviceLabel(cx) },
+										Style:       core.Style{FontSize: m.subSize},
+										StyleFunc:   ui.Colored(colors.Muted),
+									},
+									core.Text{
+										ContentFunc: func() string { return a.prefs.Get().Alias },
+										MaxLines:    1,
+										Style:       core.Style{FontSize: m.bodySize, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+										StyleFunc:   ui.Colored(colors.Text),
+									},
+									ui.Button{
+										TestID:   "btn-edit-alias",
+										Variant:  ui.ButtonSecondary,
+										Size:     btnSz,
+										Style:    btnStyle,
+										Icon:     lucide.Pencil,
+										TextFunc: func() string { return locales.EditAliasBtn(cx) },
+										OnPress: func() {
+											a.aliasDraft.Set(a.prefs.GetUntracked().Alias)
+											a.aliasEditOpen.Set(true)
+										},
 									},
 								},
-							},
-							ui.Button{
-								TestID:   "btn-save-alias",
-								Variant:  ui.ButtonSecondary,
-								Size:     ui.SizeSmall,
-								Icon:     lucide.Check,
-								TextFunc: func() string { return locales.SaveBtn(cx) },
-								Disabled: func() bool {
-									cur := strings.TrimSpace(a.aliasDraft.Get())
-									return cur == "" || cur == a.prefs.Get().Alias
-								},
-								OnPress: a.saveDeviceAlias,
-							},
-						},
-					},
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-								Children: []core.Node{
-									ui.Input{
-										TestID:          "input-manual-addr",
-										Value:           a.manualAddrDraft.Get,
-										OnChange:        a.manualAddrDraft.Set,
-										PlaceholderFunc: func() string { return locales.ManualConnectPlaceholder(cx) },
-										LabelFunc:       func() string { return locales.ManualConnectLabel(cx) },
-										OnSubmit:        func(string) { a.connectManualAddress() },
+							}
+						}
+						return core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+									Children: []core.Node{
+										ui.Input{
+											TestID:          "input-device-alias",
+											AutoFocus:       true,
+											Value:           a.aliasDraft.Get,
+											OnChange:        a.aliasDraft.Set,
+											PlaceholderFunc: func() string { return locales.RenamePlaceholder(cx) },
+											LabelFunc:       func() string { return locales.ThisDeviceLabel(cx) },
+											OnSubmit:        func(string) { a.saveDeviceAlias() },
+										},
 									},
 								},
+								ui.Button{
+									TestID:   "btn-save-alias",
+									Variant:  ui.ButtonPrimary,
+									Size:     btnSz,
+									Style:    btnStyle,
+									Icon:     lucide.Check,
+									TextFunc: func() string { return locales.SaveBtn(cx) },
+									OnPress:  a.saveDeviceAlias,
+								},
 							},
-							ui.Button{
-								TestID:   "btn-connect-addr",
-								Variant:  ui.ButtonSecondary,
-								Size:     ui.SizeSmall,
-								Icon:     lucide.Plug,
-								TextFunc: func() string { return locales.ConnectBtn(cx) },
-								Disabled: func() bool { return strings.TrimSpace(a.manualAddrDraft.Get()) == "" },
-								OnPress:  a.connectManualAddress,
-							},
-						},
-					},
+						}
+					}),
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						ips := a.lanIPs.Get()
 						ipText := "-"
@@ -3823,6 +3777,59 @@ func (a *airApp) renderSettingsNetworkSection(cx *core.Scope, m uiMetrics) core.
 						return core.View{
 							Style:    core.Style{Gap: 6},
 							Children: children,
+						}
+					}),
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						btnSz := ui.SizeSmall
+						var btnStyle core.Style
+						if m.touch {
+							btnSz = ui.SizeDefault
+							btnStyle = core.Style{MinHeight: core.Pt(m.btnHeight)}
+						}
+						if !a.manualConnectOpen.Get() {
+							return core.View{
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter},
+								Children: []core.Node{
+									ui.Button{
+										TestID:   "btn-open-manual-addr",
+										Variant:  ui.ButtonSecondary,
+										Size:     btnSz,
+										Style:    btnStyle,
+										Icon:     lucide.Plug,
+										TextFunc: func() string { return locales.OpenManualConnectBtn(cx) },
+										OnPress:  func() { a.manualConnectOpen.Set(true) },
+									},
+								},
+							}
+						}
+						return core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+									Children: []core.Node{
+										ui.Input{
+											TestID:          "input-manual-addr",
+											AutoFocus:       true,
+											Value:           a.manualAddrDraft.Get,
+											OnChange:        a.manualAddrDraft.Set,
+											PlaceholderFunc: func() string { return locales.ManualConnectPlaceholder(cx) },
+											LabelFunc:       func() string { return locales.ManualConnectLabel(cx) },
+											OnSubmit:        func(string) { a.connectManualAddress() },
+										},
+									},
+								},
+								ui.Button{
+									TestID:   "btn-connect-addr",
+									Variant:  ui.ButtonPrimary,
+									Size:     btnSz,
+									Style:    btnStyle,
+									Icon:     lucide.Plug,
+									TextFunc: func() string { return locales.ConnectBtn(cx) },
+									Disabled: func() bool { return strings.TrimSpace(a.manualAddrDraft.Get()) == "" },
+									OnPress:  a.connectManualAddress,
+								},
+							},
 						}
 					}),
 				},

@@ -111,21 +111,24 @@ queuedSuffix: " · {n} 项排队"
 etaSeconds: "剩余 {n} 秒"
 etaMinutes: "剩余 {m} 分 {s} 秒"
 retryBtn: 重试
-trustBtn: 信任
+trustBtn: 设为我的设备
+pairAcceptBtn: 连接
 ignoreBtn: 忽略
 untrustBtn: 移除
-trustNewPeerTitle: "发现新设备 {peer}"
-trustManualPeerTitle: "信任 {peer} 后免确认收发"
-trustedDevicesLabel: 已信任设备
-requireTrustLabel: 仅接收信任设备
-trustedDirectSendLabel: 已信任设备直接收发与同步剪贴板
-errPeerUntrusted: 对方拒绝或仅接收信任设备
+trustNewPeerTitle: "发现设备 {peer}"
+trustManualPeerTitle: "设为我的设备后免确认收发 · {peer}"
+trustedDevicesLabel: 我的设备
+requireTrustLabel: 仅连接我的设备
+trustedDirectSendLabel: 我的设备直接收发与同步剪贴板
+errPeerUntrusted: 对方已拒绝或开启了仅连接我的设备
 shareChooseTargetTitle: 发送到哪台设备
 shareSummaryFiles: "{count} 个文件"
 renamePlaceholder: 输入本机名称
+editAliasBtn: 改名
 saveBtn: 保存
 savedNameToast: 已更新本机名称
 manualConnectLabel: 手动连接
+openManualConnectBtn: 手动输入 IP 连接
 manualConnectPlaceholder: 输入局域网 IP（如 192.168.1.20）
 connectBtn: 连接
 connectingToast: 正在连接 {addr}…
@@ -133,7 +136,7 @@ invalidAddrToast: 请输入有效的 IP 地址
 dropCardDragHint: 可直接拖到其他应用
 receivingProgress: "正在接收 {name} · {percent}%"
 portalDropTitle: 拖到设备上松手即发
-portalEmptySub: 暂无在线的信任设备
+portalEmptySub: 暂无在线的我的设备
 portalLinkHint: 点击在浏览器打开
 portalQuickLookBtn: 快速预览
 tempOpenBtn: 临时开放 10 分钟
@@ -156,7 +159,8 @@ clipResumeBtn: 恢复
 peerReconnecting: 重连中
 peerSleeping: 待唤醒
 peerAwaitingTrust: 待对方确认
-trustRequestPeerTitle: "{peer} 请求成为信任设备"
+trustRequestPeerTitle: "{peer} 请求连入我的设备"
+incomingOfferPairTitle: "{peer} 请求连入我的设备"
 outboxWaitingSub: "等待 {peer} 唤醒后自动送达"
 outboxWaitingSubSize: "等待 {peer} 唤醒送达 · {size}"
 clipSourceTag: 剪贴板
@@ -175,10 +179,10 @@ incomingOfferPhotosTitle: "{peer} 发来 {count} 张照片"
 incomingOfferFilesTitle: "{peer} 发来 {count} 个文件"
 incomingOfferOneFileTitle: "{peer} 发来 {name}"
 acceptOfferBtn: 接收
-acceptAndTrustBtn: 信任并接收
+acceptAndTrustBtn: 始终自动接收
 declineOfferBtn: 拒绝
 waitingPeerAccept: "等待 {peer} 接收…"
-peerTrustedBadge: 已信任
+peerTrustedBadge: 我的设备
 peerNearbyBadge: 附近
 errPeerDeclined: 对方已拒绝接收
 grantRecentPhotosBtn: 显示最近照片

@@ -151,6 +151,8 @@ type airApp struct {
 	composerSentOK     *core.Signal[bool]
 	composerOpen       *core.Signal[bool]
 	feedSearchOpen     *core.Signal[bool]
+	aliasEditOpen      *core.Signal[bool]
+	manualConnectOpen  *core.Signal[bool]
 	liveNowTick        *core.Signal[int64]
 	contextMenuEnabled *core.Signal[bool]
 	ignoredPeers       *core.Signal[map[string]bool]
@@ -200,9 +202,12 @@ type airApp struct {
 	recentReceivedMu    sync.Mutex
 	recentReceivedNames map[string]time.Time
 
-	trustMu          sync.RWMutex
-	requireTrustSnap bool
-	trustedSnap      map[string]bool
+	trustMu           sync.RWMutex
+	requireTrustSnap  bool
+	trustedSnap       map[string]bool
+	unpairedInSession map[string]bool
+	offerDeclineCount map[string]int
+	mutedOfferPeers   map[string]bool
 
 	aliasAtomic    atomic.Value
 	autoAtomic     atomic.Bool
@@ -338,13 +343,16 @@ func App(root *core.Scope) {
 
 func newAirApp(cx *core.Scope) *airApp {
 	a := &airApp{
-		cx:               cx,
-		toaster:          ui.NewToaster(cx),
-		offline:          os.Getenv("AIRSEND_OFFLINE") == "1" || cx.Env().OS() == core.OSWeb,
-		clip:             newClipGuard(),
-		startupAt:        time.Now(),
-		peerGraceGen:     map[string]uint64{},
-		pendingLivePairs: map[string]pendingLiveHalf{},
+		cx:                cx,
+		toaster:           ui.NewToaster(cx),
+		offline:           os.Getenv("AIRSEND_OFFLINE") == "1" || cx.Env().OS() == core.OSWeb,
+		clip:              newClipGuard(),
+		startupAt:         time.Now(),
+		peerGraceGen:      map[string]uint64{},
+		pendingLivePairs:  map[string]pendingLiveHalf{},
+		unpairedInSession: map[string]bool{},
+		offerDeclineCount: map[string]int{},
+		mutedOfferPeers:   map[string]bool{},
 	}
 	liveAirAppPtr.Store(a)
 	a.model, a.plat = detectPlatform(cx)
@@ -383,6 +391,8 @@ func newAirApp(cx *core.Scope) *airApp {
 	a.composerSentOK = core.NewSignal(cx, false)
 	a.composerOpen = core.NewSignal(cx, false)
 	a.feedSearchOpen = core.NewSignal(cx, false)
+	a.aliasEditOpen = core.NewSignal(cx, false)
+	a.manualConnectOpen = core.NewSignal(cx, false)
 	a.liveNowTick = core.NewSignal[int64](cx, time.Now().Unix())
 	a.contextMenuEnabled = core.NewSignal(cx, desktopContextMenuInstalled())
 	a.ignoredPeers = core.NewSignalFunc(cx, map[string]bool{}, nil)
@@ -715,6 +725,9 @@ func (a *airApp) startBus() {
 			},
 			OnTransferOffer: func(peer airpipe.PeerInfo, offer airpipe.TransferOfferPayload, reply func(accept, trust bool, reason string)) {
 				a.onRemoteTransferOffer(peer, offer, reply)
+			},
+			OnPeerPaired: func(peer airpipe.PeerInfo) {
+				a.cx.Post(func() { a.trustPeer(peer.ID.Hex(), peer.Alias) })
 			},
 			OnOfferWaiting: func(peer airpipe.PeerInfo, offer airpipe.TransferOfferPayload) {
 				a.cx.Post(func() {
@@ -1161,6 +1174,36 @@ func (a *airApp) selectPeer(hexID string) {
 }
 
 func (a *airApp) onPeersUpdated(list []airpipe.PeerInfo) {
+	// Automatically pair devices connected over an authorized physical USB ADB bridge
+	// or the user's own authenticated personal Tailscale account (0-click continuity).
+	autoPaired := false
+	for _, p := range list {
+		hexID := p.ID.Hex()
+		if a.isExplicitlyTrustedUntracked(hexID) || a.wasUnpairedInSession(hexID) {
+			continue
+		}
+		if airpipe.IsAuthenticatedUSBBridgePeer(p) || airpipe.IsOwnTailnetPeer(p) || (airpipe.PeerLinkKind(p) == airpipe.LinkUSB && p.TrustsMe) {
+			alias := strings.TrimSpace(p.Alias)
+			if alias == "" {
+				alias = shortPeerCode(hexID)
+			}
+			a.prefs.Update(func(pr prefs) prefs {
+				next := make(map[string]string, len(pr.TrustedPeers)+1)
+				maps.Copy(next, pr.TrustedPeers)
+				next[hexID] = alias
+				pr.TrustedPeers = next
+				return pr
+			})
+			autoPaired = true
+		}
+	}
+	if autoPaired {
+		a.syncTrustSnapshot(a.prefs.GetUntracked())
+		if b := a.currentBus(); b != nil {
+			b.NotifyHelloUpdate()
+		}
+	}
+
 	prev := a.peers.GetUntracked()
 	a.peers.Set(list)
 	a.updateReconnectGrace(prev, list)
@@ -1297,6 +1340,42 @@ func (a *airApp) hasReadyTargetFor(autoSync bool) bool {
 	pr := a.prefs.GetUntracked()
 	_, _, ok := a.resolveOutboundTargetFor(a.trustedPeersUntracked(), pr.TrustedPeers, a.selectedHex.GetUntracked(), pr.ManualSingleTarget, pr.trustedDirectSendEnabled(), autoSync)
 	return ok
+}
+
+func (a *airApp) hasAnyAvailablePeerUntracked() bool {
+	return len(a.trustedPeersUntracked()) > 0 || len(a.sleepingTrustedPeersUntracked()) > 0
+}
+
+func (a *airApp) queuePendingForTargetChoice(files []airpipe.OutgoingFile, texts []string) bool {
+	if !a.hasAnyAvailablePeerUntracked() || (len(files) == 0 && len(texts) == 0) {
+		return false
+	}
+	a.pendingMu.Lock()
+	a.pendingFiles = append(a.pendingFiles, files...)
+	a.pendingTexts = append(a.pendingTexts, texts...)
+	totalFiles := len(a.pendingFiles)
+	firstFileName := ""
+	if totalFiles > 0 {
+		firstFileName = a.pendingFiles[0].Name
+	}
+	firstText := ""
+	if len(a.pendingTexts) > 0 {
+		firstText = a.pendingTexts[0]
+	}
+	a.pendingMu.Unlock()
+
+	summary := ""
+	switch {
+	case totalFiles == 1:
+		summary = firstFileName
+	case totalFiles > 1:
+		summary = locales.ShareSummaryFiles(a.cx, fmt.Sprintf("%d", totalFiles))
+	case firstText != "":
+		summary = singleLinePreview(firstText, 36)
+	}
+	a.sharePickerLabel.Set(summary)
+	a.sharePickerOpen.Set(true)
+	return true
 }
 
 func (a *airApp) requireReadyTarget(showFeedback bool) (airpipe.NodeID, string, bool) {
@@ -1562,7 +1641,7 @@ func (a *airApp) onRemoteFile(peer airpipe.PeerInfo, rf airpipe.ReceivedFile) {
 		}
 	}
 
-	if rf.Clipboard && rf.Path != "" {
+	if rf.Path != "" && (rf.Clipboard || (surfaceProfileOf(a.cx).IsDesktop && !rf.Quiet && a.isExplicitlyTrustedPeer(peer))) {
 		a.maybeWriteIncomingClipboardFiles([]string{rf.Path}, arrivedAt)
 	}
 
@@ -1808,6 +1887,13 @@ func (a *airApp) onRemoteFileBatch(peer airpipe.PeerInfo, rfs []airpipe.Received
 		}
 		if !rf.Quiet && !consumedAsCompanion[idx] {
 			loud = append(loud, rf)
+		}
+	}
+	if len(clipPaths) == 0 && surfaceProfileOf(a.cx).IsDesktop && a.isExplicitlyTrustedPeer(peer) && len(loud) >= 1 && len(loud) <= 8 {
+		for _, rf := range loud {
+			if rf.Path != "" {
+				clipPaths = append(clipPaths, rf.Path)
+			}
 		}
 	}
 	if len(clipPaths) > 0 {
@@ -2373,6 +2459,11 @@ func (a *airApp) submitDraftText() {
 		return
 	}
 	if !a.hasReadyTargetUntracked() {
+		if a.queuePendingForTargetChoice(nil, []string{txt}) {
+			a.draftText.Set("")
+			a.composerOpen.Set(false)
+			return
+		}
 		a.requireReadyTarget(true)
 		return
 	}
@@ -3033,7 +3124,7 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 }
 
 func (a *airApp) pickAndSendFiles() {
-	if !a.hasReadyTargetUntracked() {
+	if !a.hasAnyAvailablePeerUntracked() {
 		a.requireReadyTarget(true)
 		return
 	}
@@ -3068,6 +3159,21 @@ func (a *airApp) pickAndSendFiles() {
 			if !a.hasReadyTargetFor(false) {
 				if dormHex, dormAlias, dormOK := a.resolveDormantTargetUntracked(); dormOK {
 					a.enqueueOutboxOutgoingFiles(dormHex, dormAlias, out, localPaths, cleanupTemps)
+					return
+				}
+				for i := range out {
+					if i < len(tempPaths) {
+						tp := tempPaths[i]
+						prevAck := out[i].OnAck
+						out[i].OnAck = func() {
+							if prevAck != nil {
+								prevAck()
+							}
+							_ = os.Remove(tp)
+						}
+					}
+				}
+				if a.queuePendingForTargetChoice(out, nil) {
 					return
 				}
 			}
@@ -3141,6 +3247,31 @@ func (a *airApp) dropURIsAndSend(uris []string, asClipboard bool) {
 		return
 	}
 	if !a.hasReadyTargetUntracked() {
+		if a.hasAnyAvailablePeerUntracked() {
+			var paths []string
+			var pendingOut []airpipe.OutgoingFile
+			for _, u := range uris {
+				if p, ok := fileURLToPath(u); ok {
+					paths = append(paths, p)
+				} else if f, err := core.FileFromURL(u); err == nil {
+					file := f
+					pendingOut = append(pendingOut, airpipe.OutgoingFile{
+						Name:      file.Name,
+						Size:      file.Size,
+						MIME:      file.MIME,
+						Clipboard: asClipboard,
+						Open:      func() (io.ReadCloser, error) { return file.Open() },
+					})
+				}
+			}
+			if len(paths) > 0 {
+				a.enqueueIncomingOpenFiles(paths)
+			}
+			if len(pendingOut) > 0 {
+				a.queuePendingForTargetChoice(pendingOut, nil)
+			}
+			return
+		}
 		a.requireReadyTarget(true)
 		return
 	}

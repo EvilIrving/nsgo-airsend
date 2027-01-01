@@ -204,7 +204,7 @@ func TestMobileResidentToggleAndPermissionBanners(t *testing.T) {
 	macApp.Post(func() {
 		macInst.settingsOpen.Set(true)
 	})
-	macApp.WaitFor("id:switch-auto-accept", 2*time.Second)
+	macApp.WaitFor("id:switch-require-trust", 2*time.Second)
 	if macApp.Exists("id:switch-save-gallery") {
 		t.Fatal("switch-save-gallery should not appear on desktop")
 	}
@@ -920,12 +920,12 @@ func TestManualSingleTargetBlocksDefaultAndAllBroadcast(t *testing.T) {
 
 func TestSettingsSheetSwitchAndCloseInCompactPanel(t *testing.T) {
 	t.Setenv("AIRSEND_OFFLINE", "1")
-	var manualOn atomic.Bool
+	var onlyMyDevices atomic.Bool
 	var sheetOpen atomic.Bool
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemOn})
 		inst := newAirApp(cx)
-		cx.Effect(func() { manualOn.Store(inst.prefs.Get().ManualSingleTarget) })
+		cx.Effect(func() { onlyMyDevices.Store(inst.prefs.Get().requireTrustEnabled()) })
 		cx.Effect(func() { sheetOpen.Store(inst.settingsOpen.Get()) })
 		return inst.renderSurface(cx, true)
 	}, nsgotest.Size(376, 470))
@@ -934,7 +934,7 @@ func TestSettingsSheetSwitchAndCloseInCompactPanel(t *testing.T) {
 	app.WaitFor("id:settings-sheet", 2*time.Second)
 	app.WaitFor("id:btn-close-settings", 2*time.Second)
 	app.WaitUntil(2*time.Second, func() bool {
-		return app.Exists("text:每次发送前确认目标") || app.Exists("text:Confirm target before sending")
+		return app.Exists("text:仅连接我的设备") || app.Exists("text:My devices only")
 	})
 
 	sheetBounds := app.Find("id:settings-sheet").Frame
@@ -946,24 +946,24 @@ func TestSettingsSheetSwitchAndCloseInCompactPanel(t *testing.T) {
 		t.Fatalf("close button out of viewport in 376x470 compact panel: %+v", closeBounds)
 	}
 
-	if manualOn.Load() {
-		t.Fatal("expected ManualSingleTarget default false")
+	if onlyMyDevices.Load() {
+		t.Fatal("expected My devices only default false")
 	}
 
 	// Wait for sheet slide-in animation (280ms) to settle before clicking native controls on real macOS target.
 	time.Sleep(320 * time.Millisecond)
 
 	// 1. Click native NSSwitch / ui.Switch directly
-	app.Press("id:switch-manual-single-target")
-	app.WaitUntil(2*time.Second, manualOn.Load)
+	app.Press("id:switch-require-trust")
+	app.WaitUntil(2*time.Second, onlyMyDevices.Load)
 
 	// 2. Click the row label text directly
-	if app.Exists("text:每次发送前确认目标") {
-		app.Press("text:每次发送前确认目标")
+	if app.Exists("text:仅连接我的设备") {
+		app.Press("text:仅连接我的设备")
 	} else {
-		app.Press("text:Confirm target before sending")
+		app.Press("text:My devices only")
 	}
-	app.WaitUntil(2*time.Second, func() bool { return !manualOn.Load() })
+	app.WaitUntil(2*time.Second, func() bool { return !onlyMyDevices.Load() })
 
 	// 3. Close settings sheet
 	app.Press("id:btn-close-settings")

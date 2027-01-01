@@ -653,15 +653,18 @@ func (a *airApp) saveDeviceAlias() {
 	name := strings.TrimSpace(a.aliasDraft.GetUntracked())
 	if name == "" {
 		a.aliasDraft.Set(a.prefs.GetUntracked().Alias)
+		a.aliasEditOpen.Set(false)
 		return
 	}
 	if name == a.prefs.GetUntracked().Alias {
+		a.aliasEditOpen.Set(false)
 		return
 	}
 	a.prefs.Update(func(p prefs) prefs {
 		p.Alias = name
 		return p
 	})
+	a.aliasEditOpen.Set(false)
 	a.haptic(core.HapticSuccess)
 	a.toaster.Show(ui.ToastContent{Type: ui.ToastSuccess, Title: locales.SavedNameToast(a.cx)})
 }
@@ -682,6 +685,7 @@ func (a *airApp) connectManualAddress() {
 	ep := net.JoinHostPort(host, strconv.Itoa(port))
 	a.rememberEndpoint(ep)
 	a.manualAddrDraft.Set("")
+	a.manualConnectOpen.Set(false)
 	if b := a.currentBus(); b != nil {
 		go b.ConnectEndpoint(host, port)
 	}

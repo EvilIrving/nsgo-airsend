@@ -8,8 +8,30 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
+
+var (
+	ownTailnetMu  sync.RWMutex
+	ownTailnetIPs = map[string]bool{}
+)
+
+// IsOwnTailnetPeer reports whether p's IP was authenticated by the local machine's
+// own Tailscale daemon as belonging to the same user's personal Tailnet (excluding shared external nodes).
+func IsOwnTailnetPeer(p PeerInfo) bool {
+	host := strings.TrimSpace(p.IP)
+	if i := strings.IndexByte(host, '%'); i >= 0 {
+		host = host[:i]
+	}
+	if host == "" {
+		return false
+	}
+	ownTailnetMu.RLock()
+	ok := ownTailnetIPs[host]
+	ownTailnetMu.RUnlock()
+	return ok
+}
 
 // localAPITarget describes how to reach the local Tailscale daemon's LocalAPI.
 // The HTTP request always uses http://local-tailscaled.sock/... which is the
@@ -93,8 +115,13 @@ func fetchTailnetPeers(ctx context.Context, t localAPITarget) ([]string, bool) {
 
 func parseTailnetStatus(r io.Reader) ([]string, bool) {
 	var doc struct {
+		Self struct {
+			UserID int64 `json:"UserID"`
+		} `json:"Self"`
 		Peer map[string]struct {
 			Online       bool     `json:"Online"`
+			UserID       int64    `json:"UserID"`
+			ShareeNode   bool     `json:"ShareeNode"`
 			TailscaleIPs []string `json:"TailscaleIPs"`
 		} `json:"Peer"`
 	}
@@ -102,11 +129,13 @@ func parseTailnetStatus(r io.Reader) ([]string, bool) {
 		return nil, false
 	}
 	seen := map[string]bool{}
+	ownSeen := map[string]bool{}
 	var out []string
 	for _, p := range doc.Peer {
 		if !p.Online {
 			continue
 		}
+		sameOwner := !p.ShareeNode && (doc.Self.UserID == 0 || p.UserID == 0 || p.UserID == doc.Self.UserID)
 		for _, ipStr := range p.TailscaleIPs {
 			ip := net.ParseIP(strings.TrimSpace(ipStr))
 			if ip == nil {
@@ -114,12 +143,24 @@ func parseTailnetStatus(r io.Reader) ([]string, bool) {
 			}
 			if ip4 := ip.To4(); ip4 != nil && isCGNATOrTailnetIPv4(ip4) {
 				s := ip4.String()
+				if sameOwner {
+					ownSeen[s] = true
+				}
 				if !seen[s] {
 					seen[s] = true
 					out = append(out, s)
 				}
+			} else if sameOwner && isTailscaleULA(ip) {
+				ownSeen[ip.String()] = true
 			}
 		}
+	}
+	if len(ownSeen) > 0 {
+		ownTailnetMu.Lock()
+		for k := range ownSeen {
+			ownTailnetIPs[k] = true
+		}
+		ownTailnetMu.Unlock()
 	}
 	sort.Strings(out)
 	if len(out) > 32 {

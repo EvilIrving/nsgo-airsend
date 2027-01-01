@@ -731,7 +731,11 @@ func (a *airApp) onRemoteTransferOffer(peer airpipe.PeerInfo, offer airpipe.Tran
 	strict := a.requireTrustSnap
 	a.trustMu.RUnlock()
 	if strict {
-		reply(false, false, "only accepting trusted devices")
+		reply(false, false, "only accepting my devices")
+		return
+	}
+	if a.isPeerOfferMuted(peer.ID.Hex()) {
+		reply(false, false, "declined")
 		return
 	}
 	item := pendingTransferOffer{
@@ -763,16 +767,25 @@ func (a *airApp) onRemoteTransferOffer(peer airpipe.PeerInfo, offer airpipe.Tran
 			return next
 		})
 		a.haptic(core.HapticSelection)
-		a.notifyIfBackground(core.Notification{
-			ID:     "offer-" + item.OfferID,
-			Title:  formatIncomingOfferTitle(a.cx, item),
-			Body:   formatIncomingOfferSub(item),
-			Silent: false,
-			Actions: []core.NotificationAction{
+		var notifActions []core.NotificationAction
+		if item.Kind == "pair" {
+			notifActions = []core.NotificationAction{
+				{ID: "trust", Title: locales.PairAcceptBtn(a.cx)},
+				{ID: "decline", Title: locales.DeclineOfferBtn(a.cx), Destructive: true},
+			}
+		} else {
+			notifActions = []core.NotificationAction{
 				{ID: "accept", Title: locales.AcceptOfferBtn(a.cx)},
 				{ID: "trust", Title: locales.AcceptAndTrustBtn(a.cx)},
 				{ID: "decline", Title: locales.DeclineOfferBtn(a.cx), Destructive: true},
-			},
+			}
+		}
+		a.notifyIfBackground(core.Notification{
+			ID:      "offer-" + item.OfferID,
+			Title:   formatIncomingOfferTitle(a.cx, item),
+			Body:    formatIncomingOfferSub(item),
+			Silent:  false,
+			Actions: notifActions,
 		})
 		// Auto-dismiss unanswered offers after 62s to mirror sender offer timeout.
 		offerID := item.OfferID
@@ -847,6 +860,7 @@ func (a *airApp) declineIncomingOffer(offerID string) {
 	if target == nil {
 		return
 	}
+	a.recordPeerOfferDecline(target.PeerHex)
 	if target.Reply != nil {
 		target.Reply(false, false, "declined")
 	}
@@ -855,6 +869,8 @@ func (a *airApp) declineIncomingOffer(offerID string) {
 
 func formatIncomingOfferTitle(cx *core.Scope, item pendingTransferOffer) string {
 	switch item.Kind {
+	case "pair":
+		return locales.IncomingOfferPairTitle(cx, item.PeerAlias)
 	case "text":
 		return locales.IncomingOfferTextTitle(cx, item.PeerAlias)
 	case "image":
@@ -873,6 +889,9 @@ func formatIncomingOfferTitle(cx *core.Scope, item pendingTransferOffer) string 
 }
 
 func formatIncomingOfferSub(item pendingTransferOffer) string {
+	if item.Kind == "pair" {
+		return ""
+	}
 	parts := make([]string, 0, 2)
 	if item.Kind == "text" && item.Preview != "" {
 		parts = append(parts, item.Preview)
@@ -948,30 +967,51 @@ func (a *airApp) renderIncomingOffersBanner(cx *core.Scope, m uiMetrics) core.No
 					},
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
-						Children: []core.Node{
-							ui.Button{
-								TestID:   "btn-accept-offer-" + item.OfferID,
-								Variant:  ui.ButtonPrimary,
-								Size:     btnSize,
-								TextFunc: func() string { return locales.AcceptOfferBtn(cx) },
-								OnPress:  func() { a.acceptIncomingOffer(item.OfferID, false) },
-							},
-							ui.Button{
-								TestID:   "btn-trust-offer-" + item.OfferID,
-								Variant:  ui.ButtonSecondary,
-								Size:     btnSize,
-								TextFunc: func() string { return locales.AcceptAndTrustBtn(cx) },
-								OnPress:  func() { a.acceptIncomingOffer(item.OfferID, true) },
-							},
-							core.View{Style: core.Style{FlexGrow: 1}},
-							ui.Button{
-								TestID:   "btn-decline-offer-" + item.OfferID,
-								Variant:  ui.ButtonGhost,
-								Size:     btnSize,
-								TextFunc: func() string { return locales.DeclineOfferBtn(cx) },
-								OnPress:  func() { a.declineIncomingOffer(item.OfferID) },
-							},
-						},
+						Children: func() []core.Node {
+							if item.Kind == "pair" {
+								return []core.Node{
+									ui.Button{
+										TestID:   "btn-trust-offer-" + item.OfferID,
+										Variant:  ui.ButtonPrimary,
+										Size:     btnSize,
+										TextFunc: func() string { return locales.PairAcceptBtn(cx) },
+										OnPress:  func() { a.acceptIncomingOffer(item.OfferID, true) },
+									},
+									core.View{Style: core.Style{FlexGrow: 1}},
+									ui.Button{
+										TestID:   "btn-decline-offer-" + item.OfferID,
+										Variant:  ui.ButtonGhost,
+										Size:     btnSize,
+										TextFunc: func() string { return locales.DeclineOfferBtn(cx) },
+										OnPress:  func() { a.declineIncomingOffer(item.OfferID) },
+									},
+								}
+							}
+							return []core.Node{
+								ui.Button{
+									TestID:   "btn-accept-offer-" + item.OfferID,
+									Variant:  ui.ButtonPrimary,
+									Size:     btnSize,
+									TextFunc: func() string { return locales.AcceptOfferBtn(cx) },
+									OnPress:  func() { a.acceptIncomingOffer(item.OfferID, false) },
+								},
+								ui.Button{
+									TestID:   "btn-trust-offer-" + item.OfferID,
+									Variant:  ui.ButtonSecondary,
+									Size:     btnSize,
+									TextFunc: func() string { return locales.AcceptAndTrustBtn(cx) },
+									OnPress:  func() { a.acceptIncomingOffer(item.OfferID, true) },
+								},
+								core.View{Style: core.Style{FlexGrow: 1}},
+								ui.Button{
+									TestID:   "btn-decline-offer-" + item.OfferID,
+									Variant:  ui.ButtonGhost,
+									Size:     btnSize,
+									TextFunc: func() string { return locales.DeclineOfferBtn(cx) },
+									OnPress:  func() { a.declineIncomingOffer(item.OfferID) },
+								},
+							}
+						}(),
 					},
 				},
 			})

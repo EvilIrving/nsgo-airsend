@@ -339,6 +339,7 @@ func TestV5UntrustedDefaultVisibleAndOneTapAcceptAndTrustUpgrade(t *testing.T) {
 		DisableRadar:    true,
 		OnPeersChanged:  func(list []airpipe.PeerInfo) { appA.Post(func() { instA.onPeersUpdated(list) }) },
 		OnTransferOffer: instA.onRemoteTransferOffer,
+		OnPeerPaired:    func(p airpipe.PeerInfo) { appA.Post(func() { instA.trustPeer(p.ID.Hex(), p.Alias) }) },
 		OnClipTextReq:   func(p airpipe.PeerInfo, req airpipe.ClipTextRequest) { appA.Post(func() { instA.onRemoteClipTextReq(p, req) }) },
 	})
 	if err != nil {
@@ -359,6 +360,7 @@ func TestV5UntrustedDefaultVisibleAndOneTapAcceptAndTrustUpgrade(t *testing.T) {
 		DisableRadar:    true,
 		OnPeersChanged:  func(list []airpipe.PeerInfo) { appB.Post(func() { instB.onPeersUpdated(list) }) },
 		OnTransferOffer: instB.onRemoteTransferOffer,
+		OnPeerPaired:    func(p airpipe.PeerInfo) { appB.Post(func() { instB.trustPeer(p.ID.Hex(), p.Alias) }) },
 		OnClipTextReq:   func(p airpipe.PeerInfo, req airpipe.ClipTextRequest) { appB.Post(func() { instB.onRemoteClipTextReq(p, req) }) },
 	})
 	if err != nil {
@@ -407,15 +409,19 @@ func TestV5UntrustedDefaultVisibleAndOneTapAcceptAndTrustUpgrade(t *testing.T) {
 
 	appB.WaitFor("text:upgrade-to-trusted >> nth=0", 3*time.Second)
 	if !instB.isExplicitlyTrustedUntracked(idA.ID.Hex()) {
-		t.Fatal("Trust & Accept must permanently upgrade sender to trusted device")
+		t.Fatal("Always Accept must permanently upgrade sender to My Devices on receiver")
 	}
+	appA.WaitUntil(3*time.Second, func() bool { return instA.isExplicitlyTrustedUntracked(idB.ID.Hex()) })
 
-	// 4. Subsequent send from A lands on B with 0 taps (zero-confirm trusted privilege!).
+	// 4. Subsequent sends in BOTH directions (A->B and B->A) land with 0 taps (bidirectional 1-tap pairing!).
 	appA.Post(func() { instA.pushTextNow("zero-confirm-privileged", true, false) })
 	appA.Settle()
 	appB.WaitFor("text:zero-confirm-privileged >> nth=0", 3*time.Second)
-	if len(instB.pendingOffers.GetUntracked()) != 0 {
-		t.Fatalf("expected zero offer popups after trust upgrade, got %d", len(instB.pendingOffers.GetUntracked()))
+	appB.Post(func() { instB.pushTextNow("reverse-zero-confirm", true, false) })
+	appB.Settle()
+	appA.WaitFor("text:reverse-zero-confirm >> nth=0", 3*time.Second)
+	if len(instB.pendingOffers.GetUntracked()) != 0 || len(instA.pendingOffers.GetUntracked()) != 0 {
+		t.Fatalf("expected zero offer popups in either direction after 1-tap bidirectional pairing")
 	}
 }
 

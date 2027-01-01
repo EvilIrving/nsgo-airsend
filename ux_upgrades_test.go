@@ -432,9 +432,14 @@ func TestFeedBatchAggregationUndoPreviewThumbnailAndSettingsRename(t *testing.T)
 		t.Fatalf("expected 3 items restored after undo, got %d", len(inst.feed.GetUntracked()))
 	}
 
-	// 5. Device rename in Settings persists immediately
+	// 5. Device rename in Settings opens on demand (zero idle input box!) and persists immediately
 	var savedAlias atomic.Value
 	app.Press("id:btn-settings")
+	app.WaitFor("id:btn-edit-alias", 2*time.Second)
+	if app.Exists("id:input-device-alias") || app.Exists("id:input-manual-addr") {
+		t.Fatal("settings must not mount permanent idle text input boxes before the user clicks Rename or Connect via IP")
+	}
+	app.Press("id:btn-edit-alias")
 	app.WaitFor("id:input-device-alias", 2*time.Second)
 	app.Post(func() {
 		inst.aliasDraft.Set("Cain Pixel")
@@ -444,6 +449,9 @@ func TestFeedBatchAggregationUndoPreviewThumbnailAndSettingsRename(t *testing.T)
 	app.Settle()
 	if got, _ := savedAlias.Load().(string); got != "Cain Pixel" {
 		t.Fatalf("expected alias saved as %q, got %q", "Cain Pixel", got)
+	}
+	if app.Exists("id:input-device-alias") {
+		t.Fatal("expected alias input box to collapse back after saving")
 	}
 }
 
@@ -1375,10 +1383,13 @@ func TestUntrustedRequiresExplicitSelectionWhileTrustedSendsDirectly(t *testing.
 		t.Fatalf("untrusted peer U received %d messages meant for trusted peer T", len(gotU))
 	}
 
-	// 4. Settings exposes the streamlined 3-toggle model (Allow incoming / My devices only / Confirm target before sending)
-	// and turning on Confirm target (or disabling TrustedDirectSend) blocks unselected send & auto-clip.
+	// 4. Settings exposes the streamlined My Devices Only toggle without redundant switches
+	// and disabling TrustedDirectSend blocks unselected send & auto-clip.
 	appA.Press("id:btn-settings")
-	appA.WaitFor("id:switch-manual-single-target", 2*time.Second)
+	appA.WaitFor("id:switch-require-trust", 2*time.Second)
+	if appA.Exists("id:switch-auto-accept") || appA.Exists("id:switch-manual-single-target") || appA.Exists("id:switch-save-clip-img") {
+		t.Fatal("redundant overlapping settings switches must not appear in Settings UI")
+	}
 	appA.Post(func() {
 		instA.prefs.Update(func(p prefs) prefs {
 			off := false

@@ -111,21 +111,24 @@ queuedSuffix: " · {n} queued"
 etaSeconds: "{n}s left"
 etaMinutes: "{m}m {s}s left"
 retryBtn: Retry
-trustBtn: Trust
+trustBtn: Add to My Devices
+pairAcceptBtn: Link
 ignoreBtn: Ignore
 untrustBtn: Remove
-trustNewPeerTitle: "New device {peer}"
-trustManualPeerTitle: "Trust {peer} for instant transfers"
-trustedDevicesLabel: Trusted devices
-requireTrustLabel: Only receive from trusted devices
-trustedDirectSendLabel: Direct send & clipboard sync with trusted devices
-errPeerUntrusted: Receiver declined or only accepts trusted devices
+trustNewPeerTitle: "Nearby device {peer}"
+trustManualPeerTitle: "Add {peer} to My Devices for instant sync"
+trustedDevicesLabel: My devices
+requireTrustLabel: My devices only
+trustedDirectSendLabel: Direct send & clipboard sync across my devices
+errPeerUntrusted: Receiver declined or accepts My Devices only
 shareChooseTargetTitle: Send to device
 shareSummaryFiles: "{count} files"
 renamePlaceholder: Device name
+editAliasBtn: Rename
 saveBtn: Save
 savedNameToast: Device name updated
 manualConnectLabel: Direct Connect
+openManualConnectBtn: Connect via IP
 manualConnectPlaceholder: Enter LAN IP (e.g. 192.168.1.20)
 connectBtn: Connect
 connectingToast: Connecting to {addr}…
@@ -133,7 +136,7 @@ invalidAddrToast: Enter a valid IP address
 dropCardDragHint: Drag directly into any app
 receivingProgress: "Receiving {name} · {percent}%"
 portalDropTitle: Drop onto a device to send
-portalEmptySub: No trusted devices online
+portalEmptySub: No paired devices online
 portalLinkHint: Click to open in browser
 portalQuickLookBtn: Quick Look
 tempOpenBtn: Open 10m
@@ -156,7 +159,8 @@ clipResumeBtn: Resume
 peerReconnecting: Reconnecting
 peerSleeping: Asleep
 peerAwaitingTrust: Waiting
-trustRequestPeerTitle: "{peer} wants to be a trusted device"
+trustRequestPeerTitle: "{peer} wants to link as your device"
+incomingOfferPairTitle: "{peer} wants to link as your device"
 outboxWaitingSub: "Waiting for {peer} to wake"
 outboxWaitingSubSize: "Waiting for {peer} · {size}"
 clipSourceTag: Clipboard
@@ -175,10 +179,10 @@ incomingOfferPhotosTitle: "{count} photos from {peer}"
 incomingOfferFilesTitle: "{count} files from {peer}"
 incomingOfferOneFileTitle: "{name} from {peer}"
 acceptOfferBtn: Accept
-acceptAndTrustBtn: Trust & Accept
+acceptAndTrustBtn: Always Accept
 declineOfferBtn: Decline
 waitingPeerAccept: "Waiting for {peer}…"
-peerTrustedBadge: Trusted
+peerTrustedBadge: My Device
 peerNearbyBadge: Nearby
 errPeerDeclined: Receiver declined transfer
 grantRecentPhotosBtn: Show Recent Photos

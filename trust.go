@@ -242,6 +242,38 @@ func (a *airApp) untrustedPeersTracked() []airpipe.PeerInfo {
 	return out
 }
 
+func (a *airApp) wasUnpairedInSession(hexID string) bool {
+	a.trustMu.RLock()
+	v := a.unpairedInSession[hexID]
+	a.trustMu.RUnlock()
+	return v
+}
+
+func (a *airApp) isPeerOfferMuted(hexID string) bool {
+	a.trustMu.RLock()
+	v := a.mutedOfferPeers[hexID]
+	a.trustMu.RUnlock()
+	return v
+}
+
+func (a *airApp) recordPeerOfferDecline(hexID string) {
+	if hexID == "" {
+		return
+	}
+	a.trustMu.Lock()
+	if a.offerDeclineCount == nil {
+		a.offerDeclineCount = map[string]int{}
+	}
+	if a.mutedOfferPeers == nil {
+		a.mutedOfferPeers = map[string]bool{}
+	}
+	a.offerDeclineCount[hexID]++
+	if a.offerDeclineCount[hexID] >= 2 {
+		a.mutedOfferPeers[hexID] = true
+	}
+	a.trustMu.Unlock()
+}
+
 func (a *airApp) trustPeer(hexID, alias string) {
 	if hexID == "" {
 		return
@@ -249,6 +281,11 @@ func (a *airApp) trustPeer(hexID, alias string) {
 	if strings.TrimSpace(alias) == "" {
 		alias = shortPeerCode(hexID)
 	}
+	a.trustMu.Lock()
+	delete(a.unpairedInSession, hexID)
+	delete(a.mutedOfferPeers, hexID)
+	delete(a.offerDeclineCount, hexID)
+	a.trustMu.Unlock()
 	a.prefs.Update(func(p prefs) prefs {
 		next := make(map[string]string, len(p.TrustedPeers)+1)
 		maps.Copy(next, p.TrustedPeers)
@@ -273,10 +310,20 @@ func (a *airApp) trustPeer(hexID, alias string) {
 	a.onPeersUpdated(a.peers.GetUntracked())
 }
 
+func (a *airApp) requestPairPeer(hexID, alias string) {
+	a.trustPeer(hexID, alias)
+}
+
 func (a *airApp) untrustPeer(hexID string) {
 	if hexID == "" {
 		return
 	}
+	a.trustMu.Lock()
+	if a.unpairedInSession == nil {
+		a.unpairedInSession = map[string]bool{}
+	}
+	a.unpairedInSession[hexID] = true
+	a.trustMu.Unlock()
 	a.cx.CloseNotification("trust-req-" + hexID)
 	a.prefs.Update(func(p prefs) prefs {
 		if _, ok := p.TrustedPeers[hexID]; !ok {
@@ -473,8 +520,19 @@ func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 					Variant:  ui.ButtonPrimary,
 					Size:     btnSz,
 					Style:    btnStyle,
-					TextFunc: func() string { return locales.TrustBtn(cx) },
-					OnPress:  func() { a.trustPeer(hexID, peer.Alias) },
+					TextFunc: func() string {
+						if peer.TrustsMe {
+							return locales.PairAcceptBtn(cx)
+						}
+						return locales.TrustBtn(cx)
+					},
+					OnPress: func() {
+						if peer.TrustsMe {
+							a.trustPeer(hexID, peer.Alias)
+						} else {
+							a.requestPairPeer(hexID, peer.Alias)
+						}
+					},
 				},
 				ui.Button{
 					TestID:   "btn-ignore-" + hexID,
@@ -543,7 +601,7 @@ func (a *airApp) renderConnectedPeersTrustList(cx *core.Scope, m uiMetrics, peer
 				Size:     btnSz,
 				Style:    btnStyle,
 				TextFunc: func() string { return locales.TrustBtn(cx) },
-				OnPress:  func() { a.trustPeer(hexID, peer.Alias) },
+				OnPress:  func() { a.requestPairPeer(hexID, peer.Alias) },
 			})
 		}
 

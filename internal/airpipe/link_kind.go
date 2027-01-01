@@ -51,6 +51,22 @@ func isUSBForwardedPort(port int) bool {
 	return ok
 }
 
+// IsAuthenticatedUSBBridgePeer reports whether p is connected over an authorized
+// USB ADB loopback bridge (an explicit adbBridge forwarded port on desktop, or a
+// loopback adbd socket on a physical Android device). Unlike PeerLinkKind, it never
+// matches synthetic 127.0.0.1 sockets in desktop unit tests that did not pass through adbBridge.
+func IsAuthenticatedUSBBridgePeer(p PeerInfo) bool {
+	host := strings.TrimSpace(p.IP)
+	if i := strings.IndexByte(host, '%'); i >= 0 {
+		host = host[:i]
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return false
+	}
+	return isUSBForwardedPort(p.ListenPort) || runtime.GOOS == "android"
+}
+
 // PeerLinkKind classifies an active PeerSession's transport path for platform-differentiated UI cues:
 //   - LinkUSB:     wired USB ADB loopback tunnel (127.0.0.1 / ::1 via ADB forward or with an Android peer)
 //   - LinkDirect:  Apple Wireless Direct Link / Low-Latency WLAN peer-to-peer Wi-Fi (awdl* / llw*)
