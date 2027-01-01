@@ -161,53 +161,55 @@ func TestInAppLanguageSwitcherLiveUpdateAndSystemRestore(t *testing.T) {
 }
 
 func TestStoreListingsAndSiteDictionariesValid(t *testing.T) {
-	storeLocales := []string{"en-US", "en-GB", "es-MX", "zh-Hans", "zh-Hant", "ja", "ko", "de-DE", "fr-FR", "es-ES"}
-	type storeListing struct {
-		Title           string `yaml:"title"`
-		Subtitle        string `yaml:"subtitle"`
-		PromotionalText string `yaml:"promotional_text"`
-		Keywords        string `yaml:"keywords"`
-		Description     string `yaml:"description"`
-		AppStore        struct {
-			Screenshots map[string][]string `yaml:"screenshots"`
-		} `yaml:"app_store"`
-	}
+	if st, err := os.Stat("store"); err == nil && st.IsDir() {
+		storeLocales := []string{"en-US", "en-GB", "es-MX", "zh-Hans", "zh-Hant", "ja", "ko", "de-DE", "fr-FR", "es-ES"}
+		type storeListing struct {
+			Title           string `yaml:"title"`
+			Subtitle        string `yaml:"subtitle"`
+			PromotionalText string `yaml:"promotional_text"`
+			Keywords        string `yaml:"keywords"`
+			Description     string `yaml:"description"`
+			AppStore        struct {
+				Screenshots map[string][]string `yaml:"screenshots"`
+			} `yaml:"app_store"`
+		}
 
-	for _, loc := range storeLocales {
-		p := filepath.Join("store", loc, "listing.yaml")
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatalf("read %s: %v", p, err)
-		}
-		var item storeListing
-		if err := yaml.Unmarshal(raw, &item); err != nil {
-			t.Fatalf("parse %s: %v", p, err)
-		}
-		if n := utf8.RuneCountInString(strings.TrimSpace(item.Title)); n == 0 || n > 30 {
-			t.Errorf("%s title rune count = %d (%q), want 1..30", p, n, item.Title)
-		}
-		if n := utf8.RuneCountInString(strings.TrimSpace(item.Subtitle)); n == 0 || n > 30 {
-			t.Errorf("%s subtitle rune count = %d (%q), want 1..30", p, n, item.Subtitle)
-		}
-		if n := utf8.RuneCountInString(strings.TrimSpace(item.PromotionalText)); n == 0 || n > 170 {
-			t.Errorf("%s promotional_text rune count = %d, want 1..170", p, n)
-		}
-		if n := utf8.RuneCountInString(strings.TrimSpace(item.Keywords)); n == 0 || n > 100 {
-			t.Errorf("%s keywords rune count = %d (%q), want 1..100", p, n, item.Keywords)
-		}
-		if n := utf8.RuneCountInString(strings.TrimSpace(item.Description)); n < 100 || n > 4000 {
-			t.Errorf("%s description rune count = %d, want 100..4000", p, n)
-		}
-		for _, shotGroup := range []string{"APP_IPHONE_67", "APP_IPAD_PRO_3GEN_129"} {
-			shots := item.AppStore.Screenshots[shotGroup]
-			if len(shots) != 5 {
-				t.Errorf("%s screenshots[%s] count = %d, want 5", p, shotGroup, len(shots))
+		for _, loc := range storeLocales {
+			p := filepath.Join("store", loc, "listing.yaml")
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatalf("read %s: %v", p, err)
 			}
-			for _, rel := range shots {
-				shotPath := filepath.Join("store", loc, rel)
-				st, err := os.Stat(shotPath)
-				if err != nil || st.Size() < 10_000 {
-					t.Errorf("%s screenshot missing or too small: %s (%v)", p, shotPath, err)
+			var item storeListing
+			if err := yaml.Unmarshal(raw, &item); err != nil {
+				t.Fatalf("parse %s: %v", p, err)
+			}
+			if n := utf8.RuneCountInString(strings.TrimSpace(item.Title)); n == 0 || n > 30 {
+				t.Errorf("%s title rune count = %d (%q), want 1..30", p, n, item.Title)
+			}
+			if n := utf8.RuneCountInString(strings.TrimSpace(item.Subtitle)); n == 0 || n > 30 {
+				t.Errorf("%s subtitle rune count = %d (%q), want 1..30", p, n, item.Subtitle)
+			}
+			if n := utf8.RuneCountInString(strings.TrimSpace(item.PromotionalText)); n == 0 || n > 170 {
+				t.Errorf("%s promotional_text rune count = %d, want 1..170", p, n)
+			}
+			if n := utf8.RuneCountInString(strings.TrimSpace(item.Keywords)); n == 0 || n > 100 {
+				t.Errorf("%s keywords rune count = %d (%q), want 1..100", p, n, item.Keywords)
+			}
+			if n := utf8.RuneCountInString(strings.TrimSpace(item.Description)); n < 100 || n > 4000 {
+				t.Errorf("%s description rune count = %d, want 100..4000", p, n)
+			}
+			for _, shotGroup := range []string{"APP_IPHONE_67", "APP_IPAD_PRO_3GEN_129"} {
+				shots := item.AppStore.Screenshots[shotGroup]
+				if len(shots) != 5 {
+					t.Errorf("%s screenshots[%s] count = %d, want 5", p, shotGroup, len(shots))
+				}
+				for _, rel := range shots {
+					shotPath := filepath.Join("store", loc, rel)
+					st, err := os.Stat(shotPath)
+					if err != nil || st.Size() < 10_000 {
+						t.Errorf("%s screenshot missing or too small: %s (%v)", p, shotPath, err)
+					}
 				}
 			}
 		}

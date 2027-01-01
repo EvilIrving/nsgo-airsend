@@ -13,16 +13,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 MODE="${1:---check}"
-APPLE_ID="${NSGO_APPLE_ID:-894985722@qq.com}"
+APPLE_ID="${NSGO_APPLE_ID:-}"
 APPLE_TEAM="${NSGO_APPLE_DEVELOPER_TEAM:-}"
-APPLE_ISSUER="${NSGO_APP_STORE_ISSUER:-}"
-TEAM_KEY_ID="${NSGO_TEAM_KEY_ID:-}"
-TEAM_KEY_PATH="${NSGO_TEAM_KEY_PATH:-$HOME/Library/Developer/Apple/ascapi-.p8}"
-DIST_P12="${APPLE_DIST_P12:-$HOME/Library/Developer/Apple/Apple-Distribution-.p12}"
+APPLE_ISSUER="${NSGO_APP_STORE_ISSUER:-${ASC_ISSUER_ID:-}}"
+TEAM_KEY_ID="${NSGO_TEAM_KEY_ID:-${ASC_KEY_ID:-}}"
+TEAM_KEY_PATH="${NSGO_TEAM_KEY_PATH:-${ASC_PRIVATE_KEY_PATH:-}}"
+DIST_P12="${APPLE_DIST_P12:-}"
 DIST_CERT_ID="${APPLE_DIST_CERT_ID:-}"
-IOS_BUNDLE_ID="${NSGO_IOS_BUNDLE_ID:-cain.com.airsend}"
+IOS_BUNDLE_ID="${NSGO_IOS_BUNDLE_ID:-work.onecat.airsend}"
 IOS_APP_GROUP="group.${IOS_BUNDLE_ID}"
-ASC_APP_ID="${NSGO_ASC_APP_ID:-6852307996}"
+ASC_APP_ID="${NSGO_ASC_APP_ID:-${ASC_APP_ID:-}}"
 
 TEMP_KC=""
 ORIG_KEYCHAINS=()
@@ -146,7 +146,7 @@ build_and_sign() {
   local profile_dir="$HOME/Library/Caches/nsgo/signing/ios"
   mkdir -p "$profile_dir"
 
-  echo "== 1. 用 ADMIN Team API Key 签发绑定  证书与 ${IOS_APP_GROUP} 的描述文件 =="
+  echo "== 1. 用 ADMIN Team API Key 签发绑定 ${DIST_CERT_ID} 证书与 ${IOS_APP_GROUP} 的描述文件 =="
   (
     export ASC_KEY_ID="$TEAM_KEY_ID"
     export ASC_ISSUER_ID="$APPLE_ISSUER"

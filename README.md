@@ -143,7 +143,6 @@ Set `IOS_DEVICE` instead of passing `<device-udid>` if preferred. `IOS_TEAM_ID` 
 - `android/`: Android host manifest, Java bridge, and accessibility service for filling publish editors.
 - `resources/airsend-skill/`: bundled `SKILL.md` and `airsend-ctl`.
 - `locales/`: 8-language string catalogs (Simplified Chinese, Traditional Chinese, English, Japanese, Korean, German, French, and Spanish).
-- `store/`: App Store Connect listings, screenshots, and review metadata across 10 storefronts.
 - `site/`: static website sources for [airsend.onecat.work](https://airsend.onecat.work/).
 
 ## Privacy

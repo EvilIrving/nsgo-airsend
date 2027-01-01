@@ -144,7 +144,6 @@ IOS_IDENTITY="Apple Development: You (TEAMID)" \
 - `android/`：Android 宿主清单、Java 桥接与发布页无障碍服务。
 - `resources/airsend-skill/`：内置的 `SKILL.md` 与 `airsend-ctl`。
 - `locales/`：8 种语言（简中、繁中、英、日、韩、德、法、西）文案目录。
-- `store/`：10 个语种与地区的 App Store Connect 元数据、预览截图与审核说明。
 - `site/`：[airsend.onecat.work](https://airsend.onecat.work/) 8 语种静态站点源码。
 
 ## 隐私

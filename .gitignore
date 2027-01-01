@@ -21,6 +21,7 @@ coverage.out
 *.keystore
 *.pem
 *.key
+store/
 
 # Local agent harness state
 .agents/
