@@ -220,7 +220,12 @@ upload_and_submit() {
   echo "== 1. 上传 IPA 至 App Store Connect 并等待处理 =="
   go tool nsgo publish ios -uses-non-exempt-encryption=false "$IPA"
 
-  echo "== 2. 同步八语种元数据、80 张截图、免费无内购定价与 4+ 分级 =="
+  echo "== 2. 确保目标版本 ${VER} 已创建并同步八语种元数据、80 张截图、内购与 4+ 分级 =="
+  (
+    # shellcheck disable=SC1090
+    source "$HOME/.agents/skills/workbench/asc.env"
+    asc versions create --app "$ASC_APP_ID" --version "$VER" --platform IOS --if-exists skip >/dev/null
+  )
   if ! go tool nsgo publish -store appstore; then
     echo "  ! 全地区可用性写入受限（通常因 CHN 区需工信部 App 备案号），切换为除 CHN 外全部 174 个国家/地区重试..."
     # shellcheck disable=SC1090
