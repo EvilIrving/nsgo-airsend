@@ -5,7 +5,7 @@
 #   tools/ios-appstore.sh --check          # 离线校验 store/ 元数据、双端截图、隐私清单与测试套件
 #   tools/ios-appstore.sh --bootstrap-web  # 复用已登录的 Apple Web Session 创建 App 记录与 App Group（需先跑一次 nsgo publish apple login）
 #   tools/ios-appstore.sh --build-sign     # 注册 Bundle IDs、载入临时钥匙串 Distribution 证书、签发描述文件并打包签名 IPA
-#   tools/ios-appstore.sh --upload-submit  # 上传 IPA、同步双语元数据/20张截图/全球免费定价/年龄分级/App Privacy 并正式提审
+#   tools/ios-appstore.sh --upload-submit  # 上传 IPA、同步八语种元数据/80张截图/全球免费定价/年龄分级/App Privacy 并正式提审
 #   tools/ios-appstore.sh --all            # 依次执行 bootstrap-web -> build-sign -> upload-submit
 set -euo pipefail
 
@@ -69,7 +69,7 @@ check_offline() {
   go tool nsgo check -target ios,macos_arm64
   go tool nsgo test . ./internal/airpipe
 
-  echo "== 2. 离线校验 App Store 双语元数据、20 张 iPhone/iPad 截图与分级声明 =="
+  echo "== 2. 离线校验 App Store 八语种元数据、80 张 iPhone/iPad 截图与分级声明 =="
   go tool nsgo publish -store appstore -dry-run
 
   echo "== 3. 核验线上隐私说明与支持页 200 OK =="
@@ -220,7 +220,7 @@ upload_and_submit() {
   echo "== 1. 上传 IPA 至 App Store Connect 并等待处理 =="
   go tool nsgo publish ios -uses-non-exempt-encryption=false "$IPA"
 
-  echo "== 2. 同步双语元数据、20 张截图、免费无内购定价与 4+ 分级 =="
+  echo "== 2. 同步八语种元数据、80 张截图、免费无内购定价与 4+ 分级 =="
   if ! go tool nsgo publish -store appstore; then
     echo "  ! 全地区可用性写入受限（通常因 CHN 区需工信部 App 备案号），切换为除 CHN 外全部 174 个国家/地区重试..."
     # shellcheck disable=SC1090
