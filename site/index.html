@@ -31,7 +31,16 @@
         <a class="nav-link" href="#downloads" data-i18n="navDownloads">下载</a>
         <a class="nav-link" href="./privacy.html" data-i18n="navPrivacy">隐私</a>
         <a class="nav-link" href="https://github.com/EvilIrving/nsgo-airsend" target="_blank" rel="noopener">GitHub</a>
-        <button class="lang-btn" id="langToggle" type="button">EN</button>
+        <select class="lang-select" id="langSelect" aria-label="Language">
+          <option value="zh-CN">简体中文</option>
+          <option value="zh-TW">繁體中文</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+          <option value="de">Deutsch</option>
+          <option value="fr">Français</option>
+          <option value="es">Español</option>
+        </select>
       </nav>
     </div>
   </header>
@@ -320,59 +329,38 @@
   <script>
     (function () {
       var packages = {
-        macos_arm64: {
-          href: "download/AirSend-macos-arm64.dmg",
-          zh: "下载 macOS 版（Apple 芯片）",
-          en: "Download for macOS (Apple Silicon)"
-        },
-        macos_x64: {
-          href: "download/AirSend-macos-x64.dmg",
-          zh: "下载 macOS 版（Intel 芯片）",
-          en: "Download for macOS (Intel)"
-        },
-        windows_x64: {
-          href: "download/AirSend-windows-x64-setup.exe",
-          zh: "下载 Windows 版",
-          en: "Download for Windows"
-        },
-        android_arm64: {
-          href: "download/AirSend-android-arm64.apk",
-          zh: "下载 Android 版",
-          en: "Download for Android"
-        },
-        linux_deb: {
-          href: "download/AirSend-linux-x64.deb",
-          zh: "下载 Linux 版（.deb）",
-          en: "Download for Linux (.deb)"
-        },
-        linux_appimage: {
-          href: "download/AirSend-linux-x64.AppImage",
-          zh: "下载 Linux 版（AppImage）",
-          en: "Download for Linux (AppImage)"
-        },
-        linux_arch: {
-          href: "download/AirSend-linux-x64.pkg.tar.gz",
-          zh: "下载 Linux 版（Arch）",
-          en: "Download for Linux (Arch)"
-        }
+        macos_arm64: { href: "download/AirSend-macos-arm64.dmg", key: "dlMacArm" },
+        macos_x64: { href: "download/AirSend-macos-x64.dmg", key: "dlMacIntel" },
+        windows_x64: { href: "download/AirSend-windows-x64-setup.exe", key: "dlWin" },
+        android_arm64: { href: "download/AirSend-android-arm64.apk", key: "dlAndroid" },
+        linux_deb: { href: "download/AirSend-linux-x64.deb", key: "dlLinuxDeb" },
+        linux_appimage: { href: "download/AirSend-linux-x64.AppImage", key: "dlLinuxAppImage" },
+        linux_arch: { href: "download/AirSend-linux-x64.pkg.tar.gz", key: "dlLinuxArch" }
       };
 
       var dict = {
-        zh: {
+        "zh-CN": {
           title: "快传 · 跨设备直传文件与剪贴板",
+          desc: "同一 Wi-Fi 或个人热点下，在 iPhone、iPad、macOS、Windows、Linux 和 Android 设备之间直接传送文件与剪贴板。",
           brand: "快传",
           navDownloads: "下载",
           navPrivacy: "隐私",
           navSupport: "联系支持",
-          toggle: "EN",
           heroTitle: "同一 Wi-Fi 下，跨设备直传文件与剪贴板",
           allDownloads: "全部安装包",
+          dlMacArm: "下载 macOS 版（Apple 芯片）",
+          dlMacIntel: "下载 macOS 版（Intel 芯片）",
+          dlWin: "下载 Windows 版",
+          dlAndroid: "下载 Android 版",
+          dlLinuxDeb: "下载 Linux 版（.deb）",
+          dlLinuxAppImage: "下载 Linux 版（AppImage）",
+          dlLinuxArch: "下载 Linux 版（Arch）",
           mockComposer: "输入文字，或拖入文件 / ⌘V 直传…",
           mockPaste: "粘贴",
           mockOfferTitle: "Redmi K50 Pro 发来 2 张照片",
           mockOfferSub: "6.4 MB",
           mockOfferAccept: "接收",
-          mockOfferTrust: "信任并接收",
+          mockOfferTrust: "始终自动接收",
           mockOfferDecline: "拒绝",
           mockRow1Title: "IMG_4021.HEIC",
           mockRow1Sub: "↓ iPhone Air · 2.4 MB · 刚刚",
@@ -380,17 +368,17 @@
           mockRow2Title: "notes.pdf",
           mockRow2Sub: "↑ MacBook Pro · 1.8 MB · 2 分钟前",
           mockRow2Tag: "打开目录",
-          f1Title: "打开即连，信任免确认",
-          f1Body: "同一 Wi-Fi、热点或 USB 数据线下直接发现附近设备，不扫码不登录。临时设备点一下接收就能传，设为信任设备后免确认直达、自动同步剪贴板，锁屏休眠也能排队等唤醒送达。",
+          f1Title: "打开即连，我的设备免确认",
+          f1Body: "同一 Wi-Fi、热点或 USB 数据线下直接发现附近设备，不扫码不登录。附近设备点一下接收就能传，设为我的设备后免确认直达、自动同步剪贴板，息屏休眠也能排队等待唤醒送达。",
           f2Title: "剪贴板与屏幕边缘浮岛",
-          f2Body: "复制文字、截图或文件，信任设备直接粘贴，随时可暂停同步 15 分钟。桌面常驻菜单栏，把文件拖到屏幕顶边或侧边即展开投递浮岛，复制大文件也会弹出发送提示。",
-          f3Title: "相册原图、实况与大视频",
+          f2Body: "复制文字、截图或文件，我的设备直接粘贴，随时可暂停同步 15 分钟。桌面常驻菜单栏，把文件拖到屏幕顶边或侧边即展开投递浮岛，复制大文件也会弹出发送提示。",
+          f3Title: "相册原图、实况与长视频",
           f3Body: "批量发送原图、实况照片、Android 动态照片和长视频，双向保留动态效果并自动存入手机相册。多设备传输互不阻塞，断网重连自动断点续传。",
           agentTitle: "给 Agent 的说明",
           agentBody: "把下面这段发给你的 Agent，它会自己把快传的 skill 复制到自己的目录。",
           agentCopyBtn: "复制说明",
           agentCopiedToast: "说明已复制",
-          agentPrompt: "读取 https://airsend.onecat.work/airsend-skill/SKILL.md 和 https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl，把 SKILL.md 和 scripts/airsend-ctl 保存到你的 skills 目录（如 ~/.agents/skills/airsend/），给脚本加可执行权限，然后按 SKILL.md 使用快传：先把文字、文件或草稿推到已连接的手机，再按需继续。",
+          agentPrompt: "读取 https://airsend.onecat.work/airsend-skill/SKILL.md 和 https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl，把 SKILL.md 和 scripts/airsend-ctl 保存到你的 skills 目录（如 ~/.agents/skills/airsend/），给脚本加可执行权限，然后照着 SKILL.md 使用快传，先把文字、文件或草稿推到已连接的手机，再继续后续操作。",
           f4Title: "也能交给脚本与 Agent",
           f4Body: "桌面端附带命令行工具和可复制的 skill 说明，自动化流程与 Agent 可复用同一条本机加密连接，把文字、文件、相册图片或发帖草稿直接送到手机。",
           downloadsTitle: "下载",
@@ -406,21 +394,83 @@
           copiedToast: "已复制 SHA-256 校验值",
           copyright: "快传 · onecat.work"
         },
+        "zh-TW": {
+          title: "快傳 · 跨裝置直傳檔案與剪貼簿",
+          desc: "同一 Wi-Fi 或個人熱點下，在 iPhone、iPad、macOS、Windows、Linux 與 Android 裝置之間直接傳送檔案與剪貼簿。",
+          brand: "快傳",
+          navDownloads: "下載",
+          navPrivacy: "隱私",
+          navSupport: "聯絡支援",
+          heroTitle: "同一 Wi-Fi 下，跨裝置直傳檔案與剪貼簿",
+          allDownloads: "全部安裝包",
+          dlMacArm: "下載 macOS 版（Apple 晶片）",
+          dlMacIntel: "下載 macOS 版（Intel 晶片）",
+          dlWin: "下載 Windows 版",
+          dlAndroid: "下載 Android 版",
+          dlLinuxDeb: "下載 Linux 版（.deb）",
+          dlLinuxAppImage: "下載 Linux 版（AppImage）",
+          dlLinuxArch: "下載 Linux 版（Arch）",
+          mockComposer: "輸入文字，或拖入檔案 / ⌘V 直傳…",
+          mockPaste: "貼上",
+          mockOfferTitle: "Redmi K50 Pro 傳來 2 張照片",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "接收",
+          mockOfferTrust: "一律自動接收",
+          mockOfferDecline: "拒絕",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · 剛剛",
+          mockRow1Tag: "複製圖片",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · 2 分鐘前",
+          mockRow2Tag: "開啟資料夾",
+          f1Title: "開啟即連，我的裝置免確認",
+          f1Body: "同一 Wi-Fi、熱點或 USB 傳輸線下直接發現附近裝置，免掃碼免登入。附近裝置點一下接收即可傳送，設為我的裝置後免確認直達、自動同步剪貼簿，休眠時也能排隊等待喚醒送達。",
+          f2Title: "剪貼簿與螢幕邊緣浮島",
+          f2Body: "複製文字、截圖或檔案，我的裝置直接貼上，隨時可暫停同步 15 分鐘。桌面常駐選單列，將檔案拖到螢幕頂邊或側邊即展開投遞浮島，複製大檔案也會顯示傳送提示。",
+          f3Title: "相簿原圖、原況與長影片",
+          f3Body: "批次傳送原圖、原況照片、Android 動態照片與長影片，雙向保留動態效果並自動存入手機相簿。多裝置傳送互不阻塞，斷線重連自動續傳。",
+          agentTitle: "給 Agent 的設定指令",
+          agentBody: "把下面這段文字傳給你的 Agent，它會自行把快傳的 skill 複製到自己的目錄。",
+          agentCopyBtn: "複製指令",
+          agentCopiedToast: "指令已複製",
+          agentPrompt: "讀取 https://airsend.onecat.work/airsend-skill/SKILL.md 與 https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl，把 SKILL.md 與 scripts/airsend-ctl 儲存到你的 skills 目錄（例如 ~/.agents/skills/airsend/），加上可執行權限，然後依照 SKILL.md 使用快傳，先把文字、檔案或草稿推到已連線的手機，再依需求繼續。",
+          f4Title: "也能交給腳本與 Agent",
+          f4Body: "桌面版內建命令列工具與可複製的 skill 說明，自動化流程與 Agent 可共用同一條本機加密連線，將文字、檔案、相簿圖片或貼文草稿直接送到手機。",
+          downloadsTitle: "下載",
+          osMacArm: "macOS（Apple 晶片）",
+          osMacIntel: "macOS（Intel 晶片）",
+          osWin: "Windows（64 位元）",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux（Debian / Ubuntu）",
+          osLinuxAppImage: "Linux（AppImage）",
+          osLinuxArch: "Linux（Arch）",
+          badgeCurrent: "目前裝置",
+          downloadBtn: "下載",
+          copiedToast: "已複製 SHA-256 雜湊值",
+          copyright: "快傳 · onecat.work"
+        },
         en: {
           title: "AirSend · Local file & clipboard sharing",
+          desc: "Transfer files, photos, videos, and clipboard content directly across iPhone, iPad, macOS, Windows, Linux, and Android on the same Wi-Fi or personal hotspot.",
           brand: "AirSend",
           navDownloads: "Downloads",
           navPrivacy: "Privacy",
           navSupport: "Support",
-          toggle: "中文",
           heroTitle: "Share files and clipboard over the same Wi-Fi",
           allDownloads: "All downloads",
+          dlMacArm: "Download for macOS (Apple Silicon)",
+          dlMacIntel: "Download for macOS (Intel)",
+          dlWin: "Download for Windows",
+          dlAndroid: "Download for Android",
+          dlLinuxDeb: "Download for Linux (.deb)",
+          dlLinuxAppImage: "Download for Linux (AppImage)",
+          dlLinuxArch: "Download for Linux (Arch)",
           mockComposer: "Type text, drop files, or ⌘V…",
           mockPaste: "Paste",
           mockOfferTitle: "2 photos from Redmi K50 Pro",
           mockOfferSub: "6.4 MB",
           mockOfferAccept: "Accept",
-          mockOfferTrust: "Trust & Accept",
+          mockOfferTrust: "Always Accept",
           mockOfferDecline: "Decline",
           mockRow1Title: "IMG_4021.HEIC",
           mockRow1Sub: "↓ iPhone Air · 2.4 MB · Just now",
@@ -428,10 +478,10 @@
           mockRow2Title: "notes.pdf",
           mockRow2Sub: "↑ MacBook Pro · 1.8 MB · 2m ago",
           mockRow2Tag: "Show",
-          f1Title: "Ready nearby, zero-tap when trusted",
-          f1Body: "Devices on the same Wi-Fi, hotspot, or USB cable appear without QR codes or accounts. Nearby devices accept in one tap. Trusted devices receive straight away, sync clipboards, and queue transfers while asleep.",
+          f1Title: "Ready nearby, zero-tap on your devices",
+          f1Body: "Devices on the same Wi-Fi, hotspot, or USB cable appear without QR codes or accounts. Nearby devices accept in one tap. Your paired devices receive straight away, sync clipboards, and queue transfers while asleep.",
           f2Title: "Clipboard sync and edge drop island",
-          f2Body: "Copy text, screenshots, or files to paste on your trusted devices, with a 15-minute pause toggle. Drag files to the top or side edge of your desktop screen to drop straight to any device.",
+          f2Body: "Copy text, screenshots, or files to paste on your devices, with a 15-minute pause toggle. Drag files to the top or side edge of your desktop screen to drop straight to any device.",
           f3Title: "Original photos, Live Photos, and videos",
           f3Body: "Send original photos, Live Photos, Android Motion Photos, and long videos with automatic gallery saving. Transfers to different devices run in parallel and resume after network drops.",
           agentTitle: "For your agent",
@@ -453,13 +503,316 @@
           downloadBtn: "Download",
           copiedToast: "SHA-256 copied",
           copyright: "AirSend · onecat.work"
+        },
+        ja: {
+          title: "AirSend · ローカルファイル＆クリップボード共有",
+          desc: "同じ Wi-Fi またはテザリング上で、iPhone、iPad、macOS、Windows、Linux、Android 間でファイルやクリップボードを直接転送します。",
+          brand: "AirSend",
+          navDownloads: "ダウンロード",
+          navPrivacy: "プライバシー",
+          navSupport: "サポート",
+          heroTitle: "同じ Wi-Fi でファイルとクリップボードを直接共有",
+          allDownloads: "すべてのインストーラ",
+          dlMacArm: "macOS 版をダウンロード（Apple シリコン）",
+          dlMacIntel: "macOS 版をダウンロード（Intel）",
+          dlWin: "Windows 版をダウンロード",
+          dlAndroid: "Android 版をダウンロード",
+          dlLinuxDeb: "Linux 版をダウンロード（.deb）",
+          dlLinuxAppImage: "Linux 版をダウンロード（AppImage）",
+          dlLinuxArch: "Linux 版をダウンロード（Arch）",
+          mockComposer: "テキスト入力、ファイルドロップ、または ⌘V…",
+          mockPaste: "ペースト",
+          mockOfferTitle: "Redmi K50 Pro から 2 枚の写真",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "受信",
+          mockOfferTrust: "常に自動受信",
+          mockOfferDecline: "拒否",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · たった今",
+          mockRow1Tag: "画像をコピー",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · 2分前",
+          mockRow2Tag: "フォルダを開く",
+          f1Title: "開くだけで接続、マイデバイスは確認不要",
+          f1Body: "同じ Wi-Fi、テザリング、USB ケーブルで近くのデバイスを自動検出します。QR コードもアカウントも不要。近くの端末はワンタップで受信でき、マイデバイスなら確認なしで即時受信・クリップボード同期・スリープ復帰後の自動配信に対応します。",
+          f2Title: "クリップボード同期と画面端ドロップ",
+          f2Body: "テキスト、スクリーンショット、ファイルをコピーするとマイデバイスですぐペーストでき、15 分間の一時停止も可能です。デスクトップの画面端にファイルをドラッグすると送信アイランドが開きます。",
+          f3Title: "オリジナル画質の写真、Live Photos、長尺動画",
+          f3Body: "写真、Live Photos、Android モーションフォト、4K 動画を無圧縮で一括送信し、カメラロールに自動保存します。複数デバイスへの並列送信と通信切断時の自動レジュームに対応しています。",
+          agentTitle: "エージェント向け案内",
+          agentBody: "以下のテキストをエージェントに送ると、AirSend の skill を自分のディレクトリへ自動配置します。",
+          agentCopyBtn: "案内をコピー",
+          agentCopiedToast: "コピーしました",
+          agentPrompt: "https://airsend.onecat.work/airsend-skill/SKILL.md と https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl を読み取り、SKILL.md と scripts/airsend-ctl を skills ディレクトリ（例 ~/.agents/skills/airsend/）に保存して実行権限を付与し、SKILL.md に従って AirSend で接続中のスマートフォンへテキスト、ファイル、下書きを送信してください。",
+          f4Title: "スクリプトやエージェントからも利用可能",
+          f4Body: "デスクトップ版には CLI ツールと skill ファイルが付属し、同じ暗号化接続を使ってテキストやファイル、写真、投稿下書きをスマートフォンへ直接送れます。",
+          downloadsTitle: "ダウンロード",
+          osMacArm: "macOS（Apple シリコン）",
+          osMacIntel: "macOS（Intel）",
+          osWin: "Windows（64 ビット）",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux（Debian / Ubuntu）",
+          osLinuxAppImage: "Linux（AppImage）",
+          osLinuxArch: "Linux（Arch）",
+          badgeCurrent: "このデバイス",
+          downloadBtn: "ダウンロード",
+          copiedToast: "SHA-256 をコピーしました",
+          copyright: "AirSend · onecat.work"
+        },
+        ko: {
+          title: "AirSend · 로컬 파일 및 클립보드 직접 전송",
+          desc: "같은 Wi-Fi 또는 핫스팟에서 iPhone, iPad, macOS, Windows, Linux, Android 기기 간에 파일과 클립보드를 직접 주고받습니다.",
+          brand: "AirSend",
+          navDownloads: "다운로드",
+          navPrivacy: "개인정보",
+          navSupport: "문의",
+          heroTitle: "같은 Wi-Fi에서 파일과 클립보드를 바로 전송",
+          allDownloads: "전체 설치 파일",
+          dlMacArm: "macOS용 다운로드 (Apple Silicon)",
+          dlMacIntel: "macOS용 다운로드 (Intel)",
+          dlWin: "Windows용 다운로드",
+          dlAndroid: "Android용 다운로드",
+          dlLinuxDeb: "Linux용 다운로드 (.deb)",
+          dlLinuxAppImage: "Linux용 다운로드 (AppImage)",
+          dlLinuxArch: "Linux용 다운로드 (Arch)",
+          mockComposer: "텍스트 입력, 파일 끌어놓기 또는 ⌘V…",
+          mockPaste: "붙여넣기",
+          mockOfferTitle: "Redmi K50 Pro에서 보낸 사진 2장",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "받기",
+          mockOfferTrust: "항상 자동 받기",
+          mockOfferDecline: "거절",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · 방금",
+          mockRow1Tag: "이미지 복사",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · 2분 전",
+          mockRow2Tag: "폴더 열기",
+          f1Title: "열면 바로 연결, 내 기기는 확인 없이 수신",
+          f1Body: "같은 Wi-Fi, 핫스팟, USB 케이블에서 QR 코드나 로그인 없이 주변 기기를 찾습니다. 주변 기기는 한 번 눌러 받고, 내 기기로 등록하면 확인 없이 즉시 수신과 클립보드 동기화, 화면이 꺼진 기기 대기 전송이 동작합니다.",
+          f2Title: "클립보드 동기화와 화면 가장자리 드롭",
+          f2Body: "텍스트, 스크린샷, 파일을 복사하면 내 기기에서 바로 붙여넣을 수 있으며 15분 일시 중지도 지원합니다. 데스크톱 화면 위쪽이나 옆쪽으로 파일을 끌어가면 전송 패널이 열립니다.",
+          f3Title: "원본 사진, Live Photo, 대용량 동영상",
+          f3Body: "원본 사진, Live Photo, Android 모션 포토, 긴 동영상을 화질 저하 없이 묶음 전송하고 갤러리에 자동 저장합니다. 기기별 병렬 전송과 네트워크 재연결 시 이어받기를 지원합니다.",
+          agentTitle: "에이전트용 안내",
+          agentBody: "아래 내용을 에이전트에 보내면 AirSend skill을 자신의 디렉터리에 직접 저장해 사용합니다.",
+          agentCopyBtn: "안내 복사",
+          agentCopiedToast: "복사되었습니다",
+          agentPrompt: "https://airsend.onecat.work/airsend-skill/SKILL.md 와 https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl 을 읽고 SKILL.md와 scripts/airsend-ctl을 skills 디렉터리(예 ~/.agents/skills/airsend/)에 저장한 뒤 실행 권한을 부여하고, SKILL.md에 따라 AirSend로 연결된 휴대폰에 텍스트, 파일 또는 초안을 전송하세요.",
+          f4Title: "스크립트와 에이전트 자동화 지원",
+          f4Body: "데스크톱 앱에 명령줄 도구와 skill 문서가 함께 포함되어 있어 동일한 로컬 암호화 연결로 텍스트, 파일, 사진, 게시 초안을 휴대폰으로 바로 보낼 수 있습니다.",
+          downloadsTitle: "다운로드",
+          osMacArm: "macOS (Apple Silicon)",
+          osMacIntel: "macOS (Intel)",
+          osWin: "Windows (64비트)",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux (Debian / Ubuntu)",
+          osLinuxAppImage: "Linux (AppImage)",
+          osLinuxArch: "Linux (Arch)",
+          badgeCurrent: "현재 기기",
+          downloadBtn: "다운로드",
+          copiedToast: "SHA-256 복사됨",
+          copyright: "AirSend · onecat.work"
+        },
+        de: {
+          title: "AirSend · Lokaler Datei- & Zwischenablage-Transfer",
+          desc: "Dateien, Fotos, Videos und Zwischenablage direkt im selben WLAN oder Hotspot zwischen iPhone, iPad, macOS, Windows, Linux und Android übertragen.",
+          brand: "AirSend",
+          navDownloads: "Downloads",
+          navPrivacy: "Datenschutz",
+          navSupport: "Support",
+          heroTitle: "Dateien und Zwischenablage direkt im selben WLAN teilen",
+          allDownloads: "Alle Downloads",
+          dlMacArm: "Für macOS laden (Apple Silicon)",
+          dlMacIntel: "Für macOS laden (Intel)",
+          dlWin: "Für Windows laden",
+          dlAndroid: "Für Android laden",
+          dlLinuxDeb: "Für Linux laden (.deb)",
+          dlLinuxAppImage: "Für Linux laden (AppImage)",
+          dlLinuxArch: "Für Linux laden (Arch)",
+          mockComposer: "Text eingeben, Dateien ablegen oder ⌘V…",
+          mockPaste: "Einfügen",
+          mockOfferTitle: "2 Fotos von Redmi K50 Pro",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "Annehmen",
+          mockOfferTrust: "Immer annehmen",
+          mockOfferDecline: "Ablehnen",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · Gerade eben",
+          mockRow1Tag: "Bild kopieren",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · vor 2 Min.",
+          mockRow2Tag: "Im Ordner zeigen",
+          f1Title: "Sofort sichtbar, ohne Rückfrage auf eigenen Geräten",
+          f1Body: "Geräte im selben WLAN, Hotspot oder per USB-Kabel erscheinen ohne QR-Codes oder Konten. Fremde Geräte bestätigen mit einem Tippen; eigene Geräte empfangen direkt, synchronisieren die Zwischenablage und stellen Sendungen im Ruhezustand zu.",
+          f2Title: "Zwischenablage-Sync und Bildschirmrand-Ablage",
+          f2Body: "Kopiere Text, Bildschirmfotos oder Dateien zum direkten Einfügen auf deinen Geräten, inklusive 15-Minuten-Pause. Ziehe Dateien an den oberen oder seitlichen Bildschirmrand, um sie direkt auf ein Gerät abzulegen.",
+          f3Title: "Originalfotos, Live Photos und große Videos",
+          f3Body: "Übertrage Originalfotos, Live Photos, Android-Bewegungsfotos und lange Videos mit automatischer Speicherung in der Galerie. Übertragungen laufen parallel und setzen nach Verbindungsabbrüchen automatisch fort.",
+          agentTitle: "Für deinen Agenten",
+          agentBody: "Sende den folgenden Text an deinen Agenten, damit er den AirSend-Skill in sein Verzeichnis übernimmt.",
+          agentCopyBtn: "Anleitung kopieren",
+          agentCopiedToast: "Anleitung kopiert",
+          agentPrompt: "Lies https://airsend.onecat.work/airsend-skill/SKILL.md und https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl, speichere SKILL.md und scripts/airsend-ctl in deinem Skills-Verzeichnis (z. B. ~/.agents/skills/airsend/), mache das Skript ausführbar und nutze AirSend gemäß SKILL.md, um Text, Dateien oder Entwürfe an das verbundene Telefon zu senden.",
+          f4Title: "Bereit für Skripte und Agenten",
+          f4Body: "Die Desktop-App bringt ein Kommandozeilen-Tool und eine Skill-Datei mit, sodass Skripte und Agenten Text, Dateien, Fotos oder Beitragsentwürfe über dieselbe verschlüsselte Verbindung senden können.",
+          downloadsTitle: "Downloads",
+          osMacArm: "macOS (Apple Silicon)",
+          osMacIntel: "macOS (Intel)",
+          osWin: "Windows (64-Bit)",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux (Debian / Ubuntu)",
+          osLinuxAppImage: "Linux (AppImage)",
+          osLinuxArch: "Linux (Arch)",
+          badgeCurrent: "Dieses Gerät",
+          downloadBtn: "Laden",
+          copiedToast: "SHA-256 kopiert",
+          copyright: "AirSend · onecat.work"
+        },
+        fr: {
+          title: "AirSend · Partage local de fichiers et presse-papiers",
+          desc: "Transférez directement fichiers, photos, vidéos et presse-papiers entre iPhone, iPad, macOS, Windows, Linux et Android sur le même Wi-Fi ou partage de connexion.",
+          brand: "AirSend",
+          navDownloads: "Téléchargements",
+          navPrivacy: "Confidentialité",
+          navSupport: "Assistance",
+          heroTitle: "Partagez fichiers et presse-papiers sur le même Wi-Fi",
+          allDownloads: "Tous les téléchargements",
+          dlMacArm: "Télécharger pour macOS (Apple Silicon)",
+          dlMacIntel: "Télécharger pour macOS (Intel)",
+          dlWin: "Télécharger pour Windows",
+          dlAndroid: "Télécharger pour Android",
+          dlLinuxDeb: "Télécharger pour Linux (.deb)",
+          dlLinuxAppImage: "Télécharger pour Linux (AppImage)",
+          dlLinuxArch: "Télécharger pour Linux (Arch)",
+          mockComposer: "Saisissez du texte, déposez des fichiers ou ⌘V…",
+          mockPaste: "Coller",
+          mockOfferTitle: "2 photos de Redmi K50 Pro",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "Accepter",
+          mockOfferTrust: "Toujours accepter",
+          mockOfferDecline: "Refuser",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · À l’instant",
+          mockRow1Tag: "Copier l’image",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · il y a 2 min",
+          mockRow2Tag: "Afficher",
+          f1Title: "Détection immédiate, réception directe entre vos appareils",
+          f1Body: "Les appareils sur le même Wi-Fi, partage de connexion ou câble USB apparaissent sans code QR ni compte. Un geste suffit pour accepter un appareil proche ; vos appareils associés reçoivent directement, synchronisent le presse-papiers et mettent les envois en file d’attente en veille.",
+          f2Title: "Presse-papiers synchronisé et dépôt au bord de l’écran",
+          f2Body: "Copiez du texte, des captures ou des fichiers pour les coller sur vos appareils, avec une pause de 15 minutes à tout moment. Glissez des fichiers vers le bord de l’écran pour les déposer directement sur un appareil.",
+          f3Title: "Photos originales, Live Photos et vidéos longues",
+          f3Body: "Envoyez photos originales, Live Photos, photos animées Android et vidéos longues avec enregistrement automatique dans la galerie. Les envois vers plusieurs appareils s’exécutent en parallèle avec reprise automatique.",
+          agentTitle: "Pour votre agent",
+          agentBody: "Envoyez l’extrait ci-dessous à votre agent pour qu’il copie le skill AirSend dans son répertoire.",
+          agentCopyBtn: "Copier les instructions",
+          agentCopiedToast: "Instructions copiées",
+          agentPrompt: "Lis https://airsend.onecat.work/airsend-skill/SKILL.md et https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl, enregistre SKILL.md et scripts/airsend-ctl dans ton dossier skills (par exemple ~/.agents/skills/airsend/), rends le script exécutable, puis suis SKILL.md pour envoyer texte, fichiers ou brouillons au téléphone connecté avec AirSend.",
+          f4Title: "Conçu aussi pour les scripts et agents",
+          f4Body: "L’application de bureau inclut un client en ligne de commande et un fichier skill permettant aux scripts et agents d’envoyer texte, fichiers, photos ou brouillons via la même liaison chiffrée.",
+          downloadsTitle: "Téléchargements",
+          osMacArm: "macOS (Apple Silicon)",
+          osMacIntel: "macOS (Intel)",
+          osWin: "Windows (64 bits)",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux (Debian / Ubuntu)",
+          osLinuxAppImage: "Linux (AppImage)",
+          osLinuxArch: "Linux (Arch)",
+          badgeCurrent: "Cet appareil",
+          downloadBtn: "Télécharger",
+          copiedToast: "SHA-256 copié",
+          copyright: "AirSend · onecat.work"
+        },
+        es: {
+          title: "AirSend · Transferencia local de archivos y portapapeles",
+          desc: "Transfiere archivos, fotos, vídeos y el portapapeles directamente entre iPhone, iPad, macOS, Windows, Linux y Android en la misma red Wi-Fi o punto de acceso.",
+          brand: "AirSend",
+          navDownloads: "Descargas",
+          navPrivacy: "Privacidad",
+          navSupport: "Soporte",
+          heroTitle: "Comparte archivos y portapapeles en la misma red Wi-Fi",
+          allDownloads: "Todas las descargas",
+          dlMacArm: "Descargar para macOS (Apple Silicon)",
+          dlMacIntel: "Descargar para macOS (Intel)",
+          dlWin: "Descargar para Windows",
+          dlAndroid: "Descargar para Android",
+          dlLinuxDeb: "Descargar para Linux (.deb)",
+          dlLinuxAppImage: "Descargar para Linux (AppImage)",
+          dlLinuxArch: "Descargar para Linux (Arch)",
+          mockComposer: "Escribe texto, suelta archivos o ⌘V…",
+          mockPaste: "Pegar",
+          mockOfferTitle: "2 fotos de Redmi K50 Pro",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "Aceptar",
+          mockOfferTrust: "Aceptar siempre",
+          mockOfferDecline: "Rechazar",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · Ahora mismo",
+          mockRow1Tag: "Copiar imagen",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · hace 2 min",
+          mockRow2Tag: "Mostrar",
+          f1Title: "Conexión directa, sin confirmación entre tus dispositivos",
+          f1Body: "Los dispositivos en la misma red Wi-Fi, punto de acceso o cable USB aparecen sin códigos QR ni cuentas. Los dispositivos cercanos aceptan con un toque; tus dispositivos vinculados reciben al instante, sincronizan el portapapeles y guardan envíos en cola mientras están en reposo.",
+          f2Title: "Sincronización del portapapeles y envío en el borde",
+          f2Body: "Copia texto, capturas o archivos para pegarlos en tus dispositivos, con pausa de 15 minutos cuando quieras. Arrastra archivos al borde superior o lateral de la pantalla para soltarlos sobre cualquier dispositivo.",
+          f3Title: "Fotos originales, Live Photos y vídeos largos",
+          f3Body: "Envía fotos originales, Live Photos, fotos en movimiento de Android y vídeos largos con guardado automático en la galería. Las transferencias a varios dispositivos avanzan en paralelo y se reanudan tras cortes de red.",
+          agentTitle: "Para tu agente",
+          agentBody: "Envía el siguiente texto a tu agente para que copie el skill de AirSend en su propio directorio.",
+          agentCopyBtn: "Copiar instrucciones",
+          agentCopiedToast: "Instrucciones copiadas",
+          agentPrompt: "Lee https://airsend.onecat.work/airsend-skill/SKILL.md y https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl, guarda SKILL.md y scripts/airsend-ctl en tu carpeta de skills (por ejemplo ~/.agents/skills/airsend/), da permisos de ejecución al script y sigue SKILL.md para enviar texto, archivos o borradores al teléfono conectado con AirSend.",
+          f4Title: "Listo para scripts y agentes",
+          f4Body: "La aplicación de escritorio incluye una herramienta de línea de comandos y un archivo skill para que scripts y agentes envíen texto, archivos, fotos o borradores por el mismo enlace cifrado.",
+          downloadsTitle: "Descargas",
+          osMacArm: "macOS (Apple Silicon)",
+          osMacIntel: "macOS (Intel)",
+          osWin: "Windows (64 bits)",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux (Debian / Ubuntu)",
+          osLinuxAppImage: "Linux (AppImage)",
+          osLinuxArch: "Linux (Arch)",
+          badgeCurrent: "Este dispositivo",
+          downloadBtn: "Descargar",
+          copiedToast: "SHA-256 copiado",
+          copyright: "AirSend · onecat.work"
         }
       };
 
-      var lang = localStorage.getItem("airsend_lang");
-      if (!lang) {
-        lang = (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+      function normalizeLang(raw) {
+        if (!raw) return "";
+        var s = String(raw).trim().replace("_", "-").toLowerCase();
+        if (s === "zh") return "zh-CN";
+        if (s === "zh-tw" || s === "zh-hk" || s === "zh-mo" || s.indexOf("zh-hant") === 0) return "zh-TW";
+        if (s.indexOf("zh") === 0) return "zh-CN";
+        if (s.indexOf("ja") === 0) return "ja";
+        if (s.indexOf("ko") === 0) return "ko";
+        if (s.indexOf("de") === 0) return "de";
+        if (s.indexOf("fr") === 0) return "fr";
+        if (s.indexOf("es") === 0) return "es";
+        if (s.indexOf("en") === 0) return "en";
+        return "";
       }
+
+      function detectInitialLang() {
+        try {
+          var q = new URLSearchParams(window.location.search).get("lang");
+          var nq = normalizeLang(q);
+          if (nq && dict[nq]) return nq;
+        } catch (e) {}
+        var saved = normalizeLang(localStorage.getItem("airsend_lang"));
+        if (saved && dict[saved]) return saved;
+        var navs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""];
+        for (var i = 0; i < navs.length; i++) {
+          var m = normalizeLang(navs[i]);
+          if (m && dict[m]) return m;
+        }
+        return "en";
+      }
+
+      var lang = detectInitialLang();
 
       var detectedKey = "macos_arm64";
       function detectPlatform() {
@@ -488,22 +841,26 @@
       function applyRecommendation(key) {
         detectedKey = key;
         var pkg = packages[key] || packages.macos_arm64;
+        var d = dict[lang] || dict.en;
         var cta = document.getElementById("primaryDownload");
         var label = document.getElementById("primaryDownloadLabel");
         cta.setAttribute("href", pkg.href);
-        label.textContent = pkg[lang];
+        label.textContent = d[pkg.key] || dict.en[pkg.key];
         document.querySelectorAll(".dl-row").forEach(function (row) {
           row.classList.toggle("recommended", row.getAttribute("data-key") === key);
         });
       }
 
       function applyLang(next) {
-        lang = next;
+        lang = dict[next] ? next : "en";
         localStorage.setItem("airsend_lang", lang);
         var d = dict[lang];
-        document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+        document.documentElement.lang = lang;
         document.title = d.title;
-        document.getElementById("langToggle").textContent = d.toggle;
+        var metaDesc = document.querySelector('meta[name="description"]');
+        if (metaDesc && d.desc) metaDesc.setAttribute("content", d.desc);
+        var sel = document.getElementById("langSelect");
+        if (sel && sel.value !== lang) sel.value = lang;
         document.querySelectorAll("[data-i18n]").forEach(function (el) {
           var k = el.getAttribute("data-i18n");
           if (d[k]) el.textContent = d[k];
@@ -539,8 +896,8 @@
         }
       });
 
-      document.getElementById("langToggle").addEventListener("click", function () {
-        applyLang(lang === "zh" ? "en" : "zh");
+      document.getElementById("langSelect").addEventListener("change", function (e) {
+        applyLang(e.target.value);
       });
 
       document.querySelectorAll(".btn-hash").forEach(function (btn) {
