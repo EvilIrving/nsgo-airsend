@@ -186,10 +186,25 @@ func desktopPortalPanelOptions(osKind core.OS, monitors []core.DisplayInfo) desk
 	return desktopPortalPanelOptionsAt(osKind, monitors, nil, true)
 }
 
+func portalShadowPaddingFor(osKind core.OS, notchH core.Points) core.Edges {
+	if osKind == core.OSMacOS && notchH > 0 {
+		// Physically fused into the MacBook hardware notch: zero outer shadow and zero
+		// transparent click-stealing padding beside menu-bar items or browser tabs.
+		return core.Edges{}
+	}
+	if osKind == core.OSMacOS {
+		return core.Edges{Top: 8, Right: 20, Bottom: 24, Left: 20}
+	}
+	return core.Edges{Top: 18, Right: 0, Bottom: 24, Left: 22}
+}
+
 func desktopPortalPanelOptionsAt(osKind core.OS, monitors []core.DisplayInfo, pt *core.Point, canDock bool) desktop.PanelOptions {
-	w, h := core.Points(428), core.Points(196)
+	mon, hasMon := desktopMonitorAt(pt, monitors)
+	notchH := desktopNotchTopInsetForMonitor(osKind, mon)
+	pad := portalShadowPaddingFor(osKind, notchH)
+	w, h := core.Points(428)+pad.Left+pad.Right, core.Points(196)+pad.Top+pad.Bottom
 	if osKind != core.OSMacOS {
-		w, h = 356, 360
+		w, h = core.Points(356)+pad.Left+pad.Right, core.Points(360)+pad.Top+pad.Bottom
 	}
 	opts := desktop.PanelOptions{
 		Key:         "airsend-drop-card",
@@ -199,8 +214,7 @@ func desktopPortalPanelOptionsAt(osKind core.OS, monitors []core.DisplayInfo, pt
 		Transparent: true,
 		NoActivate:  true,
 	}
-	mon, hasMon := desktopMonitorAt(pt, monitors)
-	if notchH := desktopNotchTopInsetForMonitor(osKind, mon); notchH > 0 && hasMon {
+	if notchH > 0 && hasMon {
 		opts.Frame = core.WindowFrame{
 			X:      mon.Frame.Origin.X + (mon.Frame.Size.Width-w)/2,
 			Y:      mon.Frame.Origin.Y,
@@ -441,6 +455,11 @@ func (a *airApp) renderDesktopDropCard(cx *core.Scope) core.Node {
 	return core.View{
 		TestID: "desktop-portal-slot",
 		Style:  core.Style{AlignItems: core.AlignCenter},
+		StyleFunc: func() core.Style {
+			osKind := cx.Env().OS()
+			notchH := desktopNotchTopInset(osKind, desktop.Monitors(cx))
+			return core.Style{Padding: portalShadowPaddingFor(osKind, notchH)}
+		},
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				if prompt := a.largeClipPrompt.Get(); prompt != nil {
@@ -544,18 +563,19 @@ func islandContainerStyle(cx *core.Scope, width core.Points) core.Style {
 		Background:  core.RGB(0x000000),
 		Overflow:    core.Hidden,
 		Transition:  expressiveTransition(cx),
-		Shadows: []core.BoxShadow{
-			{Offset: core.Point{Y: 12}, Blur: 32, Color: core.RGBA(0x000000, 0.36)},
-			{Offset: core.Point{Y: 2}, Blur: 8, Color: core.RGBA(0x000000, 0.24)},
-		},
 	}
 	if osKind == core.OSMacOS && notchH > 0 {
 		// Physically fused into the MacBook hardware notch: flat top edge at y=0,
-		// continuous 26pt bottom corners, camera-safe top clearance.
+		// continuous 26pt bottom corners, camera-safe top clearance, and zero outer
+		// shadow bleed so nothing clips into corner triangles at the transparent frame.
 		st.Padding = core.Edges{Top: notchH + 6, Right: 14, Bottom: 14, Left: 14}
 		st.CornerRadii = core.Corners{BottomLeft: 26, BottomRight: 26}
 		st.BorderWidth = 0
 		return st
+	}
+	floatingShadows := []core.BoxShadow{
+		{Offset: core.Point{Y: 6}, Blur: 16, Color: core.RGBA(0x000000, 0.28)},
+		{Offset: core.Point{Y: 1}, Blur: 4, Color: core.RGBA(0x000000, 0.18)},
 	}
 	if osKind == core.OSMacOS {
 		// Mac mini / Mac Studio / external display without a notch:
@@ -564,6 +584,7 @@ func islandContainerStyle(cx *core.Scope, width core.Points) core.Style {
 		st.CornerRadius = 24
 		st.BorderWidth = 1
 		st.BorderColor = core.RGBA(0xffffff, 0.12)
+		st.Shadows = floatingShadows
 		return st
 	}
 	// Windows / Linux: right-edge obsidian island with flat right edge.
@@ -572,6 +593,7 @@ func islandContainerStyle(cx *core.Scope, width core.Points) core.Style {
 	st.CornerRadii = core.Corners{TopLeft: 22, BottomLeft: 22}
 	st.BorderWidth = 1
 	st.BorderColor = core.RGBA(0xffffff, 0.10)
+	st.Shadows = floatingShadows
 	return st
 }
 

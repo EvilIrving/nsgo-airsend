@@ -778,6 +778,12 @@ func TestDesktopPortalEdgeHitAndPlatformDock(t *testing.T) {
 	if notchedOpts.Frame.Y != 0 || notchedOpts.Frame.Width <= 0 {
 		t.Fatalf("notched MacBook panel should use exact top frame at y=0, got %+v", notchedOpts.Frame)
 	}
+	if pad := portalShadowPaddingFor(core.OSMacOS, 38); pad != (core.Edges{}) {
+		t.Fatalf("notched MacBook portal should use zero shadow padding, got %+v", pad)
+	}
+	if notchedOpts.Width != 428 || notchedOpts.Height != 196 {
+		t.Fatalf("notched MacBook portal should keep tight 428x196 bounds, got %vx%v", notchedOpts.Width, notchedOpts.Height)
+	}
 
 	// Mac mini / Mac Studio / external display without physical notch (standard 25pt menu bar):
 	// must NOT fake a notch; falls back to docked standalone top floating pill.
@@ -792,6 +798,17 @@ func TestDesktopPortalEdgeHitAndPlatformDock(t *testing.T) {
 	studioOpts := desktopPortalPanelOptions(core.OSMacOS, studioMonitors)
 	if studioOpts.Dock.Edge != core.PlaceTop || studioOpts.Frame.Width != 0 {
 		t.Fatalf("non-notched Mac Studio panel should dock as floating pill, got dock=%+v frame=%+v", studioOpts.Dock, studioOpts.Frame)
+	}
+	macFloatPad := portalShadowPaddingFor(core.OSMacOS, 0)
+	if macFloatPad.Left < 16 || macFloatPad.Right < 16 || macFloatPad.Bottom < 22 {
+		t.Fatalf("non-notched macOS floating island needs shadow-bleed padding >= blur radius, got %+v", macFloatPad)
+	}
+	if studioOpts.Width != 428+macFloatPad.Left+macFloatPad.Right || studioOpts.Height != 196+macFloatPad.Top+macFloatPad.Bottom {
+		t.Fatalf("non-notched macOS portal bounds should include shadow padding, got %vx%v", studioOpts.Width, studioOpts.Height)
+	}
+	winPad := portalShadowPaddingFor(core.OSWindows, 0)
+	if winPad.Left < 16 || winPad.Top < 16 || winPad.Bottom < 22 || winPad.Right != 0 {
+		t.Fatalf("Windows right-edge island should reserve left/top/bottom shadow padding with flush right edge, got %+v", winPad)
 	}
 
 	mons := []core.DisplayInfo{
