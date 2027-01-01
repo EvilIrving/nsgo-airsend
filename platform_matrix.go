@@ -1,7 +1,9 @@
 package main
 
 import (
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -289,19 +291,23 @@ func peerIndicatorFollowTransition(cx *core.Scope) *core.LayoutTransition {
 //   - Windows: WinUI 3 / Fluent 2 DirectManipulation overdamped point-to-point deceleration
 //   - Linux: Libadwaita / GTK4 ease-out / ease-in-out transition
 func composerHeroAnimationForOS(osKind core.OS, opening bool) core.LayoutAnimation {
+	// Delete is intentionally nil across all 5 OSes for in-place container Hero morphs:
+	// the matched Hero shell itself morphs via ItemMatch (Update), while retaining non-matched
+	// departing sibling pills as Delete ghosts draws translucent pill overlays directly on top
+	// of the expanding input card on Windows (p.leaving at >= 1), Linux (dying GTK siblings),
+	// and Android (ViewGroupOverlay), or double-text ghosts on macOS and iOS.
+	// Create.Delay is 0 across all 5 OSes so returning action pills never leave a blank frame.
 	switch osKind {
 	case core.OSIOS:
 		if opening {
 			return core.LayoutAnimation{
 				Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 300 * time.Millisecond, DampingRatio: 0.84},
 				Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 190 * time.Millisecond},
-				Delete: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 140 * time.Millisecond},
 			}
 		}
 		return core.LayoutAnimation{
 			Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 260 * time.Millisecond, DampingRatio: 0.88},
 			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 160 * time.Millisecond},
-			Delete: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 110 * time.Millisecond},
 		}
 
 	case core.OSAndroid:
@@ -309,13 +315,11 @@ func composerHeroAnimationForOS(osKind core.OS, opening bool) core.LayoutAnimati
 			return core.LayoutAnimation{
 				Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 275 * time.Millisecond, DampingRatio: 0.86},
 				Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 185 * time.Millisecond},
-				Delete: &core.LayoutTransition{Curve: core.LayoutEaseIn, Property: core.LayoutOpacity, Duration: 110 * time.Millisecond},
 			}
 		}
 		return core.LayoutAnimation{
 			Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 225 * time.Millisecond, DampingRatio: 1.0},
 			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 155 * time.Millisecond},
-			Delete: &core.LayoutTransition{Curve: core.LayoutEaseIn, Property: core.LayoutOpacity, Duration: 95 * time.Millisecond},
 		}
 
 	case core.OSMacOS:
@@ -323,13 +327,11 @@ func composerHeroAnimationForOS(osKind core.OS, opening bool) core.LayoutAnimati
 			return core.LayoutAnimation{
 				Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 235 * time.Millisecond, DampingRatio: 0.88},
 				Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 150 * time.Millisecond},
-				Delete: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 115 * time.Millisecond},
 			}
 		}
 		return core.LayoutAnimation{
 			Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 205 * time.Millisecond, DampingRatio: 0.92},
-			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 145 * time.Millisecond, Delay: 20 * time.Millisecond},
-			Delete: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 100 * time.Millisecond},
+			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 145 * time.Millisecond},
 		}
 
 	case core.OSWindows:
@@ -337,13 +339,11 @@ func composerHeroAnimationForOS(osKind core.OS, opening bool) core.LayoutAnimati
 			return core.LayoutAnimation{
 				Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 200 * time.Millisecond, DampingRatio: 1.08},
 				Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 150 * time.Millisecond},
-				Delete: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 110 * time.Millisecond},
 			}
 		}
 		return core.LayoutAnimation{
 			Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 175 * time.Millisecond, DampingRatio: 1.12},
-			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 140 * time.Millisecond, Delay: 15 * time.Millisecond},
-			Delete: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 95 * time.Millisecond},
+			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 140 * time.Millisecond},
 		}
 
 	default: // core.OSLinux and other desktop targets
@@ -351,21 +351,123 @@ func composerHeroAnimationForOS(osKind core.OS, opening bool) core.LayoutAnimati
 			return core.LayoutAnimation{
 				Update: &core.LayoutTransition{Curve: core.LayoutEaseOut, Duration: 210 * time.Millisecond},
 				Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 145 * time.Millisecond},
-				Delete: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 105 * time.Millisecond},
 			}
 		}
 		return core.LayoutAnimation{
 			Update: &core.LayoutTransition{Curve: core.LayoutEaseInEaseOut, Duration: 180 * time.Millisecond},
-			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 135 * time.Millisecond, Delay: 15 * time.Millisecond},
-			Delete: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 95 * time.Millisecond},
+			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 135 * time.Millisecond},
 		}
 	}
+}
+
+type feedCellRowType struct {
+	kind  feedRowKind
+	epoch uint64
+}
+
+type liveFeedCellHandle struct {
+	cellCx *core.Scope
+	epoch  uint64
+	itemID func() string
+}
+
+type feedCellAnimTracker struct {
+	mu      sync.Mutex
+	epoch   uint64
+	pinned  map[string]uint64
+	handles []*liveFeedCellHandle
+}
+
+var feedAnimTrackers sync.Map // map[*core.Scope]*feedCellAnimTracker
+
+func feedTrackerOf(rootCx *core.Scope, create bool) *feedCellAnimTracker {
+	if rootCx == nil {
+		return nil
+	}
+	if v, ok := feedAnimTrackers.Load(rootCx); ok {
+		return v.(*feedCellAnimTracker)
+	}
+	if !create {
+		return nil
+	}
+	fresh := &feedCellAnimTracker{}
+	actual, loaded := feedAnimTrackers.LoadOrStore(rootCx, fresh)
+	if !loaded {
+		rootCx.Cleanup(func() {
+			feedAnimTrackers.Delete(rootCx)
+		})
+	}
+	return actual.(*feedCellAnimTracker)
+}
+
+// prepareFeedForLayoutAnimation pins currently visible (non-spare) core.List cells to their
+// birth epoch and advances the generation for newly exposed rows before cx.AnimateLayout runs,
+// preventing recycled ln.free cells from animating across visible rows from stale coordinates.
+func prepareFeedForLayoutAnimation(rootCx *core.Scope) {
+	tr := feedTrackerOf(rootCx, false)
+	if tr == nil {
+		return
+	}
+	tr.mu.Lock()
+	handles := slices.Clone(tr.handles)
+	tr.mu.Unlock()
+
+	pinned := make(map[string]uint64, len(handles))
+	for _, h := range handles {
+		if h.cellCx == nil || core.Untracked(rootCx, h.cellCx.Spare) {
+			continue
+		}
+		if id := h.itemID(); id != "" {
+			pinned[id] = h.epoch
+		}
+	}
+
+	tr.mu.Lock()
+	tr.epoch++
+	tr.pinned = pinned
+	tr.mu.Unlock()
+}
+
+func registerLiveFeedCell(rootCx, cellCx *core.Scope, epoch uint64, itemIDFn func() string) {
+	if rootCx == nil || cellCx == nil {
+		return
+	}
+	tr := feedTrackerOf(rootCx, true)
+	h := &liveFeedCellHandle{
+		cellCx: cellCx,
+		epoch:  epoch,
+		itemID: itemIDFn,
+	}
+	tr.mu.Lock()
+	tr.handles = append(tr.handles, h)
+	tr.mu.Unlock()
+	cellCx.Cleanup(func() {
+		tr.mu.Lock()
+		tr.handles = slices.DeleteFunc(tr.handles, func(x *liveFeedCellHandle) bool { return x == h })
+		tr.mu.Unlock()
+	})
+}
+
+func resolveFeedCellRowType(rootCx *core.Scope, itemID string, kind feedRowKind) feedCellRowType {
+	tr := feedTrackerOf(rootCx, false)
+	if tr == nil {
+		return feedCellRowType{kind: kind}
+	}
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if itemID != "" {
+		if ep, ok := tr.pinned[itemID]; ok {
+			return feedCellRowType{kind: kind, epoch: ep}
+		}
+	}
+	return feedCellRowType{kind: kind, epoch: tr.epoch}
 }
 
 func triggerComposerHeroTransition(cx *core.Scope, opening bool) {
 	if cx == nil || ui.ReduceMotion(cx) {
 		return
 	}
+	prepareFeedForLayoutAnimation(cx)
 	prof := surfaceProfileOf(cx)
 	cx.AnimateLayout(composerHeroAnimationForOS(prof.OS, opening))
 }

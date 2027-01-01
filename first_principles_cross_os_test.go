@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1259,5 +1260,217 @@ func TestAdditionalSharedElementAndFollowerTransitionsAcrossPlatforms(t *testing
 				promptBefore.Size.Width, outMid.Size.Width, outTarget.Size.Width)
 		}
 		app.Advance(700 * time.Millisecond)
+	})
+}
+
+func TestCrossPlatformZeroRecycledCellGhostingAndIOSKeyboardSync(t *testing.T) {
+	t.Setenv("AIRSEND_OFFLINE", "1")
+	items := makeBenchFixtures(t, 25)
+
+	type osTarget struct {
+		name string
+		env  core.Environment
+		w, h core.Points
+	}
+	allTargets := []osTarget{
+		{name: "ios", env: core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, SafeArea: core.Edges{Top: 59, Bottom: 34}}, w: 393, h: 720},
+		{name: "android", env: core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, SafeArea: core.Edges{Top: 40, Bottom: 24}}, w: 412, h: 760},
+		{name: "macos", env: core.Environment{OS: core.OSMacOS}, w: 420, h: 520},
+		{name: "windows", env: core.Environment{OS: core.OSWindows}, w: 420, h: 520},
+		{name: "linux", env: core.Environment{OS: core.OSLinux}, w: 420, h: 520},
+	}
+
+	for _, tc := range allTargets {
+		t.Run("zero_ghost_"+tc.name, func(t *testing.T) {
+			for _, opening := range []bool{true, false} {
+				anim := composerHeroAnimationForOS(tc.env.OS, opening)
+				if anim.Delete != nil {
+					t.Fatalf("%s (opening=%v): Delete transition must be nil to prevent sibling ghost overlays on top of expanding hero cards", tc.name, opening)
+				}
+				if anim.Create == nil || anim.Create.Delay != 0 {
+					t.Fatalf("%s (opening=%v): Create.Delay must be 0 so returning controls never leave a blank frame, got %+v", tc.name, opening, anim.Create)
+				}
+			}
+
+			var inst *airApp
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				inst = newAirApp(cx)
+				inst.prefs.Update(func(p prefs) prefs { p.ShowRecent = true; return p })
+				inst.feed.Set(slices.Clone(items))
+				return inst.renderSurface(cx, false)
+			}, nsgotest.Environment(tc.env), nsgotest.Size(tc.w, tc.h), nsgotest.ManualFrames())
+
+			p1 := airpipe.NodeID{0xc1}
+			app.Post(func() {
+				inst.trustPeer(p1.Hex(), "Peer One")
+				inst.onPeersUpdated([]airpipe.PeerInfo{{ID: p1, Alias: "Peer One", Platform: "macOS", IP: "127.0.0.1"}})
+			})
+			app.Settle()
+
+			// Scroll down and back up to populate core.List's ln.free pool with cells parked at deep Y offsets.
+			app.Scroll("id:recent-feed-list", 700)
+			app.Settle()
+			app.Scroll("id:recent-feed-list", -700)
+			app.Settle()
+
+			// (a) Filter feed via feed-search (25 -> 1 item, parking 10+ cells in ln.free), then close search.
+			app.Press("id:btn-toggle-feed-search")
+			app.Advance(400 * time.Millisecond)
+			app.Type("id:feed-search-input", "apk-000")
+			app.Settle()
+			if app.Exists("id:feed-img-001") {
+				t.Fatalf("%s: expected feed-img-001 filtered out", tc.name)
+			}
+
+			app.Press("id:btn-close-feed-search")
+			app.Advance(24 * time.Millisecond)
+			for i := 1; i <= 4; i++ {
+				rowID := items[i].ID
+				sel := "id:feed-" + rowID
+				if !app.Exists(sel) {
+					continue
+				}
+				v := app.Find(sel)
+				cell := v.Parent
+				if cell == nil {
+					continue
+				}
+				dy := cell.ShownFrame.Origin.Y - cell.Frame.Origin.Y
+				if dy < 0 {
+					dy = -dy
+				}
+				if dy > 2.0 {
+					t.Fatalf("%s: newly revealed row %s flew from stale recycled coordinate mid-flight: ShownY=%.1f TargetY=%.1f (|dy|=%.1f)",
+						tc.name, rowID, cell.ShownFrame.Origin.Y, cell.Frame.Origin.Y, dy)
+				}
+			}
+			app.Advance(600 * time.Millisecond)
+
+			// (b) Open composer, enter multiline draft (shrinking recent-feed-list & parking bottom cell),
+			// then submit draft (simultaneously growing recent-feed-list AND prepending fresh row 0).
+			app.Press("id:btn-open-text-composer")
+			app.Advance(400 * time.Millisecond)
+			app.Type("id:quick-text-input", "first line\nsecond line\nthird line")
+			app.Settle()
+
+			app.Press("id:btn-send-text")
+			app.Advance(24 * time.Millisecond)
+			topID := inst.feed.GetUntracked()[0].ID
+			topCell := app.Find("id:feed-" + topID).Parent
+			if topCell != nil {
+				dy := topCell.ShownFrame.Origin.Y - topCell.Frame.Origin.Y
+				if dy < 0 {
+					dy = -dy
+				}
+				if dy > 2.0 {
+					t.Fatalf("%s: newly prepended top row %s flew from recycled Y=%.1f instead of appearing at Y=%.1f",
+						tc.name, topID, topCell.ShownFrame.Origin.Y, topCell.Frame.Origin.Y)
+				}
+			}
+			app.Advance(1200 * time.Millisecond)
+		})
+	}
+
+	t.Run("ios_keyboard_lockstep_and_zero_multiline_lag", func(t *testing.T) {
+		iosEnv := core.Environment{
+			OS:       core.OSIOS,
+			Idiom:    core.IdiomPhone,
+			SafeArea: core.Edges{Top: 59, Bottom: 34},
+		}
+		var inst *airApp
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			inst = newAirApp(cx)
+			inst.prefs.Update(func(p prefs) prefs { p.ShowRecent = true; return p })
+			inst.feed.Set(slices.Clone(items))
+			return inst.renderSurface(cx, false)
+		}, nsgotest.Environment(iosEnv), nsgotest.Size(393, 760), nsgotest.ManualFrames())
+
+		p1 := airpipe.NodeID{0xc2}
+		app.Post(func() {
+			inst.trustPeer(p1.Hex(), "Mac Studio")
+			inst.onPeersUpdated([]airpipe.PeerInfo{{ID: p1, Alias: "Mac Studio", Platform: "macOS", IP: "127.0.0.1"}})
+		})
+		app.Settle()
+
+		app.Scroll("id:recent-feed-list", 650)
+		app.Settle()
+		app.Scroll("id:recent-feed-list", -650)
+		app.Settle()
+
+		app.Press("id:btn-open-text-composer")
+		app.Advance(450 * time.Millisecond)
+
+		shownGap := func() core.Points {
+			listV := app.Find("id:recent-feed-list")
+			dockV := app.Find("id:mobile-composer-dock")
+			listBottom := listV.ShownFrame.Origin.Y + listV.ShownFrame.Size.Height
+			for p := listV.Parent; p != nil; p = p.Parent {
+				listBottom += p.ShownFrame.Origin.Y - p.Offset.Y
+			}
+			dockTop := dockV.ShownFrame.Origin.Y
+			for p := dockV.Parent; p != nil; p = p.Parent {
+				dockTop += p.ShownFrame.Origin.Y - p.Offset.Y
+			}
+			return dockTop - listBottom
+		}
+
+		gapRest := shownGap()
+
+		// (a) iOS Keyboard rises (0 -> 336pt over 250ms).
+		kbOpen := iosEnv
+		kbOpen.KeyboardHeight = 336
+		kbOpen.KeyboardDuration = 250 * time.Millisecond
+		app.SetEnvironment(kbOpen)
+		app.Advance(60 * time.Millisecond)
+		gapMidRise := shownGap()
+		if diff := gapMidRise - gapRest; diff < -3.0 || diff > 3.0 {
+			t.Fatalf("iOS keyboard rise desynchronized recent-feed-list and dock (void gap): rest=%.1f midRise=%.1f", gapRest, gapMidRise)
+		}
+		dockMidRiseY := app.Find("id:mobile-composer-dock").Parent.ShownFrame.Origin.Y
+		dockTargetRiseY := app.Find("id:mobile-composer-dock").Parent.Frame.Origin.Y
+		if !(dockMidRiseY > dockTargetRiseY+15) {
+			t.Fatalf("iOS dock did not animate smoothly during keyboard rise: midY=%.1f targetY=%.1f", dockMidRiseY, dockTargetRiseY)
+		}
+		app.Advance(400 * time.Millisecond)
+
+		// (b) Multiline typing while iOS keyboard height stays 336pt must NOT lag behind a 250ms transition.
+		app.Post(func() {
+			inst.setDraftText("line 1\nline 2\nline 3\nline 4")
+		})
+		app.Settle()
+		dockWrap := app.Find("id:mobile-composer-dock").Parent
+		if dockWrap.ShownFrame != dockWrap.Frame {
+			t.Fatalf("iOS multiline typing while keyboard open unexpectedly lagged: Shown=%+v Target=%+v", dockWrap.ShownFrame, dockWrap.Frame)
+		}
+
+		// (c) iOS Keyboard dismisses (336pt -> 0 over 250ms): lockstep glide + zero recycled-cell ghosting.
+		kbClose := iosEnv
+		kbClose.KeyboardHeight = 0
+		kbClose.KeyboardDuration = 250 * time.Millisecond
+		app.SetEnvironment(kbClose)
+		app.Advance(60 * time.Millisecond)
+		gapMidClose := shownGap()
+		if diff := gapMidClose - gapRest; diff < -3.0 || diff > 3.0 {
+			t.Fatalf("iOS keyboard dismiss desynchronized recent-feed-list and dock (bleed-through): rest=%.1f midClose=%.1f", gapRest, gapMidClose)
+		}
+		for _, it := range items[:10] {
+			sel := "id:feed-" + it.ID
+			if !app.Exists(sel) {
+				continue
+			}
+			cell := app.Find(sel).Parent
+			if cell == nil {
+				continue
+			}
+			dy := cell.ShownFrame.Origin.Y - cell.Frame.Origin.Y
+			if dy < 0 {
+				dy = -dy
+			}
+			if dy > 2.0 {
+				t.Fatalf("iOS keyboard dismiss animated recycled cell %s from stale Y=%.1f to Y=%.1f",
+					it.ID, cell.ShownFrame.Origin.Y, cell.Frame.Origin.Y)
+			}
+		}
+		app.Advance(400 * time.Millisecond)
 	})
 }

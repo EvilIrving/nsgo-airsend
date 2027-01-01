@@ -2317,27 +2317,37 @@ func (a *airApp) renderMobileBottomDock(cx *core.Scope, m uiMetrics) core.Node {
 		},
 	}
 
-	var dockTransition core.Transition
-	if cx.Env().OS() == core.OSIOS && !ui.ReduceMotion(cx) {
-		// Animate only the bottom dock's own layout on iOS keyboard transitions without firing
-		// tree-wide cx.AnimateLayout across recent-feed-list's recycled virtual cells.
-		dockTransition = core.Transition{
-			Duration:   250 * time.Millisecond,
-			Easing:     core.Curve{X1: 0.38, Y1: 0.7, X2: 0.125, Y2: 1},
-			Properties: core.TransitionLayout,
-		}
-	}
+	// iOS dispatches a single UIKeyboardWillChangeFrameNotification with KeyboardDuration() and
+	// back-dated s.keyboardStart (LayoutKeyboard), whereas Android steps live VSync IME insets via
+	// WindowInsetsAnimation.Callback.onProgress in MainActivity.java. On iOS, synchronize both the
+	// dock and recent-feed-list to UIKit's exact keyboard curve only when KeyboardHeight changes,
+	// pinning live feed cells first so recycled cells never fly across visible rows and multiline
+	// typing never lags behind a static TransitionLayout.
+	isIOS := cx.Env().OS() == core.OSIOS
+	prevKB := core.Points(-1)
 
 	return core.View{
 		Style: core.Style{
-			Gap:        6,
-			Transition: dockTransition,
+			Gap: 6,
 		},
 		StyleFunc: func() core.Style {
-			bottom := cx.Env().SafeArea().Bottom
-			if kb := cx.Env().KeyboardHeight(); kb > bottom {
-				bottom = kb
+			safeBottom := cx.Env().SafeArea().Bottom
+			kb := max(cx.Env().KeyboardHeight(), 0)
+			if isIOS {
+				if prevKB >= 0 && kb != prevKB && !ui.ReduceMotion(cx) {
+					if d := core.Untracked(cx, cx.Env().KeyboardDuration); d > 0 {
+						prepareFeedForLayoutAnimation(a.cx)
+						cx.AnimateLayout(core.LayoutAnimation{
+							Update: &core.LayoutTransition{
+								Curve:    core.LayoutKeyboard,
+								Duration: d,
+							},
+						})
+					}
+				}
+				prevKB = kb
 			}
+			bottom := max(safeBottom, kb)
 			return core.Style{Padding: core.Edges{Bottom: bottom}}
 		},
 		Children: []core.Node{
@@ -2831,9 +2841,10 @@ func (a *airApp) renderRecentFeed(cx *core.Scope, m uiMetrics) core.Node {
 					RowType: func(i int) any {
 						items := a.visibleFeedItemsTracked()
 						if i < 0 || i >= len(items) {
-							return feedRowFile
+							return resolveFeedCellRowType(a.cx, "", feedRowFile)
 						}
-						return classifyFeedRow(items[i])
+						it := items[i]
+						return resolveFeedCellRowType(a.cx, it.ID, classifyFeedRow(it))
 					},
 					Row: func(cx *core.Scope, row core.ListRow) core.Node {
 						return a.renderFeedCell(cx, m, row, saveToGallery)
@@ -2848,16 +2859,32 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 	colors := ui.ColorsOf(cx)
 	prof := surfaceProfileOf(cx)
 	desktopMode := prof.IsDesktop
-	kind, _ := row.Type().(feedRowKind)
+	var kind feedRowKind
+	var cellEpoch uint64
+	switch rt := row.Type().(type) {
+	case feedCellRowType:
+		kind = rt.kind
+		cellEpoch = rt.epoch
+	case feedRowKind:
+		kind = rt
+	}
 
+	var lastLiveID string
 	itemMemo := core.NewMemoFunc(cx, func() feedItem {
 		items := a.visibleFeedItemsTracked()
 		idx := row.Index()
 		if idx < 0 || idx >= len(items) {
 			return feedItem{}
 		}
+		if items[idx].ID != "" {
+			lastLiveID = items[idx].ID
+		}
 		return items[idx]
 	}, feedItemEqual)
+	lastLiveID = core.Untracked(cx, func() string { return itemMemo.Get().ID })
+	registerLiveFeedCell(a.cx, cx, cellEpoch, func() string {
+		return lastLiveID
+	})
 
 	subMemo := core.NewMemo(cx, func() string {
 		return formatFeedSub(cx, m.touch, itemMemo.Get())
