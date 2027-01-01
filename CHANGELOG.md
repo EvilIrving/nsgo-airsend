@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- Untrusted-by-default nearby transfer model with Trusted Device privileges: added `FrameTransferOffer (0x32)` and `FrameTransferReply (0x33)` (`CapTransferOffer`) so untrusted nearby devices are visible and selectable right away with a one-tap receiver confirmation card (`Accept`, `Trust & Accept`, `Decline`) and zero disk or clipboard writes before acceptance; trusted devices skip confirmation (0-RTT), receive automatic bidirectional clipboard sync, act as default send targets, and support sleeping-peer outbox queuing.
+- 2.5-second peer reconnect grace window and sleeping trusted-peer local outbox (`outbox.go`) that automatically delivers queued text and files as soon as a backgrounded or locked device wakes.
+- Per-target isolated concurrent transfer queues (`transfer_queue.go`) so bulk transfers to one device never block sends to other devices.
+- macOS `NSPasteboard` drag-content verification (`portal_drag_darwin.go`) preventing notch drop-island misfires when dragging regular windows or browser tabs, plus a 6-second one-tap send prompt when copying files larger than 25 MiB.
+- Inline obsidian failure retry bar (`view_v5.go`), long-text full-content sheet, ordered multi-select mobile Recent Photos strip with 10-minute inbound photo echo filtering, and `trusted` peer status reporting in `ctl.sock` / `airsend-ctl peers`.
+
+### Changed
+- Replaced the tall desktop dashed `drop-hero` box with a compact 44px unified composer bar and always-visible recent transfer stream; aligned mobile touch targets to `>= 44pt` (iOS) and `46–48dp` (Android) and docked mobile live progress below top peer chips so switching devices mid-transfer remains accessible.
+- Simplified Settings transfer and trust rules (`Allow receiving`, `Only receive from trusted devices` defaulting to off, and `Confirm target before sending`).
+- Extended `airsend-ctl text` IPC timeout to 70s to accommodate one-tap acceptance on untrusted receivers.
+
 ## [1.0.0] - 2026-12-28
 
 ### Added
