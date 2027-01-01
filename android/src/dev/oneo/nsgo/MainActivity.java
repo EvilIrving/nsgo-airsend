@@ -43,6 +43,7 @@ public final class MainActivity extends Activity {
         app.handle("media.recent", mediaHost.recentHandler());
         app.handle("media.export_uri", mediaHost.exportUriHandler());
         app.handle("share.targets", new ShareTargetsHost(this));
+        app.handle("bg.permissions", new BackgroundPermHost(this));
         app.attachToEngine(((AirSendApp) getApplication()).engine());
         FillBridge.setView(app);
         setContentView(app, new ViewGroup.LayoutParams(
