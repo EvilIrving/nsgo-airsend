@@ -43,12 +43,33 @@ var winContextMenuSpecs = []winShellMenuSpec{
 func desktopContextMenuSupported() bool { return true }
 
 func winMenuDisplayLabel() string {
-	r1, _, _ := procGetUserUILang.Call()
-	// Primary language ID 0x04 == LANG_CHINESE
-	if (r1 & 0x3ff) == 0x04 {
-		return "用快传发送"
+	if pref := currentPreferredAppLanguage(); pref != "" {
+		return contextMenuDisplayLabelForLang(pref)
 	}
-	return "Send with AirSend"
+	r1, _, _ := procGetUserUILang.Call()
+	langID := uint16(r1 & 0xffff)
+	primary := langID & 0x3ff
+	sublang := (langID >> 10) & 0x3f
+	switch primary {
+	case 0x04: // LANG_CHINESE
+		// SUBLANG_CHINESE_TRADITIONAL (0x01), HONGKONG (0x03), MACAU (0x05)
+		if sublang == 0x01 || sublang == 0x03 || sublang == 0x05 {
+			return contextMenuDisplayLabelForLang("zh-Hant")
+		}
+		return contextMenuDisplayLabelForLang("zh-Hans")
+	case 0x11: // LANG_JAPANESE
+		return contextMenuDisplayLabelForLang("ja")
+	case 0x12: // LANG_KOREAN
+		return contextMenuDisplayLabelForLang("ko")
+	case 0x07: // LANG_GERMAN
+		return contextMenuDisplayLabelForLang("de")
+	case 0x0c: // LANG_FRENCH
+		return contextMenuDisplayLabelForLang("fr")
+	case 0x0a: // LANG_SPANISH
+		return contextMenuDisplayLabelForLang("es")
+	default:
+		return contextMenuDisplayLabelForLang("en")
+	}
 }
 
 func winRegQueryDefaultString(root syscall.Handle, subKey string) (string, bool) {
@@ -151,11 +172,7 @@ func winSendToBatchPath() string {
 	if appData == "" {
 		return ""
 	}
-	name := "Send with AirSend.cmd"
-	if strings.Contains(winMenuDisplayLabel(), "快传") {
-		name = "用快传发送.cmd"
-	}
-	return filepath.Join(appData, "Microsoft", "Windows", "SendTo", name)
+	return filepath.Join(appData, "Microsoft", "Windows", "SendTo", winMenuDisplayLabel()+".cmd")
 }
 
 func desktopContextMenuInstalled() bool {
@@ -195,7 +212,14 @@ func installDesktopContextMenu() error {
 	}
 	// Also place a zero-dependency SendTo launcher supporting 100+ selected files in a single invocation.
 	if sendTo := winSendToBatchPath(); sendTo != "" {
-		_ = os.MkdirAll(filepath.Dir(sendTo), 0o755)
+		sendToDir := filepath.Dir(sendTo)
+		_ = os.MkdirAll(sendToDir, 0o755)
+		for _, oldLabel := range allContextMenuDisplayLabels() {
+			oldPath := filepath.Join(sendToDir, oldLabel+".cmd")
+			if oldPath != sendTo {
+				_ = os.Remove(oldPath)
+			}
+		}
 		script := fmt.Sprintf("@echo off\r\nstart \"\" \"%s\" %%*\r\n", exe)
 		_ = os.WriteFile(sendTo, []byte(script), 0o755)
 	}
@@ -210,8 +234,9 @@ func uninstallDesktopContextMenu() error {
 	}
 	if appData := os.Getenv("APPDATA"); appData != "" {
 		sendToDir := filepath.Join(appData, "Microsoft", "Windows", "SendTo")
-		_ = os.Remove(filepath.Join(sendToDir, "Send with AirSend.cmd"))
-		_ = os.Remove(filepath.Join(sendToDir, "用快传发送.cmd"))
+		for _, label := range allContextMenuDisplayLabels() {
+			_ = os.Remove(filepath.Join(sendToDir, label+".cmd"))
+		}
 		_ = os.Remove(filepath.Join(sendToDir, "AirSend.lnk"))
 	}
 	return nil

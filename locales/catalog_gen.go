@@ -3,22 +3,1180 @@
 package locales
 
 import (
+	baselocales "github.com/nsgo-dev/nsgo/base/locales"
+	textviewlocales "github.com/nsgo-dev/nsgo/base/textview/locales"
 	"github.com/nsgo-dev/nsgo/core"
+	desktoplocales "github.com/nsgo-dev/nsgo/desktop/locales"
 	"github.com/nsgo-dev/nsgo/i18n"
+	mobilelocales "github.com/nsgo-dev/nsgo/mobile/locales"
+	updaterlocales "github.com/nsgo-dev/nsgo/updater/locales"
 	"maps"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, de, es, fr, ja, ko, zh-Hans, zh-Hant, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "de", "es", "fr", "ja", "ko", "zh-Hans", "zh-Hant")
 
 // The catalog's languages are the app's: those it shows.
 func init() {
 	i18n.SetApp(Catalog)
+}
+
+// The messages this package supplies to others.
+func init() {
+	baselocales.Supply("de", baselocales.Translation{
+		Texts: map[string]string{
+			"diffExpandAll":             "Alle ausklappen",
+			"diffStage":                 "Stagen",
+			"diffDiscardChanges":        "Änderungen verwerfen…",
+			"collapseMerge":             "Merge einklappen",
+			"expandMerge":               "Merge ausklappen",
+			"colorHue":                  "Farbton",
+			"colorAlpha":                "Deckkraft",
+			"colorSaturationBrightness": "Sättigung und Helligkeit",
+			"colorHex":                  "Hex-Farbe",
+			"colorEyeDropper":           "Farbe vom Bildschirm aufnehmen",
+			"colorFormat":               "Farbformat",
+			"colorCopy":                 "Farbe kopieren",
+			"colorRed":                  "Rot",
+			"colorGreen":                "Grün",
+			"colorBlue":                 "Blau",
+			"colorHueDegrees":           "Farbton in Grad",
+			"colorSaturationPercent":    "Sättigung in Prozent",
+			"colorBrightnessPercent":    "Helligkeit in Prozent",
+			"colorLightnessPercent":     "Luminanz in Prozent",
+			"colorOpacityPercent":       "Deckkraft in Prozent",
+			"calendarPrevious":          "Vorheriger Monat",
+			"calendarNext":              "Nächster Monat",
+			"listClear":                 "Leeren",
+			"listNothingFound":          "Keine Treffer",
+			"listSearch":                "Suchen",
+			"commandSearch":             "Befehle suchen",
+			"commandSearchPlaceholder":  "Befehle suchen…",
+			"commandNoMatches":          "Keine passenden Befehle",
+			"commandLoading":            "Laden…",
+			"commandList":               "Befehle",
+			"breadcrumbsMore":           "Mehr",
+			"emojiPicker":               "Emoji-Auswahl",
+			"emojiSearch":               "Emojis suchen",
+			"emojiSearchPlaceholder":    "Emojis suchen…",
+			"emojiNoMatches":            "Keine passenden Emojis",
+			"emojiCategories":           "Emoji-Kategorien",
+			"emojiSkinTone":             "Hautton",
+			"emojiSkinToneDefault":      "Standard-Hautton",
+			"emojiSkinToneLight":        "Heller Hautton",
+			"emojiSkinToneMediumLight":  "Mittelheller Hautton",
+			"emojiSkinToneMedium":       "Mittlerer Hautton",
+			"emojiSkinToneMediumDark":   "Mitteldunkler Hautton",
+			"emojiSkinToneDark":         "Dunkler Hautton",
+			"emojiCategoryRecent":       "Zuletzt verwendet",
+			"emojiCategorySmileys":      "Smileys & Emotionen",
+			"emojiCategoryPeople":       "Personen & Körper",
+			"emojiCategoryAnimals":      "Tiere & Natur",
+			"emojiCategoryFood":         "Essen & Trinken",
+			"emojiCategoryTravel":       "Reisen & Orte",
+			"emojiCategoryActivities":   "Aktivitäten",
+			"emojiCategoryObjects":      "Objekte",
+			"emojiCategorySymbols":      "Symbole",
+			"emojiCategoryFlags":        "Flaggen",
+		},
+		SortBy: func(column string) string {
+			return "Nach " + column + " sortieren"
+		},
+		DiffUnchangedLines: func(n int) string {
+			var b strings.Builder
+			switch i18n.Cardinal("de", float64(n)) {
+			case i18n.One:
+				b.WriteString(i18n.FormatNumber("de", float64(n)))
+				b.WriteString(" unveränderte Zeile")
+			default:
+				b.WriteString(i18n.FormatNumber("de", float64(n)))
+				b.WriteString(" unveränderte Zeilen")
+			}
+			return b.String()
+		},
+		CalendarMonth: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("de"), d, i18n.DateOptions{Skeleton: "yMMMM"})
+		},
+		CalendarMonthName: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("de"), d, i18n.DateOptions{Skeleton: "MMM"})
+		},
+		CalendarWeekday: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("de"), d, i18n.DateOptions{Skeleton: "EEEEE"})
+		},
+		CalendarWeekdayName: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("de"), d, i18n.DateOptions{Skeleton: "EEEE"})
+		},
+		CalendarDay: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("de"), d, i18n.DateOptions{Skeleton: "yMMMMEEEEd"})
+		},
+		FlowLabel: func(nodes int, edges int) string {
+			var b strings.Builder
+			switch i18n.Cardinal("de", float64(nodes)) {
+			case i18n.One:
+				b.WriteString(i18n.FormatNumber("de", float64(nodes)))
+				b.WriteString(" Knoten")
+			default:
+				b.WriteString(i18n.FormatNumber("de", float64(nodes)))
+				b.WriteString(" Knoten")
+			}
+			b.WriteString(", ")
+			switch i18n.Cardinal("de", float64(edges)) {
+			case i18n.One:
+				b.WriteString(i18n.FormatNumber("de", float64(edges)))
+				b.WriteString(" Kante")
+			default:
+				b.WriteString(i18n.FormatNumber("de", float64(edges)))
+				b.WriteString(" Kanten")
+			}
+			return b.String()
+		},
+		RatingValue: func(value string, max_ int) string {
+			return value + " von " + i18n.FormatNumber("de", float64(max_)) + " Sternen"
+		},
+		ListResults: func(n int) string {
+			var b strings.Builder
+			switch {
+			case n == 0:
+				b.WriteString("Keine Ergebnisse")
+			default:
+				switch i18n.Cardinal("de", float64(n)) {
+				case i18n.One:
+					b.WriteString(i18n.FormatNumber("de", float64(n)))
+					b.WriteString(" Ergebnis")
+				default:
+					b.WriteString(i18n.FormatNumber("de", float64(n)))
+					b.WriteString(" Ergebnisse")
+				}
+			}
+			return b.String()
+		},
+	})
+	baselocales.Supply("es", baselocales.Translation{
+		Texts: map[string]string{
+			"diffExpandAll":             "Expandir todo",
+			"diffStage":                 "Preparar",
+			"diffDiscardChanges":        "Descartar cambios…",
+			"collapseMerge":             "Contraer fusión",
+			"expandMerge":               "Expandir fusión",
+			"colorHue":                  "Tono",
+			"colorAlpha":                "Opacidad",
+			"colorSaturationBrightness": "Saturación y brillo",
+			"colorHex":                  "Color hexadecimal",
+			"colorEyeDropper":           "Seleccionar color de la pantalla",
+			"colorFormat":               "Formato de color",
+			"colorCopy":                 "Copiar color",
+			"colorRed":                  "Rojo",
+			"colorGreen":                "Verde",
+			"colorBlue":                 "Azul",
+			"colorHueDegrees":           "Grados de tono",
+			"colorSaturationPercent":    "Porcentaje de saturación",
+			"colorBrightnessPercent":    "Porcentaje de brillo",
+			"colorLightnessPercent":     "Porcentaje de luminosidad",
+			"colorOpacityPercent":       "Porcentaje de opacidad",
+			"calendarPrevious":          "Mes anterior",
+			"calendarNext":              "Mes siguiente",
+			"listClear":                 "Borrar",
+			"listNothingFound":          "Sin resultados",
+			"listSearch":                "Buscar",
+			"commandSearch":             "Buscar comandos",
+			"commandSearchPlaceholder":  "Buscar comandos…",
+			"commandNoMatches":          "No hay comandos coincidentes",
+			"commandLoading":            "Cargando…",
+			"commandList":               "Comandos",
+			"breadcrumbsMore":           "Más",
+			"emojiPicker":               "Selector de emojis",
+			"emojiSearch":               "Buscar emojis",
+			"emojiSearchPlaceholder":    "Buscar emojis…",
+			"emojiNoMatches":            "No hay emojis coincidentes",
+			"emojiCategories":           "Categorías de emojis",
+			"emojiSkinTone":             "Tono de piel",
+			"emojiSkinToneDefault":      "Tono predeterminado",
+			"emojiSkinToneLight":        "Tono claro",
+			"emojiSkinToneMediumLight":  "Tono medio claro",
+			"emojiSkinToneMedium":       "Tono medio",
+			"emojiSkinToneMediumDark":   "Tono medio oscuro",
+			"emojiSkinToneDark":         "Tono oscuro",
+			"emojiCategoryRecent":       "Recientes",
+			"emojiCategorySmileys":      "Emoticonos y emociones",
+			"emojiCategoryPeople":       "Personas y cuerpo",
+			"emojiCategoryAnimals":      "Animales y naturaleza",
+			"emojiCategoryFood":         "Comida y bebida",
+			"emojiCategoryTravel":       "Viajes y lugares",
+			"emojiCategoryActivities":   "Actividades",
+			"emojiCategoryObjects":      "Objetos",
+			"emojiCategorySymbols":      "Símbolos",
+			"emojiCategoryFlags":        "Banderas",
+		},
+		SortBy: func(column string) string {
+			return "Ordenar por " + column
+		},
+		DiffUnchangedLines: func(n int) string {
+			var b strings.Builder
+			switch i18n.Cardinal("es", float64(n)) {
+			case i18n.One:
+				b.WriteString(i18n.FormatNumber("es", float64(n)))
+				b.WriteString(" línea sin cambios")
+			default:
+				b.WriteString(i18n.FormatNumber("es", float64(n)))
+				b.WriteString(" líneas sin cambios")
+			}
+			return b.String()
+		},
+		CalendarMonth: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("es"), d, i18n.DateOptions{Skeleton: "yMMMM"})
+		},
+		CalendarMonthName: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("es"), d, i18n.DateOptions{Skeleton: "MMM"})
+		},
+		CalendarWeekday: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("es"), d, i18n.DateOptions{Skeleton: "EEEEE"})
+		},
+		CalendarWeekdayName: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("es"), d, i18n.DateOptions{Skeleton: "EEEE"})
+		},
+		CalendarDay: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("es"), d, i18n.DateOptions{Skeleton: "yMMMMEEEEd"})
+		},
+		FlowLabel: func(nodes int, edges int) string {
+			var b strings.Builder
+			switch i18n.Cardinal("es", float64(nodes)) {
+			case i18n.One:
+				b.WriteString(i18n.FormatNumber("es", float64(nodes)))
+				b.WriteString(" nodo")
+			default:
+				b.WriteString(i18n.FormatNumber("es", float64(nodes)))
+				b.WriteString(" nodos")
+			}
+			b.WriteString(", ")
+			switch i18n.Cardinal("es", float64(edges)) {
+			case i18n.One:
+				b.WriteString(i18n.FormatNumber("es", float64(edges)))
+				b.WriteString(" arista")
+			default:
+				b.WriteString(i18n.FormatNumber("es", float64(edges)))
+				b.WriteString(" aristas")
+			}
+			return b.String()
+		},
+		RatingValue: func(value string, max_ int) string {
+			return value + " de " + i18n.FormatNumber("es", float64(max_)) + " estrellas"
+		},
+		ListResults: func(n int) string {
+			var b strings.Builder
+			switch {
+			case n == 0:
+				b.WriteString("Sin resultados")
+			default:
+				switch i18n.Cardinal("es", float64(n)) {
+				case i18n.One:
+					b.WriteString(i18n.FormatNumber("es", float64(n)))
+					b.WriteString(" resultado")
+				default:
+					b.WriteString(i18n.FormatNumber("es", float64(n)))
+					b.WriteString(" resultados")
+				}
+			}
+			return b.String()
+		},
+	})
+	baselocales.Supply("fr", baselocales.Translation{
+		Texts: map[string]string{
+			"diffExpandAll":             "Tout développer",
+			"diffStage":                 "Indexer",
+			"diffDiscardChanges":        "Annuler les modifications…",
+			"collapseMerge":             "Réduire la fusion",
+			"expandMerge":               "Développer la fusion",
+			"colorHue":                  "Teinte",
+			"colorAlpha":                "Opacité",
+			"colorSaturationBrightness": "Saturation et luminosité",
+			"colorHex":                  "Couleur hexadécimale",
+			"colorEyeDropper":           "Prélever une couleur à l’écran",
+			"colorFormat":               "Format de couleur",
+			"colorCopy":                 "Copier la couleur",
+			"colorRed":                  "Rouge",
+			"colorGreen":                "Vert",
+			"colorBlue":                 "Bleu",
+			"colorHueDegrees":           "Degrés de teinte",
+			"colorSaturationPercent":    "Pourcentage de saturation",
+			"colorBrightnessPercent":    "Pourcentage de brillance",
+			"colorLightnessPercent":     "Pourcentage de luminosité",
+			"colorOpacityPercent":       "Pourcentage d’opacité",
+			"calendarPrevious":          "Mois précédent",
+			"calendarNext":              "Mois suivant",
+			"listClear":                 "Effacer",
+			"listNothingFound":          "Aucun résultat",
+			"listSearch":                "Rechercher",
+			"commandSearch":             "Rechercher des commandes",
+			"commandSearchPlaceholder":  "Rechercher des commandes…",
+			"commandNoMatches":          "Aucune commande correspondante",
+			"commandLoading":            "Chargement…",
+			"commandList":               "Commandes",
+			"breadcrumbsMore":           "Plus",
+			"emojiPicker":               "Sélecteur d’émojis",
+			"emojiSearch":               "Rechercher un émoji",
+			"emojiSearchPlaceholder":    "Rechercher un émoji…",
+			"emojiNoMatches":            "Aucun émoji correspondant",
+			"emojiCategories":           "Catégories d’émojis",
+			"emojiSkinTone":             "Teint de peau",
+			"emojiSkinToneDefault":      "Teint par défaut",
+			"emojiSkinToneLight":        "Teint clair",
+			"emojiSkinToneMediumLight":  "Teint moyennement clair",
+			"emojiSkinToneMedium":       "Teint moyen",
+			"emojiSkinToneMediumDark":   "Teint moyennement foncé",
+			"emojiSkinToneDark":         "Teint foncé",
+			"emojiCategoryRecent":       "Récents",
+			"emojiCategorySmileys":      "Smileys et émotions",
+			"emojiCategoryPeople":       "Personnes et corps",
+			"emojiCategoryAnimals":      "Animaux et nature",
+			"emojiCategoryFood":         "Nourriture et boissons",
+			"emojiCategoryTravel":       "Voyages et lieux",
+			"emojiCategoryActivities":   "Activités",
+			"emojiCategoryObjects":      "Objets",
+			"emojiCategorySymbols":      "Symboles",
+			"emojiCategoryFlags":        "Drapeaux",
+		},
+		SortBy: func(column string) string {
+			return "Trier par " + column
+		},
+		DiffUnchangedLines: func(n int) string {
+			var b strings.Builder
+			switch i18n.Cardinal("fr", float64(n)) {
+			case i18n.One:
+				b.WriteString(i18n.FormatNumber("fr", float64(n)))
+				b.WriteString(" ligne inchangée")
+			default:
+				b.WriteString(i18n.FormatNumber("fr", float64(n)))
+				b.WriteString(" lignes inchangées")
+			}
+			return b.String()
+		},
+		CalendarMonth: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("fr"), d, i18n.DateOptions{Skeleton: "yMMMM"})
+		},
+		CalendarMonthName: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("fr"), d, i18n.DateOptions{Skeleton: "MMM"})
+		},
+		CalendarWeekday: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("fr"), d, i18n.DateOptions{Skeleton: "EEEEE"})
+		},
+		CalendarWeekdayName: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("fr"), d, i18n.DateOptions{Skeleton: "EEEE"})
+		},
+		CalendarDay: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("fr"), d, i18n.DateOptions{Skeleton: "yMMMMEEEEd"})
+		},
+		FlowLabel: func(nodes int, edges int) string {
+			var b strings.Builder
+			switch i18n.Cardinal("fr", float64(nodes)) {
+			case i18n.One:
+				b.WriteString(i18n.FormatNumber("fr", float64(nodes)))
+				b.WriteString(" nœud")
+			default:
+				b.WriteString(i18n.FormatNumber("fr", float64(nodes)))
+				b.WriteString(" nœuds")
+			}
+			b.WriteString(", ")
+			switch i18n.Cardinal("fr", float64(edges)) {
+			case i18n.One:
+				b.WriteString(i18n.FormatNumber("fr", float64(edges)))
+				b.WriteString(" arête")
+			default:
+				b.WriteString(i18n.FormatNumber("fr", float64(edges)))
+				b.WriteString(" arêtes")
+			}
+			return b.String()
+		},
+		RatingValue: func(value string, max_ int) string {
+			return value + " étoiles sur " + i18n.FormatNumber("fr", float64(max_))
+		},
+		ListResults: func(n int) string {
+			var b strings.Builder
+			switch {
+			case n == 0:
+				b.WriteString("Aucun résultat")
+			default:
+				switch i18n.Cardinal("fr", float64(n)) {
+				case i18n.One:
+					b.WriteString(i18n.FormatNumber("fr", float64(n)))
+					b.WriteString(" résultat")
+				default:
+					b.WriteString(i18n.FormatNumber("fr", float64(n)))
+					b.WriteString(" résultats")
+				}
+			}
+			return b.String()
+		},
+	})
+	baselocales.Supply("ko", baselocales.Translation{
+		Texts: map[string]string{
+			"diffExpandAll":             "모두 펼치기",
+			"diffStage":                 "스테이지",
+			"diffDiscardChanges":        "변경 사항 취소…",
+			"collapseMerge":             "병합 접기",
+			"expandMerge":               "병합 펼치기",
+			"colorHue":                  "색조",
+			"colorAlpha":                "불투명도",
+			"colorSaturationBrightness": "채도 및 밝기",
+			"colorHex":                  "16진수 색상",
+			"colorEyeDropper":           "화면에서 색상 선택",
+			"colorFormat":               "색상 형식",
+			"colorCopy":                 "색상 복사",
+			"colorRed":                  "빨강",
+			"colorGreen":                "초록",
+			"colorBlue":                 "파랑",
+			"colorHueDegrees":           "색조 각도",
+			"colorSaturationPercent":    "채도 백분율",
+			"colorBrightnessPercent":    "밝기 백분율",
+			"colorLightnessPercent":     "명도 백분율",
+			"colorOpacityPercent":       "불투명도 백분율",
+			"calendarPrevious":          "이전 달",
+			"calendarNext":              "다음 달",
+			"listClear":                 "지우기",
+			"listNothingFound":          "결과 없음",
+			"listSearch":                "검색",
+			"commandSearch":             "명령 검색",
+			"commandSearchPlaceholder":  "명령 검색…",
+			"commandNoMatches":          "일치하는 명령 없음",
+			"commandLoading":            "불러오는 중…",
+			"commandList":               "명령",
+			"breadcrumbsMore":           "더 보기",
+			"emojiPicker":               "이모티콘 선택기",
+			"emojiSearch":               "이모티콘 검색",
+			"emojiSearchPlaceholder":    "이모티콘 검색…",
+			"emojiNoMatches":            "일치하는 이모티콘 없음",
+			"emojiCategories":           "이모티콘 분류",
+			"emojiSkinTone":             "피부색",
+			"emojiSkinToneDefault":      "기본 피부색",
+			"emojiSkinToneLight":        "밝은 피부색",
+			"emojiSkinToneMediumLight":  "약간 밝은 피부색",
+			"emojiSkinToneMedium":       "중간 피부색",
+			"emojiSkinToneMediumDark":   "약간 어두운 피부색",
+			"emojiSkinToneDark":         "어두운 피부색",
+			"emojiCategoryRecent":       "최근 사용",
+			"emojiCategorySmileys":      "스마일리 및 감정",
+			"emojiCategoryPeople":       "사람 및 신체",
+			"emojiCategoryAnimals":      "동물 및 자연",
+			"emojiCategoryFood":         "음식 및 음료",
+			"emojiCategoryTravel":       "여행 및 장소",
+			"emojiCategoryActivities":   "활동",
+			"emojiCategoryObjects":      "사물",
+			"emojiCategorySymbols":      "기호",
+			"emojiCategoryFlags":        "깃발",
+		},
+		SortBy: func(column string) string {
+			return column + " 기준 정렬"
+		},
+		DiffUnchangedLines: func(n int) string {
+			return "변경되지 않은 " + i18n.FormatNumber("ko", float64(n)) + "줄"
+		},
+		CalendarMonth: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("ko"), d, i18n.DateOptions{Skeleton: "yMMMM"})
+		},
+		CalendarMonthName: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("ko"), d, i18n.DateOptions{Skeleton: "MMM"})
+		},
+		CalendarWeekday: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("ko"), d, i18n.DateOptions{Skeleton: "EEEEE"})
+		},
+		CalendarWeekdayName: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("ko"), d, i18n.DateOptions{Skeleton: "EEEE"})
+		},
+		CalendarDay: func(hc string, d time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("ko"), d, i18n.DateOptions{Skeleton: "yMMMMEEEEd"})
+		},
+		FlowLabel: func(nodes int, edges int) string {
+			return "노드 " + i18n.FormatNumber("ko", float64(nodes)) + "개, 간선 " + i18n.FormatNumber("ko", float64(edges)) + "개"
+		},
+		RatingValue: func(value string, max_ int) string {
+			return "별점 " + i18n.FormatNumber("ko", float64(max_)) + "점 만점에 " + value + "점"
+		},
+		ListResults: func(n int) string {
+			var b strings.Builder
+			switch {
+			case n == 0:
+				b.WriteString("결과 없음")
+			default:
+				switch i18n.Cardinal("ko", float64(n)) {
+				default:
+					b.WriteString("결과 ")
+					b.WriteString(i18n.FormatNumber("ko", float64(n)))
+					b.WriteString("개")
+				}
+			}
+			return b.String()
+		},
+	})
+	textviewlocales.Supply("de", textviewlocales.Translation{
+		Texts: map[string]string{
+			"alertNote":      "Hinweis",
+			"alertTip":       "Tipp",
+			"alertImportant": "Wichtig",
+			"alertWarning":   "Warnung",
+			"alertCaution":   "Vorsicht",
+		},
+	})
+	textviewlocales.Supply("es", textviewlocales.Translation{
+		Texts: map[string]string{
+			"alertNote":      "Nota",
+			"alertTip":       "Consejo",
+			"alertImportant": "Importante",
+			"alertWarning":   "Advertencia",
+			"alertCaution":   "Precaución",
+		},
+	})
+	textviewlocales.Supply("fr", textviewlocales.Translation{
+		Texts: map[string]string{
+			"alertNote":      "Note",
+			"alertTip":       "Astuce",
+			"alertImportant": "Important",
+			"alertWarning":   "Avertissement",
+			"alertCaution":   "Attention",
+		},
+	})
+	textviewlocales.Supply("ko", textviewlocales.Translation{
+		Texts: map[string]string{
+			"alertNote":      "참고",
+			"alertTip":       "팁",
+			"alertImportant": "중요",
+			"alertWarning":   "경고",
+			"alertCaution":   "주의",
+		},
+	})
+	desktoplocales.Supply("de", desktoplocales.Translation{
+		Texts: map[string]string{
+			"edit":                           "Bearbeiten",
+			"window":                         "Fenster",
+			"about":                          "Über",
+			"hide":                           "Ausblenden",
+			"hideOthers":                     "Andere ausblenden",
+			"showAll":                        "Alle einblenden",
+			"quit":                           "Beenden",
+			"undo":                           "Widerrufen",
+			"redo":                           "Wiederholen",
+			"cut":                            "Ausschneiden",
+			"copy":                           "Kopieren",
+			"paste":                          "Einsetzen",
+			"delete":                         "Löschen",
+			"selectAll":                      "Alles auswählen",
+			"minimize":                       "Im Dock ablegen",
+			"zoom":                           "Zoomen",
+			"toggleFullScreen":               "Vollbild umschalten",
+			"enterFullScreen":                "Vollbildmodus starten",
+			"exitFullScreen":                 "Vollbildmodus verlassen",
+			"close":                          "Schließen",
+			"cancel":                         "Abbrechen",
+			"ok":                             "OK",
+			"scanCode":                       "Code scannen",
+			"takePhoto":                      "Foto aufnehmen",
+			"guideDragHint":                  "Ziehen",
+			"permissionAccessibility":        "Bedienungshilfen",
+			"permissionDeviceControl":        "Gerätesteuerung und Datenzugriff",
+			"permissionScreenRecording":      "Bildschirmaufnahme",
+			"permissionScreenAudioRecording": "Bildschirm- & Systemaudioaufnahme",
+			"permissionInputMonitoring":      "Eingabeüberwachung",
+			"permissionFullDiskAccess":       "Festplattenvollzugriff",
+			"permissionAppManagement":        "App-Verwaltung",
+			"permissionDeveloperTools":       "Entwicklerwerkzeuge",
+			"permissionBluetooth":            "Bluetooth",
+			"permissionMediaLibrary":         "Medien & Apple Music",
+			"authSessionDone":                "Du kannst diese Seite jetzt schließen und zur App zurückkehren.",
+			"pasteAndMatchStyle":             "Einsetzen und Stil anpassen",
+			"startSpeaking":                  "Sprachausgabe starten",
+			"stopSpeaking":                   "Sprachausgabe stoppen",
+			"bringAllToFront":                "Alle nach vorne bringen",
+			"checkForUpdates":                "Nach Updates suchen…",
+			"services":                       "Dienste",
+			"help":                           "Hilfe",
+			"roleLink":                       "Link",
+			"roleTab":                        "Tab",
+			"roleSearchBox":                  "Suchfeld",
+			"roleStatus":                     "Status",
+			"roleMenu":                       "Menü",
+			"roleMenuItem":                   "Menüeintrag",
+			"roleDialog":                     "Dialog",
+			"roleAlert":                      "Hinweis",
+			"roleTable":                      "Tabelle",
+			"roleGrid":                       "Raster",
+			"roleRow":                        "Zeile",
+			"roleColumnHeader":               "Spaltenüberschrift",
+			"roleCell":                       "Zelle",
+			"roleTreeGrid":                   "Baumraster",
+			"roleRowHeader":                  "Zeilenüberschrift",
+			"roleSpinButton":                 "Drehfeld",
+			"roleListBox":                    "Listenfeld",
+			"roleOption":                     "Option",
+			"roleComboBox":                   "Kombinationsfeld",
+			"roleGroup":                      "Gruppe",
+			"roleRegion":                     "Bereich",
+			"roleNavigation":                 "Navigation",
+			"roleTree":                       "Baumansicht",
+			"roleTreeItem":                   "Baumelement",
+			"roleToolbar":                    "Symbolleiste",
+			"statePartiallyChecked":          "teilweise ausgewählt",
+			"stateExpanded":                  "ausgeklappt",
+			"stateCollapsed":                 "eingeklappt",
+			"statePressed":                   "gedrückt",
+			"stateBusy":                      "beschäftigt",
+			"spokenSeparator":                ", ",
+			"keyEnter":                       "Eingabe",
+			"keyEscape":                      "Esc",
+			"keyTab":                         "Tab",
+			"keyBackspace":                   "Rücktaste",
+			"keyDelete":                      "Entf",
+			"keyHome":                        "Pos1",
+			"keyEnd":                         "Ende",
+			"keyPageUp":                      "Bild auf",
+			"keyPageDown":                    "Bild ab",
+			"keySpace":                       "Leertaste",
+		},
+		AboutApp: func(app string) string {
+			return "Über " + app
+		},
+		HideApp: func(app string) string {
+			return app + " ausblenden"
+		},
+		QuitApp: func(app string) string {
+			return app + " beenden"
+		},
+		GuideDrag: func(app string, permission string) string {
+			return "Ziehe " + app + " in die Liste oben, um „" + permission + "“ zu erlauben."
+		},
+		RoleHeadingLevel: func(level string) string {
+			return "Überschrift Ebene " + level
+		},
+		StateLevel: func(level string) string {
+			return "Ebene " + level
+		},
+	})
+	desktoplocales.Supply("es", desktoplocales.Translation{
+		Texts: map[string]string{
+			"edit":                           "Edición",
+			"window":                         "Ventana",
+			"about":                          "Acerca de",
+			"hide":                           "Ocultar",
+			"hideOthers":                     "Ocultar otros",
+			"showAll":                        "Mostrar todo",
+			"quit":                           "Salir",
+			"undo":                           "Deshacer",
+			"redo":                           "Rehacer",
+			"cut":                            "Cortar",
+			"copy":                           "Copiar",
+			"paste":                          "Pegar",
+			"delete":                         "Eliminar",
+			"selectAll":                      "Seleccionar todo",
+			"minimize":                       "Minimizar",
+			"zoom":                           "Zoom",
+			"toggleFullScreen":               "Alternar pantalla completa",
+			"enterFullScreen":                "Usar pantalla completa",
+			"exitFullScreen":                 "Salir de pantalla completa",
+			"close":                          "Cerrar",
+			"cancel":                         "Cancelar",
+			"ok":                             "Aceptar",
+			"scanCode":                       "Escanear código",
+			"takePhoto":                      "Tomar foto",
+			"guideDragHint":                  "Arrastrar",
+			"permissionAccessibility":        "Accesibilidad",
+			"permissionDeviceControl":        "Control del dispositivo y acceso a datos",
+			"permissionScreenRecording":      "Grabación de pantalla",
+			"permissionScreenAudioRecording": "Grabación de pantalla y audio del sistema",
+			"permissionInputMonitoring":      "Monitorización de entrada",
+			"permissionFullDiskAccess":       "Acceso total al disco",
+			"permissionAppManagement":        "Gestión de aplicaciones",
+			"permissionDeveloperTools":       "Herramientas para desarrolladores",
+			"permissionBluetooth":            "Bluetooth",
+			"permissionMediaLibrary":         "Contenido multimedia y Apple Music",
+			"authSessionDone":                "Ya puedes cerrar esta página y volver a la aplicación.",
+			"pasteAndMatchStyle":             "Pegar con el mismo estilo",
+			"startSpeaking":                  "Iniciar locución",
+			"stopSpeaking":                   "Detener locución",
+			"bringAllToFront":                "Traer todo al frente",
+			"checkForUpdates":                "Buscar actualizaciones…",
+			"services":                       "Servicios",
+			"help":                           "Ayuda",
+			"roleLink":                       "enlace",
+			"roleTab":                        "pestaña",
+			"roleSearchBox":                  "cuadro de búsqueda",
+			"roleStatus":                     "estado",
+			"roleMenu":                       "menú",
+			"roleMenuItem":                   "elemento de menú",
+			"roleDialog":                     "diálogo",
+			"roleAlert":                      "alerta",
+			"roleTable":                      "tabla",
+			"roleGrid":                       "cuadrícula",
+			"roleRow":                        "fila",
+			"roleColumnHeader":               "encabezado de columna",
+			"roleCell":                       "celda",
+			"roleTreeGrid":                   "cuadrícula en árbol",
+			"roleRowHeader":                  "encabezado de fila",
+			"roleSpinButton":                 "botón numérico",
+			"roleListBox":                    "cuadro de lista",
+			"roleOption":                     "opción",
+			"roleComboBox":                   "cuadro combinado",
+			"roleGroup":                      "grupo",
+			"roleRegion":                     "región",
+			"roleNavigation":                 "navegación",
+			"roleTree":                       "vista de árbol",
+			"roleTreeItem":                   "elemento de árbol",
+			"roleToolbar":                    "barra de herramientas",
+			"statePartiallyChecked":          "parcialmente marcado",
+			"stateExpanded":                  "expandido",
+			"stateCollapsed":                 "contraído",
+			"statePressed":                   "pulsado",
+			"stateBusy":                      "ocupado",
+			"spokenSeparator":                ", ",
+			"keyEnter":                       "Intro",
+			"keyEscape":                      "Esc",
+			"keyTab":                         "Tab",
+			"keyBackspace":                   "Retroceso",
+			"keyDelete":                      "Supr",
+			"keyHome":                        "Inicio",
+			"keyEnd":                         "Fin",
+			"keyPageUp":                      "Re Pág",
+			"keyPageDown":                    "Av Pág",
+			"keySpace":                       "Espacio",
+		},
+		AboutApp: func(app string) string {
+			return "Acerca de " + app
+		},
+		HideApp: func(app string) string {
+			return "Ocultar " + app
+		},
+		QuitApp: func(app string) string {
+			return "Salir de " + app
+		},
+		GuideDrag: func(app string, permission string) string {
+			return "Arrastra " + app + " a la lista superior para permitir «" + permission + "»."
+		},
+		RoleHeadingLevel: func(level string) string {
+			return "encabezado de nivel " + level
+		},
+		StateLevel: func(level string) string {
+			return "nivel " + level
+		},
+	})
+	desktoplocales.Supply("fr", desktoplocales.Translation{
+		Texts: map[string]string{
+			"edit":                           "Édition",
+			"window":                         "Fenêtre",
+			"about":                          "À propos",
+			"hide":                           "Masquer",
+			"hideOthers":                     "Masquer les autres",
+			"showAll":                        "Tout afficher",
+			"quit":                           "Quitter",
+			"undo":                           "Annuler",
+			"redo":                           "Rétablir",
+			"cut":                            "Couper",
+			"copy":                           "Copier",
+			"paste":                          "Coller",
+			"delete":                         "Supprimer",
+			"selectAll":                      "Tout sélectionner",
+			"minimize":                       "Placer dans le Dock",
+			"zoom":                           "Réduire/agrandir",
+			"toggleFullScreen":               "Basculer le plein écran",
+			"enterFullScreen":                "Activer le plein écran",
+			"exitFullScreen":                 "Quitter le plein écran",
+			"close":                          "Fermer",
+			"cancel":                         "Annuler",
+			"ok":                             "OK",
+			"scanCode":                       "Scanner le code",
+			"takePhoto":                      "Prendre une photo",
+			"guideDragHint":                  "Glisser",
+			"permissionAccessibility":        "Accessibilité",
+			"permissionDeviceControl":        "Contrôle de l’appareil et accès aux données",
+			"permissionScreenRecording":      "Enregistrement de l’écran",
+			"permissionScreenAudioRecording": "Enregistrement de l’écran et de l’audio système",
+			"permissionInputMonitoring":      "Surveillance de l’entrée",
+			"permissionFullDiskAccess":       "Accès complet au disque",
+			"permissionAppManagement":        "Gestion des apps",
+			"permissionDeveloperTools":       "Outils de développement",
+			"permissionBluetooth":            "Bluetooth",
+			"permissionMediaLibrary":         "Médias et Apple Music",
+			"authSessionDone":                "Vous pouvez fermer cette page et revenir à l’application.",
+			"pasteAndMatchStyle":             "Coller et adapter le style",
+			"startSpeaking":                  "Commencer la lecture",
+			"stopSpeaking":                   "Arrêter la lecture",
+			"bringAllToFront":                "Tout ramener au premier plan",
+			"checkForUpdates":                "Rechercher des mises à jour…",
+			"services":                       "Services",
+			"help":                           "Aide",
+			"roleLink":                       "lien",
+			"roleTab":                        "onglet",
+			"roleSearchBox":                  "champ de recherche",
+			"roleStatus":                     "état",
+			"roleMenu":                       "menu",
+			"roleMenuItem":                   "élément de menu",
+			"roleDialog":                     "boîte de dialogue",
+			"roleAlert":                      "alerte",
+			"roleTable":                      "tableau",
+			"roleGrid":                       "grille",
+			"roleRow":                        "ligne",
+			"roleColumnHeader":               "en-tête de colonne",
+			"roleCell":                       "cellule",
+			"roleTreeGrid":                   "grille arborescente",
+			"roleRowHeader":                  "en-tête de ligne",
+			"roleSpinButton":                 "bouton rotatif",
+			"roleListBox":                    "zone de liste",
+			"roleOption":                     "option",
+			"roleComboBox":                   "liste déroulante",
+			"roleGroup":                      "groupe",
+			"roleRegion":                     "région",
+			"roleNavigation":                 "navigation",
+			"roleTree":                       "arborescence",
+			"roleTreeItem":                   "élément d’arborescence",
+			"roleToolbar":                    "barre d’outils",
+			"statePartiallyChecked":          "partiellement coché",
+			"stateExpanded":                  "développé",
+			"stateCollapsed":                 "réduit",
+			"statePressed":                   "enfoncé",
+			"stateBusy":                      "occupé",
+			"spokenSeparator":                ", ",
+			"keyEnter":                       "Entrée",
+			"keyEscape":                      "Échap",
+			"keyTab":                         "Tab",
+			"keyBackspace":                   "Retour arrière",
+			"keyDelete":                      "Suppr",
+			"keyHome":                        "Début",
+			"keyEnd":                         "Fin",
+			"keyPageUp":                      "Page préc.",
+			"keyPageDown":                    "Page suiv.",
+			"keySpace":                       "Espace",
+		},
+		AboutApp: func(app string) string {
+			return "À propos de " + app
+		},
+		HideApp: func(app string) string {
+			return "Masquer " + app
+		},
+		QuitApp: func(app string) string {
+			return "Quitter " + app
+		},
+		GuideDrag: func(app string, permission string) string {
+			return "Faites glisser " + app + " dans la liste ci-dessus pour autoriser « " + permission + " »."
+		},
+		RoleHeadingLevel: func(level string) string {
+			return "titre de niveau " + level
+		},
+		StateLevel: func(level string) string {
+			return "niveau " + level
+		},
+	})
+	desktoplocales.Supply("ko", desktoplocales.Translation{
+		Texts: map[string]string{
+			"edit":                           "편집",
+			"window":                         "윈도우",
+			"about":                          "정보",
+			"hide":                           "가리기",
+			"hideOthers":                     "기타 가리기",
+			"showAll":                        "모두 보기",
+			"quit":                           "종료",
+			"undo":                           "실행 취소",
+			"redo":                           "실행 복귀",
+			"cut":                            "오려두기",
+			"copy":                           "복사하기",
+			"paste":                          "붙여넣기",
+			"delete":                         "삭제",
+			"selectAll":                      "전체 선택",
+			"minimize":                       "최소화",
+			"zoom":                           "확대/축소",
+			"toggleFullScreen":               "전체 화면 전환",
+			"enterFullScreen":                "전체 화면 진입",
+			"exitFullScreen":                 "전체 화면 종료",
+			"close":                          "닫기",
+			"cancel":                         "취소",
+			"ok":                             "확인",
+			"scanCode":                       "코드 스캔",
+			"takePhoto":                      "사진 촬영",
+			"guideDragHint":                  "드래그",
+			"permissionAccessibility":        "손쉬운 사용",
+			"permissionDeviceControl":        "기기 제어 및 데이터 접근",
+			"permissionScreenRecording":      "화면 기록",
+			"permissionScreenAudioRecording": "화면 및 시스템 오디오 녹음",
+			"permissionInputMonitoring":      "입력 모니터링",
+			"permissionFullDiskAccess":       "전체 디스크 접근 권한",
+			"permissionAppManagement":        "앱 관리",
+			"permissionDeveloperTools":       "개발자 도구",
+			"permissionBluetooth":            "Bluetooth",
+			"permissionMediaLibrary":         "미디어 및 Apple Music",
+			"authSessionDone":                "이제 이 페이지를 닫고 앱으로 돌아가도 됩니다.",
+			"pasteAndMatchStyle":             "붙여넣고 스타일 일치시킴",
+			"startSpeaking":                  "말하기 시작",
+			"stopSpeaking":                   "말하기 중단",
+			"bringAllToFront":                "모두 앞으로 가져오기",
+			"checkForUpdates":                "업데이트 확인…",
+			"services":                       "서비스",
+			"help":                           "도움말",
+			"roleLink":                       "링크",
+			"roleTab":                        "탭",
+			"roleSearchBox":                  "검색창",
+			"roleStatus":                     "상태",
+			"roleMenu":                       "메뉴",
+			"roleMenuItem":                   "메뉴 항목",
+			"roleDialog":                     "대화상자",
+			"roleAlert":                      "알림",
+			"roleTable":                      "표",
+			"roleGrid":                       "격자",
+			"roleRow":                        "행",
+			"roleColumnHeader":               "열 머리글",
+			"roleCell":                       "셀",
+			"roleTreeGrid":                   "트리 격자",
+			"roleRowHeader":                  "행 머리글",
+			"roleSpinButton":                 "스핀 단추",
+			"roleListBox":                    "목록 상자",
+			"roleOption":                     "옵션",
+			"roleComboBox":                   "콤보 상자",
+			"roleGroup":                      "그룹",
+			"roleRegion":                     "영역",
+			"roleNavigation":                 "탐색",
+			"roleTree":                       "트리 보기",
+			"roleTreeItem":                   "트리 항목",
+			"roleToolbar":                    "도구 막대",
+			"statePartiallyChecked":          "부분 선택됨",
+			"stateExpanded":                  "펼쳐짐",
+			"stateCollapsed":                 "접힘",
+			"statePressed":                   "눌림",
+			"stateBusy":                      "사용 중",
+			"spokenSeparator":                ", ",
+			"keyEnter":                       "Enter",
+			"keyEscape":                      "Esc",
+			"keyTab":                         "Tab",
+			"keyBackspace":                   "백스페이스",
+			"keyDelete":                      "Delete",
+			"keyHome":                        "Home",
+			"keyEnd":                         "End",
+			"keyPageUp":                      "PgUp",
+			"keyPageDown":                    "PgDn",
+			"keySpace":                       "스페이스",
+		},
+		AboutApp: func(app string) string {
+			return app + " 정보"
+		},
+		HideApp: func(app string) string {
+			return app + " 가리기"
+		},
+		QuitApp: func(app string) string {
+			return app + " 종료"
+		},
+		GuideDrag: func(app string, permission string) string {
+			return "“" + permission + "” 허용을 위해 " + app + "을(를) 위 목록으로 드래그하세요."
+		},
+		RoleHeadingLevel: func(level string) string {
+			return level + "단계 제목"
+		},
+		StateLevel: func(level string) string {
+			return level + "단계"
+		},
+	})
+	mobilelocales.Supply("de", mobilelocales.Translation{
+		Texts: map[string]string{
+			"tabBadgeNew":   "Neu",
+			"shareTooLarge": "Das ist zu viel auf einmal. Teile weniger oder kleinere Elemente.",
+			"shareDone":     "Fertig",
+			"shareCancel":   "Abbrechen",
+		},
+		ShareSaved: func(app string) string {
+			return "Gesichert. Öffne " + app + ", um fortzufahren."
+		},
+		ShareFailed: func(app string) string {
+			return app + " konnte dies nicht empfangen. Bitte teile es erneut."
+		},
+	})
+	mobilelocales.Supply("es", mobilelocales.Translation{
+		Texts: map[string]string{
+			"tabBadgeNew":   "Nuevo",
+			"shareTooLarge": "Es demasiado para compartir a la vez. Comparte menos elementos o archivos más pequeños.",
+			"shareDone":     "Listo",
+			"shareCancel":   "Cancelar",
+		},
+		ShareSaved: func(app string) string {
+			return "Guardado. Abre " + app + " para continuar."
+		},
+		ShareFailed: func(app string) string {
+			return app + " no pudo recibir esto. Intenta compartirlo de nuevo."
+		},
+	})
+	mobilelocales.Supply("fr", mobilelocales.Translation{
+		Texts: map[string]string{
+			"tabBadgeNew":   "Nouveau",
+			"shareTooLarge": "Trop d’éléments à la fois. Partagez moins d’éléments ou des fichiers plus légers.",
+			"shareDone":     "Terminé",
+			"shareCancel":   "Annuler",
+		},
+		ShareSaved: func(app string) string {
+			return "Enregistré. Ouvrez " + app + " pour continuer."
+		},
+		ShareFailed: func(app string) string {
+			return app + " n’a pas pu recevoir cet élément. Réessayez le partage."
+		},
+	})
+	mobilelocales.Supply("ko", mobilelocales.Translation{
+		Texts: map[string]string{
+			"tabBadgeNew":   "새 항목",
+			"shareTooLarge": "한 번에 공유하기에는 너무 큽니다. 항목 수나 용량을 줄여 공유하세요.",
+			"shareDone":     "완료",
+			"shareCancel":   "취소",
+		},
+		ShareSaved: func(app string) string {
+			return "저장되었습니다. 계속하려면 " + app + "을(를) 여세요."
+		},
+		ShareFailed: func(app string) string {
+			return app + "에서 항목을 받지 못했습니다. 다시 공유해 주세요."
+		},
+	})
+	updaterlocales.Supply("de", updaterlocales.Translation{
+		Texts: map[string]string{
+			"update":             "Aktualisieren",
+			"later":              "Später",
+			"upToDate":           "Auf dem neuesten Stand",
+			"updateError":        "Suche nach Updates fehlgeschlagen",
+			"updateErrorMessage": "Beim Suchen nach Updates ist ein Fehler aufgetreten. Versuche es später erneut.",
+			"installError":       "Update kann nicht installiert werden",
+			"openPage":           "Seite öffnen",
+			"ok":                 "OK",
+			"updateDevelopment":  "Dies ist ein Entwicklungs-Build ohne automatische Updates.",
+			"updateChannel":      "Dieser Build wird über seinen Vertriebskanal aktualisiert.",
+		},
+		UpdateAvailable: func(app string) string {
+			return "Eine neue Version von " + app + " ist verfügbar"
+		},
+		UpdateAvailableMessage: func(app string, version string, current string) string {
+			return app + " " + version + " ist verfügbar. Installiert ist " + current + "."
+		},
+		UpdateReadyMessage: func(app string) string {
+			return "Ein neuer Build von " + app + " ist bereit. Zum Verwenden neu starten."
+		},
+		UpToDateMessage: func(app string, version string) string {
+			return app + " " + version + " ist die aktuellste verfügbare Version."
+		},
+		InstallErrorMessage: func(app string, version string) string {
+			return app + " " + version + " konnte nicht heruntergeladen oder installiert werden. Lade es direkt von der Webseite herunter."
+		},
+		UpdateStore: func(store string) string {
+			return store + " hat diese App installiert und verwaltet ihre Updates."
+		},
+	})
+	updaterlocales.Supply("es", updaterlocales.Translation{
+		Texts: map[string]string{
+			"update":             "Actualizar",
+			"later":              "Más tarde",
+			"upToDate":           "Estás al día",
+			"updateError":        "No se pueden buscar actualizaciones",
+			"updateErrorMessage": "Ocurrió un problema al buscar actualizaciones. Inténtalo más tarde.",
+			"installError":       "No se puede instalar la actualización",
+			"openPage":           "Abrir página",
+			"ok":                 "Aceptar",
+			"updateDevelopment":  "Esta es una compilación de desarrollo y no se actualiza sola.",
+			"updateChannel":      "Esta compilación se actualiza mediante su canal de distribución.",
+		},
+		UpdateAvailable: func(app string) string {
+			return "Hay una nueva versión de " + app + " disponible"
+		},
+		UpdateAvailableMessage: func(app string, version string, current string) string {
+			return app + " " + version + " está disponible. Tienes " + current + "."
+		},
+		UpdateReadyMessage: func(app string) string {
+			return "Una nueva compilación de " + app + " está lista. Reinicia para usarla."
+		},
+		UpToDateMessage: func(app string, version string) string {
+			return app + " " + version + " es la versión más reciente disponible."
+		},
+		InstallErrorMessage: func(app string, version string) string {
+			return "No se pudo descargar o instalar " + app + " " + version + ". Puedes obtenerla desde su página."
+		},
+		UpdateStore: func(store string) string {
+			return store + " instaló esta aplicación y gestiona sus actualizaciones."
+		},
+	})
+	updaterlocales.Supply("fr", updaterlocales.Translation{
+		Texts: map[string]string{
+			"update":             "Mettre à jour",
+			"later":              "Plus tard",
+			"upToDate":           "Vous êtes à jour",
+			"updateError":        "Impossible de vérifier les mises à jour",
+			"updateErrorMessage": "Une erreur est survenue lors de la vérification. Réessayez plus tard.",
+			"installError":       "Impossible d’installer la mise à jour",
+			"openPage":           "Ouvrir la page",
+			"ok":                 "OK",
+			"updateDevelopment":  "Version de développement sans mise à jour automatique.",
+			"updateChannel":      "Cette version est mise à jour via son canal de distribution.",
+		},
+		UpdateAvailable: func(app string) string {
+			return "Une nouvelle version de " + app + " est disponible"
+		},
+		UpdateAvailableMessage: func(app string, version string, current string) string {
+			return app + " " + version + " est disponible. Vous utilisez " + current + "."
+		},
+		UpdateReadyMessage: func(app string) string {
+			return "Une nouvelle version de " + app + " est prête. Redémarrez pour l’utiliser."
+		},
+		UpToDateMessage: func(app string, version string) string {
+			return app + " " + version + " est la version la plus récente."
+		},
+		InstallErrorMessage: func(app string, version string) string {
+			return app + " " + version + " n’a pas pu être téléchargé ou installé. Téléchargez-le depuis sa page."
+		},
+		UpdateStore: func(store string) string {
+			return store + " a installé cette application et gère ses mises à jour."
+		},
+	})
+	updaterlocales.Supply("ko", updaterlocales.Translation{
+		Texts: map[string]string{
+			"update":             "업데이트",
+			"later":              "나중에",
+			"upToDate":           "최신 버전입니다",
+			"updateError":        "업데이트를 확인할 수 없음",
+			"updateErrorMessage": "업데이트 확인 중 문제가 발생했습니다. 나중에 다시 시도하세요.",
+			"installError":       "업데이트를 설치할 수 없음",
+			"openPage":           "페이지 열기",
+			"ok":                 "확인",
+			"updateDevelopment":  "개발용 빌드이므로 자동 업데이트되지 않습니다.",
+			"updateChannel":      "이 빌드는 배포 채널을 통해 업데이트됩니다.",
+		},
+		UpdateAvailable: func(app string) string {
+			return "새로운 버전의 " + app + " 사용 가능"
+		},
+		UpdateAvailableMessage: func(app string, version string, current string) string {
+			return app + " " + version + " 버전을 사용할 수 있습니다. 현재 버전은 " + current + "입니다."
+		},
+		UpdateReadyMessage: func(app string) string {
+			return app + "의 새 빌드가 준비되었습니다. 다시 시작하면 적용됩니다."
+		},
+		UpToDateMessage: func(app string, version string) string {
+			return app + " " + version + "은(는) 최신 버전입니다."
+		},
+		InstallErrorMessage: func(app string, version string) string {
+			return app + " " + version + "을(를) 다운로드하거나 설치할 수 없습니다. 다운로드 페이지에서 직접 받으세요."
+		},
+		UpdateStore: func(store string) string {
+			return store + "에서 설치하고 업데이트를 관리합니다."
+		},
+	})
 }
 
 // Messages say the messages in one language, their times in the hour
@@ -319,6 +1477,8 @@ const (
 	textBackBtn
 	textSearchBtn
 	textFeedSearchEmpty
+	textLanguageLabel
+	textLanguageSystem
 	textNSLocalNetworkUsageDescription
 	textNSPhotoLibraryUsageDescription
 	textNSPhotoLibraryAddUsageDescription
@@ -484,13 +1644,15 @@ var keyOfText = [numTexts]string{
 	"backBtn",
 	"searchBtn",
 	"feedSearchEmpty",
+	"languageLabel",
+	"languageSystem",
 	"NSLocalNetworkUsageDescription",
 	"NSPhotoLibraryUsageDescription",
 	"NSPhotoLibraryAddUsageDescription",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstFilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyConfirm target before sendingAllow incoming contentSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsChange FolderResetCheck for Updates…This deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeAllow unrestricted battery use to stay active in backgroundEnableUnrestricted BatteryBattery UnrestrictedBackground & AutostartReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try againUndoItem removedHistory clearedOpen LinkExpandCollapseOpen FolderPreviewRetryAdd to My DevicesLinkIgnoreRemoveMy devicesMy devices onlyDirect send & clipboard sync across my devicesReceiver declined or accepts My Devices onlySend to deviceDevice nameRenameSaveDevice name updatedDirect ConnectConnect via IPEnter LAN IP (e.g. 192.168.1.20)ConnectEnter a valid IP addressDrag directly into any appDrop onto a device to sendNo paired devices onlineClick to open in browserQuick LookOpen 10mLock nowRecent PhotosTap to sendSystem Right-Click MenuAdd “Send with AirSend” to Finder / ExplorerContext menu addedContext menu removedUSBP2PMeshPause Clip 15mResumeReconnectingAsleepWaitingClipboardCopy allFull textSearch recent transfers…Over auto-sync limit · Tap to sendType text, drop files, or ⌘V…AcceptAlways AcceptDeclineMy DeviceNearbyReceiver declined transferShow Recent PhotosFolderFolderTextType text (Enter to send, Shift+Enter for new line)…Save VideoSaved to PhotosWrite incoming text to clipboardRun at startupBackSearchNo matching transfersFinds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.Saves received photos, videos, and Live Photos to your Photo Library.",
+var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstFilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyConfirm target before sendingAllow incoming contentSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsChange FolderResetCheck for Updates…This deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeAllow unrestricted battery use to stay active in backgroundEnableUnrestricted BatteryBattery UnrestrictedBackground & AutostartReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try againUndoItem removedHistory clearedOpen LinkExpandCollapseOpen FolderPreviewRetryAdd to My DevicesLinkIgnoreRemoveMy devicesMy devices onlyDirect send & clipboard sync across my devicesReceiver declined or accepts My Devices onlySend to deviceDevice nameRenameSaveDevice name updatedDirect ConnectConnect via IPEnter LAN IP (e.g. 192.168.1.20)ConnectEnter a valid IP addressDrag directly into any appDrop onto a device to sendNo paired devices onlineClick to open in browserQuick LookOpen 10mLock nowRecent PhotosTap to sendSystem Right-Click MenuAdd “Send with AirSend” to Finder / ExplorerContext menu addedContext menu removedUSBP2PMeshPause Clip 15mResumeReconnectingAsleepWaitingClipboardCopy allFull textSearch recent transfers…Over auto-sync limit · Tap to sendType text, drop files, or ⌘V…AcceptAlways AcceptDeclineMy DeviceNearbyReceiver declined transferShow Recent PhotosFolderFolderTextType text (Enter to send, Shift+Enter for new line)…Save VideoSaved to PhotosWrite incoming text to clipboardRun at startupBackSearchNo matching transfersLanguageSystem DefaultFinds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.Saves received photos, videos, and Live Photos to your Photo Library.",
 	[]uint16{
 		7, 29, 39, 5, 5, 12, 5, 5, 5, 32, 40, 51, 29, 37, 20, 4,
 		6, 5, 4, 8, 6, 55, 59, 4, 10, 9, 19, 12, 11, 10, 15, 5,
@@ -501,11 +1663,92 @@ var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one rece
 		6, 10, 15, 46, 44, 14, 11, 6, 4, 19, 14, 14, 32, 7, 24, 26,
 		26, 24, 24, 10, 8, 8, 13, 11, 23, 48, 18, 20, 3, 3, 4, 14,
 		6, 12, 6, 7, 9, 8, 9, 26, 35, 33, 6, 13, 7, 9, 6, 26,
-		18, 6, 6, 4, 54, 10, 15, 32, 14, 4, 6, 21, 108, 100, 69,
+		18, 6, 6, 4, 54, 10, 15, 32, 14, 4, 6, 21, 8, 14, 108, 100,
+		69,
+	})
+
+// textsDe are the messages without arguments in de.
+var textsDe = i18n.NewTexts("AirSendSuche nach Geräten in der Nähe…Wähle oben zuerst ein Empfangsgerät ausDateienMedienEinfügen & SendenMedienDateienEinfügenDateien hier ablegen oder ⌘V drückenFotos, Videos, Dateien oder Zwischenablage sendenVerbindet sich automatisch im selben WLAN oder HotspotEmpfang ist pausiertText eingeben und mit Eingabetaste senden…Text oder Link senden…SendenLöschenLeerenAnzeigenEinklappenVerlaufText oder Bildschirmfotos kopieren zum Synchronisieren oder Dateien ablegenFotos, Videos oder Dateien auswählen oder auf Einfügen tippenKopierenBild kopierenDatei kopierenIn die Zwischenablage kopiertBild kopiertDatei kopiertFoto sichernIn Fotos gesichertTeilenIm Ordner zeigenÖffnenAbbrechenBereit zum VeröffentlichenTitel kopierenText kopierenTeilenSchließenEntwurf bereitÜbertragung abgebrochenGerade ebenEinstellungenÜbertragung & ZwischenablageCLI & AgentCLI & Skill installierenSkill-Ordner anzeigenSystem & HintergrundGerät & NetzwerkZwischenablage automatisch synchronisierenEmpfänger vor dem Senden bestätigenEingehende Inhalte erlaubenEmpfangene Fotos & Videos automatisch in Galerie sichernBilder aus Zwischenablage unter Downloads sichernBei Anmeldung startenIm Hintergrund aktiv bleibenDownloads öffnenOrdner ändernZurücksetzenNach Updates suchen…Dieses GerätLokale AdresseVerbundene GeräteAirSend öffnenDownloads öffnenAirSend beendenZwischenablage ist leerWarte auf ein Gerät in der NäheWähle zuerst ein Empfangsgerät ausLäuft im Hintergrund · Bereit über WLAN oder HotspotZugriff auf lokales Netzwerk ist deaktiviertMitteilungen erlauben, um Hintergrundübertragungen aktiv zu haltenUneingeschränkte Akkunutzung für Hintergrundbetrieb erlaubenAktivierenAkku uneingeschränktAkku freigegebenHintergrund & AutostartEmpfänger hat den Empfang pausiertKeine Geräte in der Nähe verbundenÜbertragung abgebrochenZeitüberschreitung beim Senden, WLAN-Verbindung prüfenAusgewählte Medien werden vorbereitet…Senden fehlgeschlagen, bitte erneut versuchenRückgängigEintrag entferntVerlauf geleertLink öffnenAusklappenEinklappenOrdner öffnenVorschauWiederholenZu meinen GerätenKoppelnIgnorierenEntfernenMeine GeräteNur meine GeräteDirektes Senden & Zwischenablage zwischen meinen GerätenEmpfänger hat abgelehnt oder akzeptiert nur eigene GeräteAn Gerät sendenGerätenameUmbenennenSichernGerätename aktualisiertDirektverbindungPer IP verbindenLokale IP eingeben (z. B. 192.168.1.20)VerbindenGib eine gültige IP-Adresse einDirekt in jede App ziehenZum Senden auf einem Gerät ablegenKeine gekoppelten Geräte onlineKlicken, um im Browser zu öffnenÜbersicht10 Min. öffnenJetzt sperrenNeueste FotosZum Senden tippenKontextmenü im System„Mit AirSend senden“ zu Finder / Explorer hinzufügenKontextmenü hinzugefügtKontextmenü entferntUSBDirektMeshSync 15 Min. pausierenFortsetzenVerbinde neuRuhezustandWartetZwischenablageAlles kopierenVollständiger TextVerlauf durchsuchen…Über Auto-Sync-Limit · Zum Senden tippenText eingeben, Dateien ablegen oder ⌘V…AnnehmenImmer annehmenAblehnenMein GerätIn der NäheEmpfänger hat die Übertragung abgelehntNeueste Fotos anzeigenOrdnerOrdnerTextText eingeben (Eingabe zum Senden, Umschalt+Eingabe für Zeilenumbruch)…Video sichernIn Fotos gesichertEmpfangenen Text in Zwischenablage schreibenBeim Systemstart ausführenZurückSuchenKeine passenden EinträgeSpracheSystemstandardFindet Geräte im selben WLAN oder persönlichen Hotspot, um Dateien und Inhalte der Zwischenablage direkt zu übertragen.Zeigt deine neuesten Fotos direkt in AirSend an, damit du sie mit einem Tippen senden kannst.Sichert empfangene Fotos, Videos und Live Photos in deiner Fotomediathek.",
+	[]uint16{
+		7, 35, 41, 7, 6, 18, 6, 7, 9, 39, 49, 54, 20, 44, 24, 6,
+		8, 6, 8, 10, 7, 75, 63, 8, 13, 14, 29, 12, 13, 12, 18, 6,
+		16, 7, 9, 27, 14, 13, 6, 10, 14, 24, 11, 13, 29, 11, 24, 21,
+		20, 17, 42, 37, 27, 56, 49, 21, 28, 17, 14, 13, 22, 13, 14, 18,
+		15, 17, 15, 23, 33, 36, 55, 44, 67, 62, 10, 21, 16, 23, 35, 36,
+		24, 56, 41, 45, 12, 16, 15, 12, 10, 10, 14, 8, 11, 18, 7, 10,
+		9, 13, 17, 57, 59, 16, 11, 10, 7, 24, 16, 16, 39, 9, 32, 25,
+		35, 32, 33, 10, 15, 13, 13, 17, 22, 57, 25, 21, 3, 6, 4, 22,
+		10, 12, 11, 6, 14, 14, 19, 22, 42, 43, 8, 14, 8, 11, 12, 41,
+		22, 6, 6, 4, 74, 13, 18, 44, 27, 7, 6, 25, 7, 14, 122, 93,
+		73,
+	})
+
+// textsEs are the messages without arguments in es.
+var textsEs = i18n.NewTexts("AirSendBuscando dispositivos cercanos…Elige primero un dispositivo receptor arribaArchivosMultimediaPegar y enviarFotosArchivosPegarSuelta archivos aquí o pulsa ⌘V para enviarEnvía fotos, vídeos, archivos o el portapapelesSe conecta automáticamente en la misma red Wi-Fi o punto de accesoLa recepción está en pausaEscribe texto y pulsa Intro para enviar…Enviar texto o enlace…EnviarEliminarVaciarMostrarOcultarRecientesCopia texto o capturas para sincronizar, o suelta archivos para enviarElige fotos, vídeos o archivos, o toca Pegar para enviar cercaCopiarCopiar imagenCopiar archivoCopiado al portapapelesImagen copiadaArchivo copiadoGuardar fotoGuardado en FotosCompartirMostrar en carpetaAbrirCancelarListo para publicarCopiar títuloCopiar textoCompartirCerrarBorrador listoTransferencia canceladaAhora mismoAjustesTransferencias y portapapelesCLI y AgenteInstalar CLI y SkillMostrar carpeta SkillSistema y segundo planoDispositivo y redSincronizar portapapeles automáticamenteConfirmar destinatario antes de enviarPermitir contenido entranteGuardar fotos y vídeos recibidos en la galeríaGuardar imágenes del portapapeles en DescargasAbrir al iniciar sesiónMantener activo en segundo planoAbrir DescargasCambiar carpetaRestablecerBuscar actualizaciones…Este dispositivoDirección localDispositivos conectadosAbrir AirSendAbrir DescargasSalir de AirSendEl portapapeles está vacíoEsperando un dispositivo cercanoElige primero un dispositivo receptorActivo en segundo plano · Listo en Wi-Fi o punto de accesoEl acceso a la red local está desactivadoPermite las notificaciones para mantener activas las transferencias en segundo planoPermite el uso de batería sin restricciones en segundo planoActivarBatería sin restriccionesBatería autorizadaSegundo plano e inicio automáticoEl receptor ha pausado las transferenciasNo hay dispositivos cercanos conectadosTransferencia canceladaTiempo de envío agotado, comprueba la conexión Wi-FiPreparando contenido seleccionado…Error al enviar, inténtalo de nuevoDeshacerElemento eliminadoHistorial vaciadoAbrir enlaceExpandirContraerAbrir carpetaVista previaReintentarAñadir a mis dispositivosVincularIgnorarQuitarMis dispositivosSolo mis dispositivosEnvío directo y portapapeles entre mis dispositivosEl receptor rechazó o solo acepta sus dispositivosEnviar al dispositivoNombre del dispositivoCambiar nombreGuardarNombre del dispositivo actualizadoConexión directaConectar por IPIntroduce la IP local (ej. 192.168.1.20)ConectarIntroduce una dirección IP válidaArrastra directamente a cualquier aplicaciónSuelta sobre un dispositivo para enviarNo hay dispositivos vinculados en líneaHaz clic para abrir en el navegadorVista rápidaAbrir 10 minBloquear ahoraFotos recientesToca para enviarMenú contextual del sistemaAñadir «Enviar con AirSend» a Finder / ExploradorMenú contextual añadidoMenú contextual eliminadoUSBDirectoMallaPausar 15 minReanudarReconectandoEn reposoEsperandoPortapapelesCopiar todoTexto completoBuscar transferencias recientes…Supera el límite automático · Toca para enviarEscribe texto, suelta archivos o ⌘V…AceptarAceptar siempreRechazarMi dispositivoCercanoEl receptor rechazó la transferenciaMostrar fotos recientesCarpetaCarpetaTextoEscribe texto (Intro para enviar, Mayús+Intro para salto de línea)…Guardar vídeoGuardado en FotosEscribir texto recibido en el portapapelesEjecutar al iniciarAtrásBuscarNo hay transferencias coincidentesIdiomaIdioma del sistemaBusca dispositivos cercanos en la misma red Wi-Fi o punto de acceso personal para transferir archivos y el portapapeles directamente.Muestra tus fotos más recientes en AirSend para enviarlas con un toque a dispositivos cercanos.Guarda en tu fototeca las fotos, vídeos y Live Photos recibidos.",
+	[]uint16{
+		7, 33, 44, 8, 10, 14, 5, 8, 5, 46, 49, 67, 28, 42, 24, 6,
+		8, 6, 7, 7, 9, 70, 63, 6, 13, 14, 23, 14, 15, 12, 17, 9,
+		18, 5, 8, 19, 14, 12, 9, 6, 14, 23, 11, 7, 29, 12, 20, 21,
+		23, 17, 41, 38, 27, 48, 47, 24, 32, 15, 15, 11, 25, 16, 16, 23,
+		13, 15, 16, 28, 32, 37, 59, 42, 84, 61, 7, 26, 19, 34, 41, 39,
+		23, 54, 36, 36, 8, 18, 17, 12, 8, 8, 13, 12, 10, 26, 8, 7,
+		6, 16, 21, 52, 51, 21, 22, 14, 7, 34, 17, 15, 40, 8, 35, 45,
+		39, 40, 35, 13, 12, 14, 15, 16, 28, 52, 25, 26, 3, 7, 5, 13,
+		8, 12, 9, 9, 12, 11, 14, 34, 49, 40, 7, 15, 8, 14, 7, 37,
+		23, 7, 7, 5, 71, 14, 17, 42, 19, 6, 6, 34, 6, 18, 133, 96,
+		65,
+	})
+
+// textsFr are the messages without arguments in fr.
+var textsFr = i18n.NewTexts("AirSendRecherche d’appareils à proximité…Sélectionnez d’abord un appareil destinataire ci-dessusFichiersMédiasColler et envoyerMédiasFichiersCollerDéposez des fichiers ou appuyez sur ⌘VEnvoyer photos, vidéos, fichiers ou presse-papiersConnexion automatique sur le même Wi-Fi ou partage de connexionRéception mise en pauseSaisissez du texte et appuyez sur Entrée…Envoyer un texte ou un lien…EnvoyerSupprimerEffacerAfficherRéduireRécentsCopiez du texte ou des captures pour synchroniser, ou déposez des fichiersChoisissez des photos, vidéos ou fichiers, ou touchez CollerCopierCopier l’imageCopier le fichierCopié dans le presse-papiersImage copiéeFichier copiéEnregistrerEnregistré dans PhotosPartagerAfficherOuvrirAnnulerPrêt à publierCopier le titreCopier le textePartagerFermerBrouillon prêtTransfert annuléÀ l’instantRéglagesTransferts et presse-papiersCLI et AgentInstaller CLI et SkillAfficher le dossier SkillSystème et arrière-planAppareil et réseauSynchroniser le presse-papiers automatiquementConfirmer le destinataire avant l’envoiAutoriser les contenus entrantsEnregistrer automatiquement photos et vidéos dans la galerieEnregistrer les images du presse-papiers dans TéléchargementsOuvrir à la connexionGarder actif en arrière-planOuvrir TéléchargementsChanger de dossierRéinitialiserRechercher des mises à jour…Cet appareilAdresse localeAppareils connectésOuvrir AirSendOuvrir TéléchargementsQuitter AirSendLe presse-papiers est videEn attente d’un appareil à proximitéChoisissez d’abord un appareil destinataireActif en arrière-plan · Prêt sur Wi-Fi ou partage de connexionL’accès au réseau local est désactivéAutorisez les notifications pour maintenir les transferts en arrière-planAutorisez l’utilisation sans restriction de la batterie en arrière-planActiverBatterie sans restrictionBatterie autoriséeArrière-plan et démarrage autoLe destinataire a suspendu la réceptionAucun appareil connecté à proximitéTransfert annuléDélai d’envoi dépassé, vérifiez la connexion Wi-FiPréparation des médias sélectionnés…Échec de l’envoi, veuillez réessayerAnnulerÉlément suppriméHistorique effacéOuvrir le lienDévelopperRéduireOuvrir le dossierAperçuRéessayerAjouter à mes appareilsAssocierIgnorerRetirerMes appareilsMes appareils uniquementEnvoi direct et synchronisation du presse-papiers entre mes appareilsLe destinataire a refusé ou n’accepte que ses appareilsEnvoyer vers l’appareilNom de l’appareilRenommerEnregistrerNom de l’appareil mis à jourConnexion directeConnexion par IPEntrez l’IP locale (ex. 192.168.1.20)ConnecterEntrez une adresse IP valideGlissez directement vers n’importe quelle applicationDéposez sur un appareil pour envoyerAucun appareil associé en ligneCliquez pour ouvrir dans le navigateurCoup d’œilOuvrir 10 minVerrouillerPhotos récentesTouchez pour envoyerMenu contextuel systèmeAjouter « Envoyer avec AirSend » au Finder / ExplorateurMenu contextuel ajoutéMenu contextuel retiréUSBDirectMeshPause 15 minReprendreReconnexionEn veilleEn attentePresse-papiersTout copierTexte completRechercher dans les transferts…Au-delà de la limite auto · Touchez pour envoyerSaisissez du texte, déposez des fichiers ou ⌘V…AccepterToujours accepterRefuserMon appareilÀ proximitéLe destinataire a refusé le transfertAfficher les photos récentesDossierDossierTexteSaisissez du texte (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)…Enregistrer la vidéoEnregistré dans PhotosCopier le texte reçu dans le presse-papiersLancer au démarrageRetourRechercherAucun transfert correspondantLangueLangue du systèmeDétecte les appareils proches sur le même Wi-Fi ou partage de connexion pour transférer directement des fichiers et le presse-papiers.Affiche vos photos récentes dans AirSend afin de les envoyer en un geste aux appareils proches.Enregistre les photos, vidéos et Live Photos reçues dans votre photothèque.",
+	[]uint16{
+		7, 40, 58, 8, 7, 17, 7, 8, 6, 41, 51, 64, 24, 44, 30, 7,
+		9, 7, 8, 8, 8, 75, 61, 6, 16, 17, 29, 13, 14, 11, 23, 8,
+		8, 6, 7, 16, 15, 15, 8, 6, 15, 17, 14, 9, 28, 12, 22, 25,
+		25, 19, 46, 41, 31, 61, 63, 22, 29, 24, 18, 14, 31, 12, 14, 20,
+		14, 24, 15, 26, 40, 45, 65, 43, 74, 74, 7, 25, 19, 32, 40, 38,
+		17, 56, 42, 40, 7, 19, 18, 14, 11, 8, 17, 7, 10, 24, 8, 7,
+		7, 13, 24, 69, 58, 25, 19, 8, 11, 31, 17, 16, 39, 9, 28, 55,
+		37, 32, 38, 13, 13, 11, 16, 20, 24, 58, 23, 23, 3, 6, 4, 12,
+		9, 11, 9, 10, 14, 11, 13, 33, 50, 52, 8, 17, 7, 12, 13, 38,
+		29, 7, 7, 5, 80, 21, 23, 44, 20, 6, 10, 29, 6, 18, 137, 96,
+		78,
+	})
+
+// textsJa are the messages without arguments in ja.
+var textsJa = i18n.NewTexts("AirSend近くのデバイスを探しています…上から送信先のデバイスを選択してくださいファイルメディアペーストして送信写真ファイルペーストファイルをドロップ、または ⌘V で送信写真、動画、ファイル、クリップボードを送信同じ Wi-Fi またはテザリングで自動接続受信を一時停止していますテキストを入力して Enter で送信…テキストまたはリンクを送信…送信削除消去表示折りたたむ最近の履歴テキストやスクショのコピーで自動同期、ファイルをドロップして送信写真・動画・ファイルを選ぶか、「ペースト」で近くのデバイスへ送信コピー画像をコピーファイルをコピークリップボードにコピーしました画像をコピーしましたファイルをコピーしました写真を保存写真に保存しました共有フォルダに表示開くキャンセル投稿の準備完了タイトルをコピー本文をコピー共有閉じる下書きの準備ができました転送をキャンセルしましたたった今設定転送とクリップボードCLI とエージェントCLI と Skill をインストールSkill フォルダを表示システムとバックグラウンドこのデバイスとネットワーククリップボードを自動同期送信前に送信先を確認受信を許可受信した写真と動画を写真アプリに自動保存クリップボード画像をダウンロードにも保存ログイン時に起動バックグラウンドで実行し続けるダウンロードを開く保存先を変更リセットアップデートを確認…このデバイスローカルアドレス接続中のデバイスAirSend を開くダウンロードを開くAirSend を終了クリップボードは空です近くのデバイスを待機中送信先のデバイスを先に選択してくださいバックグラウンド待機中 · 同じ Wi-Fi またはテザリングで送受信可能ローカルネットワークへのアクセスがオフですバックグラウンド転送を維持するため通知を許可してくださいバックグラウンド動作のためバッテリーの制限なしを許可してください設定を開くバッテリー制限なしバッテリー制限解除済みバックグラウンドと自動起動相手が受信を一時停止しています接続中のデバイスがありません転送をキャンセルしましたタイムアウトしました。Wi-Fi 接続を確認してくださいメディアを準備中…送信に失敗しました。もう一度お試しください元に戻す履歴から削除しました履歴を消去しましたリンクを開く展開折りたたむフォルダを開くプレビュー再試行マイデバイスに追加ペアリング無視解除マイデバイスマイデバイスのみ接続マイデバイス間で直接送受信・クリップボード同期相手が拒否したか、マイデバイスのみ許可しています送信先を選択デバイス名を入力名前変更保存デバイス名を更新しました直接接続IP を指定して接続ローカル IP を入力（例 192.168.1.20）接続有効な IP アドレスを入力してください他のアプリへそのままドラッグできますデバイスにドロップして送信オンラインのマイデバイスがありませんクリックしてブラウザで開くクイックルック10分間だけ開放今すぐ閉じる最近の写真タップして送信右クリックメニューFinder / エクスプローラーに「AirSend で送信」を追加右クリックメニューに追加しました右クリックメニューから削除しましたUSB直結メッシュ同期を15分停止再開再接続中スリープ中待機中クリップボード全文をコピー全文最近の履歴を検索…自動同期の上限を超えています · タップして送信テキスト入力、ファイルドロップ、または ⌘V…受信常に自動受信拒否マイデバイス近く相手が受信を拒否しました最近の写真を表示フォルダフォルダテキストテキストを入力（Enter で送信、Shift+Enter で改行）…動画を保存写真に保存しました受信したテキストをクリップボードに書き込む起動時に自動実行戻る検索一致する履歴がありません言語システム設定に従う同じ Wi-Fi またはパーソナルホットスポット上の近くのデバイスを見つけ、ファイルやクリップボードを直接転送するために使用します。最近撮影した写真のサムネイルを AirSend 内に表示し、近くのデバイスへすぐ送信できるようにするために使用します。受信した写真、動画、Live Photos を写真ライブラリに保存するために使用します。",
+	[]uint16{
+		7, 45, 60, 12, 12, 24, 6, 12, 12, 54, 63, 52, 36, 46, 42, 6,
+		6, 6, 6, 15, 15, 96, 96, 9, 18, 24, 45, 30, 36, 15, 27, 6,
+		21, 6, 15, 21, 24, 18, 6, 9, 36, 36, 12, 6, 30, 25, 35, 27,
+		39, 39, 36, 30, 15, 60, 60, 24, 45, 27, 18, 12, 30, 18, 24, 24,
+		17, 27, 17, 33, 33, 57, 92, 63, 84, 96, 15, 27, 33, 39, 45, 42,
+		36, 72, 27, 63, 12, 30, 27, 18, 6, 15, 21, 15, 9, 27, 15, 6,
+		6, 18, 30, 69, 72, 18, 24, 12, 6, 36, 12, 24, 47, 6, 52, 54,
+		39, 54, 39, 21, 20, 18, 15, 21, 27, 68, 48, 51, 3, 6, 12, 20,
+		6, 12, 15, 9, 21, 18, 6, 27, 67, 65, 6, 18, 6, 18, 6, 36,
+		24, 12, 12, 12, 69, 15, 27, 63, 24, 6, 6, 36, 6, 27, 184, 159,
+		108,
+	})
+
+// textsKo are the messages without arguments in ko.
+var textsKo = i18n.NewTexts("AirSend주변 기기 찾는 중…위에서 받을 기기를 먼저 선택하세요파일미디어붙여넣고 보내기사진파일붙여넣기파일을 끌어놓거나 ⌘V로 보내기사진, 동영상, 파일, 클립보드 보내기같은 Wi-Fi나 핫스팟에서 자동 연결수신이 일시 중지되었습니다텍스트를 입력하고 Enter로 전송…텍스트 또는 링크 보내기…보내기삭제비우기펼치기접기최근 내역텍스트나 스크린샷을 복사해 동기화하거나 파일을 끌어놓아 보내세요사진, 동영상, 파일을 고르거나 붙여넣기를 눌러 바로 보내세요복사이미지 복사파일 복사클립보드에 복사됨이미지 복사됨파일 복사됨사진 저장사진 앱에 저장됨공유폴더에서 보기열기취소게시 준비 완료제목 복사본문 복사공유닫기초안 준비 완료전송 취소됨방금설정전송 및 클립보드CLI 및 에이전트CLI 및 Skill 설치Skill 폴더 열기시스템 및 백그라운드이 기기 및 네트워크클립보드 자동 동기화보내기 전에 받을 기기 확인수신 허용받은 사진과 동영상을 갤러리에 자동 저장클립보드 이미지를 다운로드 폴더에도 저장로그인 시 자동 실행백그라운드에서 계속 실행다운로드 열기폴더 변경기본값 복원업데이트 확인…이 기기로컬 주소연결된 기기AirSend 열기다운로드 열기AirSend 종료클립보드가 비어 있습니다주변 기기를 기다리는 중받을 기기를 먼저 선택하세요백그라운드 대기 중 · 같은 Wi-Fi 또는 핫스팟에서 바로 전송로컬 네트워크 접근 권한이 꺼져 있습니다백그라운드 전송을 유지하려면 알림을 허용하세요백그라운드 실행을 위해 배터리 제한 없음을 허용하세요설정 열기배터리 제한 없음배터리 제한 해제됨백그라운드 및 자동 실행상대 기기가 수신을 일시 중지했습니다연결된 기기가 없습니다전송이 취소되었습니다전송 시간이 초과되었습니다. Wi-Fi 연결을 확인하세요선택한 미디어 준비 중…전송에 실패했습니다. 다시 시도하세요실행 취소항목 삭제됨내역 비워짐링크 열기펼치기접기폴더 열기미리보기재시도내 기기에 추가연결무시제거내 기기내 기기만 연결내 기기 간 즉시 전송 및 클립보드 동기화상대가 거절했거나 내 기기만 허용합니다보낼 기기 선택기기 이름 입력이름 변경저장기기 이름이 변경되었습니다직접 연결IP로 연결로컬 IP 입력 (예 192.168.1.20)연결올바른 IP 주소를 입력하세요다른 앱으로 바로 끌어다 놓을 수 있습니다기기 위에 놓아 바로 전송온라인 상태인 내 기기가 없습니다클릭하여 브라우저에서 열기훑어보기10분간 열기지금 닫기최근 사진탭하여 바로 전송시스템 우클릭 메뉴Finder / 탐색기에 “AirSend로 보내기” 추가우클릭 메뉴가 추가되었습니다우클릭 메뉴가 제거되었습니다USB직결메시동기화 15분 중지재개재연결 중대기 상태확인 대기 중클립보드전체 복사전체 텍스트최근 내역 검색…자동 동기화 용량 초과 · 탭하여 보내기텍스트 입력, 파일 끌어놓기 또는 ⌘V…받기항상 자동 받기거절내 기기주변상대가 수신을 거절했습니다최근 사진 표시폴더폴더텍스트텍스트 입력 (Enter 전송, Shift+Enter 줄바꿈)…동영상 저장사진 앱에 저장됨받은 텍스트를 클립보드에 자동 저장시작 시 자동 실행뒤로검색일치하는 내역이 없습니다언어시스템 기본값같은 Wi-Fi 또는 개인용 핫스팟의 주변 기기를 찾아 파일과 클립보드를 직접 전송하는 데 사용됩니다.최근 촬영한 사진 미리보기를 AirSend에 표시하여 주변 기기로 바로 보낼 수 있도록 합니다.받은 사진, 동영상 및 Live Photo를 사진 보관함에 저장하는 데 사용됩니다.",
+	[]uint16{
+		7, 27, 49, 6, 9, 22, 6, 6, 12, 43, 49, 45, 38, 44, 36, 9,
+		6, 9, 9, 6, 13, 93, 84, 6, 16, 13, 25, 19, 16, 13, 23, 6,
+		19, 6, 6, 20, 13, 13, 6, 6, 20, 16, 6, 6, 23, 20, 20, 19,
+		29, 27, 29, 37, 13, 56, 58, 27, 35, 19, 13, 16, 22, 10, 13, 16,
+		14, 19, 14, 35, 33, 39, 79, 56, 67, 75, 13, 23, 26, 33, 52, 32,
+		31, 71, 33, 52, 13, 16, 16, 13, 9, 6, 13, 12, 9, 20, 6, 6,
+		6, 10, 20, 55, 55, 20, 20, 13, 6, 38, 13, 12, 35, 6, 38, 57,
+		34, 46, 38, 12, 15, 13, 13, 23, 26, 55, 41, 41, 3, 6, 6, 22,
+		6, 13, 13, 17, 12, 13, 16, 23, 53, 52, 6, 20, 6, 10, 6, 38,
+		20, 6, 6, 9, 57, 16, 23, 49, 24, 6, 6, 35, 6, 19, 133, 119,
+		96,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板每次发送前确认目标允许接收内容收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录更改目录恢复默认检查更新…本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒允许忽略电池优化以保持后台持续运行去开启后台耗电无限制后台耗电已开启后台运行与自启动对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试撤销已移除记录已清空记录打开链接展开收起打开目录预览重试设为我的设备连接忽略移除我的设备仅连接我的设备我的设备直接收发与同步剪贴板对方已拒绝或开启了仅连接我的设备发送到哪台设备输入本机名称改名保存已更新本机名称手动连接手动输入 IP 连接输入局域网 IP（如 192.168.1.20）连接请输入有效的 IP 地址可直接拖到其他应用拖到设备上松手即发暂无在线的我的设备点击在浏览器打开快速预览临时开放 10 分钟立即关闭最近照片轻点直发系统右键菜单在访达 / 资源管理器右键菜单添加「用 AirSend 快传」已添加系统右键菜单已移除系统右键菜单USB直连异地暂停同步 15 分钟恢复重连中待唤醒待对方确认剪贴板复制全文全文内容搜索最近传输…超过自动同步上限 · 点右侧直发输入文字，或拖入文件 / ⌘V 直传…接收始终自动接收拒绝我的设备附近对方已拒绝接收显示最近照片文件夹文件夹文字输入文字（回车发送，Shift+回车换行）…存视频已保存到相册自动写入收到的剪贴板开机自动启动返回搜索没有匹配的记录用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。用于在快传内直接展示最近拍摄的照片缩略图，方便一点直发给附近设备。用于将收到的照片、视频和实况照片保存到系统相册。",
+var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板每次发送前确认目标允许接收内容收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录更改目录恢复默认检查更新…本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒允许忽略电池优化以保持后台持续运行去开启后台耗电无限制后台耗电已开启后台运行与自启动对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试撤销已移除记录已清空记录打开链接展开收起打开目录预览重试设为我的设备连接忽略移除我的设备仅连接我的设备我的设备直接收发与同步剪贴板对方已拒绝或开启了仅连接我的设备发送到哪台设备输入本机名称改名保存已更新本机名称手动连接手动输入 IP 连接输入局域网 IP（如 192.168.1.20）连接请输入有效的 IP 地址可直接拖到其他应用拖到设备上松手即发暂无在线的我的设备点击在浏览器打开快速预览临时开放 10 分钟立即关闭最近照片轻点直发系统右键菜单在访达 / 资源管理器右键菜单添加「用 AirSend 快传」已添加系统右键菜单已移除系统右键菜单USB直连异地暂停同步 15 分钟恢复重连中待唤醒待对方确认剪贴板复制全文全文内容搜索最近传输…超过自动同步上限 · 点右侧直发输入文字，或拖入文件 / ⌘V 直传…接收始终自动接收拒绝我的设备附近对方已拒绝接收显示最近照片文件夹文件夹文字输入文字（回车发送，Shift+回车换行）…存视频已保存到相册自动写入收到的剪贴板开机自动启动返回搜索没有匹配的记录界面语言跟随系统用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。用于在快传内直接展示最近拍摄的照片缩略图，方便一点直发给附近设备。用于将收到的照片、视频和实况照片保存到系统相册。",
 	[]uint16{
 		6, 27, 33, 6, 9, 12, 6, 6, 6, 39, 42, 37, 42, 54, 24, 6,
 		6, 6, 6, 6, 12, 60, 69, 6, 12, 12, 21, 15, 15, 9, 18, 6,
@@ -516,7 +1759,24 @@ var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上�
 		6, 12, 21, 42, 48, 21, 18, 6, 6, 21, 12, 22, 40, 6, 28, 27,
 		27, 27, 24, 12, 22, 12, 12, 12, 18, 69, 27, 27, 3, 6, 6, 22,
 		6, 9, 9, 15, 9, 12, 12, 21, 43, 47, 6, 18, 6, 12, 6, 21,
-		18, 9, 9, 6, 54, 9, 18, 30, 18, 6, 6, 21, 100, 99, 72,
+		18, 9, 9, 6, 54, 9, 18, 30, 18, 6, 6, 21, 12, 12, 100, 99,
+		72,
+	})
+
+// textsZhHant are the messages without arguments in zh-Hant.
+var textsZhHant = i18n.NewTexts("快傳正在尋找附近裝置…請先在上方選擇接收裝置檔案媒體貼上傳送相簿檔案貼上拖入檔案，或按 ⌘V 貼上傳送傳送照片、影片、檔案或剪貼簿同一 Wi-Fi 或熱點下自動連線已暫停接收來自其他裝置的內容輸入文字，按 Enter 直接傳送到對方剪貼簿…傳送文字或連結…傳送刪除清除展開收合最近傳送複製文字或截圖自動同步，拖入檔案直接傳送選擇照片、影片或檔案，或點「貼上」直傳附近裝置複製複製圖片複製檔案已複製到剪貼簿圖片已複製檔案已複製存入相簿已儲存到相簿分享顯示於資料夾開啟取消待發佈複製標題複製內文分享關閉草稿已就緒已取消傳送剛剛設定傳送與剪貼簿命令列與 Agent安裝命令列與 Skill顯示 Skill 資料夾系統與背景執行本機與網路自動同步剪貼簿每次傳送前確認目標允許接收內容收到照片與影片自動存入相簿收到圖片同時存到下載目錄登入時自動啟動保持背景執行開啟下載目錄變更目錄還原預設檢查更新…本機名稱區域網路位址已連線裝置開啟快傳開啟下載目錄結束快傳剪貼簿為空等待附近裝置連線請先選擇一台接收裝置背景執行中 · 同一 Wi-Fi 或熱點下隨時收發本地網路權限未開啟，無法尋找附近裝置開啟通知權限以保持背景接收與進度提醒允許不受限制的電池用量以保持背景執行前往開啟背景耗電無限制背景耗電已開啟背景執行與自動啟動對方已暫停接收未連線到任何裝置傳送已取消傳送逾時，請檢查網路連線正在準備所選媒體…傳送失敗，請重試復原已移除紀錄已清除紀錄開啟連結展開收合開啟資料夾預覽重試設為我的裝置連結略過移除我的裝置僅連線我的裝置我的裝置直接收發與同步剪貼簿對方已拒絕或僅接受我的裝置傳送到哪台裝置輸入本機名稱改名儲存已更新本機名稱手動連線輸入 IP 連線輸入區域網路 IP（如 192.168.1.20）連線請輸入有效的 IP 位址可直接拖曳到其他應用程式拖到裝置上放開即傳暫無在線的我的裝置點擊在瀏覽器開啟快速預覽臨時開放 10 分鐘立即關閉最近照片點一下直傳系統右鍵選單在 Finder / 檔案總管右鍵選單加入「用快傳傳送」已加入系統右鍵選單已移除系統右鍵選單USB直連異地暫停同步 15 分鐘恢復重新連線中待喚醒待確認剪貼簿複製全文全文內容搜尋最近傳送…超過自動同步上限 · 點右側直傳輸入文字，或拖入檔案 / ⌘V 直傳…接收一律自動接收拒絕我的裝置附近對方已拒絕接收顯示最近照片資料夾資料夾文字輸入文字（Enter 傳送，Shift+Enter 換行）…存入影片已儲存到相簿自動寫入收到的剪貼簿文字開機自動啟動返回搜尋沒有符合的紀錄介面語言跟隨系統用於尋找同一 Wi-Fi 或個人熱點下的附近裝置，直接傳送檔案與剪貼簿內容。用於在快傳內展示最近拍攝的照片縮圖，點一下即可傳給附近裝置。用於將收到的照片、影片與原況照片儲存到系統相簿。",
+	[]uint16{
+		6, 27, 33, 6, 6, 12, 6, 6, 6, 39, 42, 37, 42, 58, 24, 6,
+		6, 6, 6, 6, 12, 60, 69, 6, 12, 12, 21, 15, 15, 12, 18, 6,
+		18, 6, 6, 9, 12, 12, 6, 6, 15, 15, 6, 6, 18, 18, 24, 22,
+		21, 15, 21, 27, 18, 39, 36, 21, 18, 18, 12, 12, 15, 12, 18, 15,
+		12, 18, 12, 15, 24, 30, 56, 54, 54, 54, 12, 21, 21, 27, 21, 24,
+		15, 36, 27, 24, 6, 15, 15, 12, 6, 6, 15, 6, 6, 18, 6, 6,
+		6, 12, 21, 42, 39, 21, 18, 6, 6, 21, 12, 16, 43, 6, 28, 36,
+		27, 27, 24, 12, 22, 12, 12, 15, 18, 64, 27, 27, 3, 6, 6, 22,
+		6, 15, 9, 9, 9, 12, 12, 21, 43, 47, 6, 18, 6, 12, 6, 21,
+		18, 9, 9, 6, 54, 12, 18, 36, 18, 6, 6, 21, 12, 12, 100, 90,
+		72,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -525,8 +1785,20 @@ func texts(lang string) *i18n.Texts {
 	switch lang {
 	case "en":
 		return textsEn
+	case "de":
+		return textsDe
+	case "es":
+		return textsEs
+	case "fr":
+		return textsFr
+	case "ja":
+		return textsJa
+	case "ko":
+		return textsKo
 	case "zh-Hans":
 		return textsZhHans
+	case "zh-Hant":
+		return textsZhHant
 	}
 	return nil
 }
@@ -863,7 +2135,19 @@ func (msgs Messages) AllPeersChip(count string) string {
 		switch lang {
 		case "", "en":
 			return "All (" + msgs.arg(count) + ")"
+		case "de":
+			return "Alle (" + count + ")"
+		case "es":
+			return "Todos (" + count + ")"
+		case "fr":
+			return "Tous (" + count + ")"
+		case "ja":
+			return "すべて (" + count + ")"
+		case "ko":
+			return "전체 (" + count + ")"
 		case "zh-Hans":
+			return "全部 (" + count + ")"
+		case "zh-Hant":
 			return "全部 (" + count + ")"
 		}
 	}
@@ -906,8 +2190,20 @@ func (msgs Messages) SelectPeerChip(count string) string {
 		switch lang {
 		case "", "en":
 			return "Choose device (" + msgs.arg(count) + ")"
+		case "de":
+			return "Gerät wählen (" + count + ")"
+		case "es":
+			return "Elegir dispositivo (" + count + ")"
+		case "fr":
+			return "Choisir un appareil (" + count + ")"
+		case "ja":
+			return "デバイスを選択 (" + count + ")"
+		case "ko":
+			return "기기 선택 (" + count + ")"
 		case "zh-Hans":
 			return "选择设备 (" + count + ")"
+		case "zh-Hant":
+			return "選擇裝置 (" + count + ")"
 		}
 	}
 }
@@ -1012,8 +2308,20 @@ func (msgs Messages) SendingToSub(peer string) string {
 		switch lang {
 		case "", "en":
 			return "Sending to " + msgs.arg(peer)
+		case "de":
+			return "Senden an " + peer
+		case "es":
+			return "Enviando a " + peer
+		case "fr":
+			return "Envoi vers " + peer
+		case "ja":
+			return peer + " に送信"
+		case "ko":
+			return peer + "(으)로 전송"
 		case "zh-Hans":
 			return "发往 " + peer
+		case "zh-Hant":
+			return "傳往 " + peer
 		}
 	}
 }
@@ -1143,8 +2451,20 @@ func (msgs Messages) ReceivedText(peer string) string {
 		switch lang {
 		case "", "en":
 			return "Text from " + msgs.arg(peer)
+		case "de":
+			return "Text von " + peer
+		case "es":
+			return "Texto de " + peer
+		case "fr":
+			return "Texte de " + peer
+		case "ja":
+			return peer + " からのテキスト"
+		case "ko":
+			return peer + "에서 받은 텍스트"
 		case "zh-Hans":
 			return "来自 " + peer + " 的文字"
+		case "zh-Hant":
+			return "來自 " + peer + " 的文字"
 		}
 	}
 }
@@ -1186,8 +2506,20 @@ func (msgs Messages) ReceivedImage(peer string) string {
 		switch lang {
 		case "", "en":
 			return "Image from " + msgs.arg(peer)
+		case "de":
+			return "Bild von " + peer
+		case "es":
+			return "Imagen de " + peer
+		case "fr":
+			return "Image de " + peer
+		case "ja":
+			return peer + " からの画像"
+		case "ko":
+			return peer + "에서 받은 이미지"
 		case "zh-Hans":
 			return "来自 " + peer + " 的图片"
+		case "zh-Hant":
+			return "來自 " + peer + " 的圖片"
 		}
 	}
 }
@@ -1229,8 +2561,20 @@ func (msgs Messages) SentText(peer string) string {
 		switch lang {
 		case "", "en":
 			return "Sent to " + msgs.arg(peer)
+		case "de":
+			return "An " + peer + " gesendet"
+		case "es":
+			return "Enviado a " + peer
+		case "fr":
+			return "Envoyé à " + peer
+		case "ja":
+			return peer + " に送信済み"
+		case "ko":
+			return peer + "(으)로 보냄"
 		case "zh-Hans":
 			return "已发送给 " + peer
+		case "zh-Hant":
+			return "已傳送給 " + peer
 		}
 	}
 }
@@ -1272,8 +2616,20 @@ func (msgs Messages) ReceivedFile(peer string) string {
 		switch lang {
 		case "", "en":
 			return "File from " + msgs.arg(peer)
+		case "de":
+			return "Datei von " + peer
+		case "es":
+			return "Archivo de " + peer
+		case "fr":
+			return "Fichier de " + peer
+		case "ja":
+			return peer + " からのファイル"
+		case "ko":
+			return peer + "에서 받은 파일"
 		case "zh-Hans":
 			return "收到来自 " + peer + " 的文件"
+		case "zh-Hant":
+			return "收到來自 " + peer + " 的檔案"
 		}
 	}
 }
@@ -1315,8 +2671,20 @@ func (msgs Messages) SentFile(peer string) string {
 		switch lang {
 		case "", "en":
 			return "Sent to " + msgs.arg(peer)
+		case "de":
+			return "An " + peer + " gesendet"
+		case "es":
+			return "Enviado a " + peer
+		case "fr":
+			return "Envoyé à " + peer
+		case "ja":
+			return peer + " に送信済み"
+		case "ko":
+			return peer + "(으)로 보냄"
 		case "zh-Hans":
 			return "已发送给 " + peer
+		case "zh-Hant":
+			return "已傳送給 " + peer
 		}
 	}
 }
@@ -1360,8 +2728,20 @@ func (msgs Messages) ClipboardImageTitle(size string) string {
 		switch lang {
 		case "", "en":
 			return "Clipboard image (" + msgs.arg(size) + ")"
+		case "de":
+			return "Bild aus Zwischenablage (" + size + ")"
+		case "es":
+			return "Imagen del portapapeles (" + size + ")"
+		case "fr":
+			return "Image du presse-papiers (" + size + ")"
+		case "ja":
+			return "クリップボード画像 (" + size + ")"
+		case "ko":
+			return "클립보드 이미지 (" + size + ")"
 		case "zh-Hans":
 			return "剪贴板图片 (" + size + ")"
+		case "zh-Hant":
+			return "剪貼簿圖片 (" + size + ")"
 		}
 	}
 }
@@ -1536,8 +2916,20 @@ func (msgs Messages) DirOut(peer string) string {
 		switch lang {
 		case "", "en":
 			return "To " + msgs.arg(peer)
+		case "de":
+			return "An " + peer
+		case "es":
+			return "Para " + peer
+		case "fr":
+			return "Vers " + peer
+		case "ja":
+			return peer + " へ"
+		case "ko":
+			return peer + "에게"
 		case "zh-Hans":
 			return "发给 " + peer
+		case "zh-Hant":
+			return "傳給 " + peer
 		}
 	}
 }
@@ -1579,8 +2971,20 @@ func (msgs Messages) DirIn(peer string) string {
 		switch lang {
 		case "", "en":
 			return "From " + msgs.arg(peer)
+		case "de":
+			return "Von " + peer
+		case "es":
+			return "De " + peer
+		case "fr":
+			return "De " + peer
+		case "ja":
+			return peer + " から"
+		case "ko":
+			return peer + "에서"
 		case "zh-Hans":
 			return "来自 " + peer
+		case "zh-Hant":
+			return "來自 " + peer
 		}
 	}
 }
@@ -1629,8 +3033,20 @@ func (msgs Messages) TimeMinutesAgo(n string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(n) + "m ago"
+		case "de":
+			return "vor " + n + " Min."
+		case "es":
+			return "hace " + n + " min"
+		case "fr":
+			return "il y a " + n + " min"
+		case "ja":
+			return n + "分前"
+		case "ko":
+			return n + "분 전"
 		case "zh-Hans":
 			return n + " 分钟前"
+		case "zh-Hant":
+			return n + " 分鐘前"
 		}
 	}
 }
@@ -1672,8 +3088,20 @@ func (msgs Messages) TimeHoursAgo(n string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(n) + "h ago"
+		case "de":
+			return "vor " + n + " Std."
+		case "es":
+			return "hace " + n + " h"
+		case "fr":
+			return "il y a " + n + " h"
+		case "ja":
+			return n + "時間前"
+		case "ko":
+			return n + "시간 전"
 		case "zh-Hans":
 			return n + " 小时前"
+		case "zh-Hant":
+			return n + " 小時前"
 		}
 	}
 }
@@ -1752,8 +3180,20 @@ func (msgs Messages) AgentInstalledToast(path string) string {
 		switch lang {
 		case "", "en":
 			return "Installed to " + msgs.arg(path)
+		case "de":
+			return "Installiert unter " + path
+		case "es":
+			return "Instalado en " + path
+		case "fr":
+			return "Installé dans " + path
+		case "ja":
+			return path + " にインストールしました"
+		case "ko":
+			return path + "에 설치됨"
 		case "zh-Hans":
 			return "已安装到 " + path
+		case "zh-Hant":
+			return "已安裝到 " + path
 		}
 	}
 }
@@ -1951,8 +3391,20 @@ func (msgs Messages) SendingProgress(name string, percent string) string {
 		switch lang {
 		case "", "en":
 			return "Sending " + msgs.arg(name) + " · " + msgs.arg(percent) + "%"
+		case "de":
+			return "Sende " + name + " · " + percent + "%"
+		case "es":
+			return "Enviando " + name + " · " + percent + "%"
+		case "fr":
+			return "Envoi de " + name + " · " + percent + "%"
+		case "ja":
+			return name + " を送信中 · " + percent + "%"
+		case "ko":
+			return name + " 전송 중 · " + percent + "%"
 		case "zh-Hans":
 			return "正在发送 " + name + " · " + percent + "%"
+		case "zh-Hant":
+			return "正在傳送 " + name + " · " + percent + "%"
 		}
 	}
 }
@@ -1996,8 +3448,20 @@ func (msgs Messages) SendingMultiProgress(index string, total string, name strin
 		switch lang {
 		case "", "en":
 			return "Sending (" + msgs.arg(index) + "/" + msgs.arg(total) + ") " + msgs.arg(name) + " · " + msgs.arg(percent) + "%"
+		case "de":
+			return "Sende (" + index + "/" + total + ") " + name + " · " + percent + "%"
+		case "es":
+			return "Enviando (" + index + "/" + total + ") " + name + " · " + percent + "%"
+		case "fr":
+			return "Envoi (" + index + "/" + total + ") " + name + " · " + percent + "%"
+		case "ja":
+			return "送信中 (" + index + "/" + total + ") " + name + " · " + percent + "%"
+		case "ko":
+			return "전송 중 (" + index + "/" + total + ") " + name + " · " + percent + "%"
 		case "zh-Hans":
 			return "正在发送 (" + index + "/" + total + ") " + name + " · " + percent + "%"
+		case "zh-Hant":
+			return "正在傳送 (" + index + "/" + total + ") " + name + " · " + percent + "%"
 		}
 	}
 }
@@ -2171,8 +3635,20 @@ func (msgs Messages) BatchFilesTitle(name string, count string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(name) + " · " + msgs.arg(count) + " items"
+		case "de":
+			return name + " · " + count + " Elemente"
+		case "es":
+			return name + " · " + count + " elementos"
+		case "fr":
+			return name + " · " + count + " éléments"
+		case "ja":
+			return name + " ほか全 " + count + " 件"
+		case "ko":
+			return name + " 외 " + count + "개 항목"
 		case "zh-Hans":
 			return name + " 等 " + count + " 项"
+		case "zh-Hant":
+			return name + " 等 " + count + " 項"
 		}
 	}
 }
@@ -2242,8 +3718,20 @@ func (msgs Messages) QueuedSuffix(n string) string {
 		switch lang {
 		case "", "en":
 			return " · " + msgs.arg(n) + " queued"
+		case "de":
+			return " · " + n + " in Warteschlange"
+		case "es":
+			return " · " + n + " en cola"
+		case "fr":
+			return " · " + n + " en attente"
+		case "ja":
+			return " · " + n + " 件待機中"
+		case "ko":
+			return " · " + n + "개 대기 중"
 		case "zh-Hans":
 			return " · " + n + " 项排队"
+		case "zh-Hant":
+			return " · " + n + " 項排隊中"
 		}
 	}
 }
@@ -2285,8 +3773,20 @@ func (msgs Messages) EtaSeconds(n string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(n) + "s left"
+		case "de":
+			return "noch " + n + " Sek."
+		case "es":
+			return "quedan " + n + " s"
+		case "fr":
+			return n + " s restantes"
+		case "ja":
+			return "残り " + n + " 秒"
+		case "ko":
+			return n + "초 남음"
 		case "zh-Hans":
 			return "剩余 " + n + " 秒"
+		case "zh-Hant":
+			return "剩餘 " + n + " 秒"
 		}
 	}
 }
@@ -2328,8 +3828,20 @@ func (msgs Messages) EtaMinutes(m string, s_ string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(m) + "m " + msgs.arg(s_) + "s left"
+		case "de":
+			return "noch " + m + " Min. " + s_ + " Sek."
+		case "es":
+			return "quedan " + m + " min " + s_ + " s"
+		case "fr":
+			return m + " min " + s_ + " s restantes"
+		case "ja":
+			return "残り " + m + " 分 " + s_ + " 秒"
+		case "ko":
+			return m + "분 " + s_ + "초 남음"
 		case "zh-Hans":
 			return "剩余 " + m + " 分 " + s_ + " 秒"
+		case "zh-Hant":
+			return "剩餘 " + m + " 分 " + s_ + " 秒"
 		}
 	}
 }
@@ -2406,7 +3918,19 @@ func (msgs Messages) TrustNewPeerTitle(peer string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(peer)
+		case "de":
+			return peer
+		case "es":
+			return peer
+		case "fr":
+			return peer
+		case "ja":
+			return peer
+		case "ko":
+			return peer
 		case "zh-Hans":
+			return peer
+		case "zh-Hant":
 			return peer
 		}
 	}
@@ -2451,7 +3975,19 @@ func (msgs Messages) TrustManualPeerTitle(peer string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(peer)
+		case "de":
+			return peer
+		case "es":
+			return peer
+		case "fr":
+			return peer
+		case "ja":
+			return peer
+		case "ko":
+			return peer
 		case "zh-Hans":
+			return peer
+		case "zh-Hant":
 			return peer
 		}
 	}
@@ -2529,8 +4065,20 @@ func (msgs Messages) ShareSummaryFiles(count string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(count) + " files"
+		case "de":
+			return count + " Dateien"
+		case "es":
+			return count + " archivos"
+		case "fr":
+			return count + " fichiers"
+		case "ja":
+			return count + " 個のファイル"
+		case "ko":
+			return "파일 " + count + "개"
 		case "zh-Hans":
 			return count + " 个文件"
+		case "zh-Hant":
+			return count + " 個檔案"
 		}
 	}
 }
@@ -2632,8 +4180,20 @@ func (msgs Messages) ConnectingToast(addr string) string {
 		switch lang {
 		case "", "en":
 			return "Connecting to " + msgs.arg(addr) + "…"
+		case "de":
+			return "Verbinde mit " + addr + "…"
+		case "es":
+			return "Conectando con " + addr + "…"
+		case "fr":
+			return "Connexion à " + addr + "…"
+		case "ja":
+			return addr + " に接続中…"
+		case "ko":
+			return addr + "에 연결 중…"
 		case "zh-Hans":
 			return "正在连接 " + addr + "…"
+		case "zh-Hant":
+			return "正在連線 " + addr + "…"
 		}
 	}
 }
@@ -2691,7 +4251,19 @@ func (msgs Messages) ReceivingProgress(name string, percent string) string {
 		switch lang {
 		case "", "en":
 			return "Receiving " + msgs.arg(name) + " · " + msgs.arg(percent) + "%"
+		case "de":
+			return "Empfange " + name + " · " + percent + "%"
+		case "es":
+			return "Recibiendo " + name + " · " + percent + "%"
+		case "fr":
+			return "Réception de " + name + " · " + percent + "%"
+		case "ja":
+			return name + " を受信中 · " + percent + "%"
+		case "ko":
+			return name + " 받는 중 · " + percent + "%"
 		case "zh-Hans":
+			return "正在接收 " + name + " · " + percent + "%"
+		case "zh-Hant":
 			return "正在接收 " + name + " · " + percent + "%"
 		}
 	}
@@ -2771,8 +4343,20 @@ func (msgs Messages) TempOpenActiveLabel(mins string) string {
 		switch lang {
 		case "", "en":
 			return "Open to nearby devices (" + msgs.arg(mins) + "m left)"
+		case "de":
+			return "Offen für Geräte in der Nähe (" + mins + " Min. übrig)"
+		case "es":
+			return "Abierto a dispositivos cercanos (quedan " + mins + " min)"
+		case "fr":
+			return "Ouvert aux appareils proches (" + mins + " min restantes)"
+		case "ja":
+			return "近くのデバイスに一時開放中（残り " + mins + " 分）"
+		case "ko":
+			return "주변 기기에 임시 개방 중 (" + mins + "분 남음)"
 		case "zh-Hans":
 			return "已临时开放给附近设备（剩余 " + mins + " 分钟）"
+		case "zh-Hant":
+			return "已臨時開放給附近裝置（剩餘 " + mins + " 分鐘）"
 		}
 	}
 }
@@ -2823,8 +4407,20 @@ func (msgs Messages) ClipSyncedUndoToast(peer string) string {
 		switch lang {
 		case "", "en":
 			return "Clipboard updated from " + msgs.arg(peer)
+		case "de":
+			return "Zwischenablage von " + peer + " aktualisiert"
+		case "es":
+			return "Portapapeles actualizado desde " + peer
+		case "fr":
+			return "Presse-papiers mis à jour depuis " + peer
+		case "ja":
+			return peer + " のクリップボードを同期しました"
+		case "ko":
+			return peer + "의 클립보드가 동기화됨"
 		case "zh-Hans":
 			return "已同步 " + peer + " 的剪贴板"
+		case "zh-Hant":
+			return "已同步 " + peer + " 的剪貼簿"
 		}
 	}
 }
@@ -2868,8 +4464,20 @@ func (msgs Messages) ExecRevealOnlyToast(name string) string {
 		switch lang {
 		case "", "en":
 			return "Opened folder instead of running " + msgs.arg(name)
+		case "de":
+			return "Ordner geöffnet statt " + name + " auszuführen"
+		case "es":
+			return "Se abrió la carpeta en lugar de ejecutar " + name
+		case "fr":
+			return "Dossier ouvert au lieu d’exécuter " + name
+		case "ja":
+			return name + " は実行せずフォルダに表示しました"
+		case "ko":
+			return name + " 실행 대신 폴더에서 표시했습니다"
 		case "zh-Hans":
 			return "出于安全考虑，已在文件夹中显示 " + name
+		case "zh-Hant":
+			return "已在資料夾中顯示 " + name + "，未直接執行"
 		}
 	}
 }
@@ -2987,8 +4595,20 @@ func (msgs Messages) ClipPausedActiveLabel(mins string) string {
 		switch lang {
 		case "", "en":
 			return "Clipboard sync paused (" + msgs.arg(mins) + "m left)"
+		case "de":
+			return "Zwischenablage-Sync pausiert (" + mins + " Min. übrig)"
+		case "es":
+			return "Sincronización en pausa (quedan " + mins + " min)"
+		case "fr":
+			return "Synchro du presse-papiers en pause (" + mins + " min restantes)"
+		case "ja":
+			return "クリップボード同期を一時停止中（残り " + mins + " 分）"
+		case "ko":
+			return "클립보드 동기화 일시 중지됨 (" + mins + "분 남음)"
 		case "zh-Hans":
 			return "剪贴板同步已暂停（剩余 " + mins + " 分钟）"
+		case "zh-Hant":
+			return "剪貼簿同步已暫停（剩餘 " + mins + " 分鐘）"
 		}
 	}
 }
@@ -3060,8 +4680,20 @@ func (msgs Messages) TrustRequestPeerTitle(peer string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(peer) + " wants to pair"
+		case "de":
+			return peer + " möchte koppeln"
+		case "es":
+			return peer + " quiere vincularse"
+		case "fr":
+			return peer + " souhaite s’associer"
+		case "ja":
+			return peer + " がペアリングを求めています"
+		case "ko":
+			return peer + "에서 연결을 요청합니다"
 		case "zh-Hans":
 			return peer + " 请求配对"
+		case "zh-Hant":
+			return peer + " 要求配對"
 		}
 	}
 }
@@ -3105,8 +4737,20 @@ func (msgs Messages) IncomingOfferPairTitle(peer string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(peer) + " wants to pair"
+		case "de":
+			return peer + " möchte koppeln"
+		case "es":
+			return peer + " quiere vincularse"
+		case "fr":
+			return peer + " souhaite s’associer"
+		case "ja":
+			return peer + " がペアリングを求めています"
+		case "ko":
+			return peer + "에서 연결을 요청합니다"
 		case "zh-Hans":
 			return peer + " 请求配对"
+		case "zh-Hant":
+			return peer + " 要求配對"
 		}
 	}
 }
@@ -3148,8 +4792,20 @@ func (msgs Messages) OutboxWaitingSub(peer string) string {
 		switch lang {
 		case "", "en":
 			return "Waiting for " + msgs.arg(peer) + " to wake"
+		case "de":
+			return "Wartet auf Aufwachen von " + peer
+		case "es":
+			return "Esperando a que " + peer + " se active"
+		case "fr":
+			return "En attente du réveil de " + peer
+		case "ja":
+			return peer + " の復帰を待って自動送信"
+		case "ko":
+			return peer + " 기기가 깨어나면 자동 전송"
 		case "zh-Hans":
 			return "等待 " + peer + " 唤醒后自动送达"
+		case "zh-Hant":
+			return "等待 " + peer + " 喚醒後自動送達"
 		}
 	}
 }
@@ -3193,8 +4849,20 @@ func (msgs Messages) OutboxWaitingSubSize(peer string, size string) string {
 		switch lang {
 		case "", "en":
 			return "Waiting for " + msgs.arg(peer) + " · " + msgs.arg(size)
+		case "de":
+			return "Wartet auf " + peer + " · " + size
+		case "es":
+			return "Esperando a " + peer + " · " + size
+		case "fr":
+			return "En attente de " + peer + " · " + size
+		case "ja":
+			return peer + " の復帰待ち · " + size
+		case "ko":
+			return peer + " 대기 중 · " + size
 		case "zh-Hans":
 			return "等待 " + peer + " 唤醒送达 · " + size
+		case "zh-Hant":
+			return "等待 " + peer + " 喚醒送達 · " + size
 		}
 	}
 }
@@ -3266,8 +4934,20 @@ func (msgs Messages) SelectedPhotosHint(count string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(count) + " photos selected · Tap to send"
+		case "de":
+			return count + " Fotos ausgewählt · Zum Senden tippen"
+		case "es":
+			return count + " fotos seleccionadas · Toca para enviar"
+		case "fr":
+			return count + " photos sélectionnées · Touchez pour envoyer"
+		case "ja":
+			return count + " 枚を選択中 · タップして送信"
+		case "ko":
+			return "사진 " + count + "장 선택됨 · 탭하여 전송"
 		case "zh-Hans":
 			return "已选 " + count + " 张照片 · 点右侧发送"
+		case "zh-Hant":
+			return "已選 " + count + " 張照片 · 點右側傳送"
 		}
 	}
 }
@@ -3311,8 +4991,20 @@ func (msgs Messages) SendSelectedPhotosBtn(count string) string {
 		switch lang {
 		case "", "en":
 			return "Send " + msgs.arg(count)
+		case "de":
+			return count + " senden"
+		case "es":
+			return "Enviar " + count
+		case "fr":
+			return "Envoyer (" + count + ")"
+		case "ja":
+			return count + " 枚を送信"
+		case "ko":
+			return count + "장 보내기"
 		case "zh-Hans":
 			return "发 " + count + " 张"
+		case "zh-Hant":
+			return "傳送 " + count + " 張"
 		}
 	}
 }
@@ -3356,8 +5048,20 @@ func (msgs Messages) LargeClipCopiedTitle(name string, size string) string {
 		switch lang {
 		case "", "en":
 			return "Copied " + msgs.arg(name) + " · " + msgs.arg(size)
+		case "de":
+			return name + " kopiert · " + size
+		case "es":
+			return name + " copiado · " + size
+		case "fr":
+			return name + " copié · " + size
+		case "ja":
+			return name + " をコピー · " + size
+		case "ko":
+			return name + " 복사됨 · " + size
 		case "zh-Hans":
 			return "已复制 " + name + " · " + size
+		case "zh-Hant":
+			return "已複製 " + name + " · " + size
 		}
 	}
 }
@@ -3406,8 +5110,20 @@ func (msgs Messages) SendToPeerBtn(peer string) string {
 		switch lang {
 		case "", "en":
 			return "Send to " + msgs.arg(peer)
+		case "de":
+			return "An " + peer + " senden"
+		case "es":
+			return "Enviar a " + peer
+		case "fr":
+			return "Envoyer à " + peer
+		case "ja":
+			return peer + " に送信"
+		case "ko":
+			return peer + "에 보내기"
 		case "zh-Hans":
 			return "发往 " + peer
+		case "zh-Hant":
+			return "傳往 " + peer
 		}
 	}
 }
@@ -3462,8 +5178,20 @@ func (msgs Messages) IncomingOfferTextTitle(peer string) string {
 		switch lang {
 		case "", "en":
 			return "Text from " + msgs.arg(peer)
+		case "de":
+			return "Text von " + peer
+		case "es":
+			return "Texto de " + peer
+		case "fr":
+			return "Texte de " + peer
+		case "ja":
+			return peer + " からテキスト"
+		case "ko":
+			return peer + "에서 보낸 텍스트"
 		case "zh-Hans":
 			return peer + " 发来文字"
+		case "zh-Hant":
+			return peer + " 傳來文字"
 		}
 	}
 }
@@ -3507,8 +5235,20 @@ func (msgs Messages) IncomingOfferImageTitle(peer string) string {
 		switch lang {
 		case "", "en":
 			return "Image from " + msgs.arg(peer)
+		case "de":
+			return "Bild von " + peer
+		case "es":
+			return "Imagen de " + peer
+		case "fr":
+			return "Image de " + peer
+		case "ja":
+			return peer + " から画像"
+		case "ko":
+			return peer + "에서 보낸 이미지"
 		case "zh-Hans":
 			return peer + " 发来图片"
+		case "zh-Hant":
+			return peer + " 傳來圖片"
 		}
 	}
 }
@@ -3552,8 +5292,20 @@ func (msgs Messages) IncomingOfferPhotosTitle(count string, peer string) string 
 		switch lang {
 		case "", "en":
 			return msgs.arg(count) + " photos from " + msgs.arg(peer)
+		case "de":
+			return count + " Fotos von " + peer
+		case "es":
+			return count + " fotos de " + peer
+		case "fr":
+			return count + " photos de " + peer
+		case "ja":
+			return peer + " から " + count + " 枚の写真"
+		case "ko":
+			return peer + "에서 보낸 사진 " + count + "장"
 		case "zh-Hans":
 			return peer + " 发来 " + count + " 张照片"
+		case "zh-Hant":
+			return peer + " 傳來 " + count + " 張照片"
 		}
 	}
 }
@@ -3597,8 +5349,20 @@ func (msgs Messages) IncomingOfferFilesTitle(count string, peer string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(count) + " files from " + msgs.arg(peer)
+		case "de":
+			return count + " Dateien von " + peer
+		case "es":
+			return count + " archivos de " + peer
+		case "fr":
+			return count + " fichiers de " + peer
+		case "ja":
+			return peer + " から " + count + " 個のファイル"
+		case "ko":
+			return peer + "에서 보낸 파일 " + count + "개"
 		case "zh-Hans":
 			return peer + " 发来 " + count + " 个文件"
+		case "zh-Hant":
+			return peer + " 傳來 " + count + " 個檔案"
 		}
 	}
 }
@@ -3642,8 +5406,20 @@ func (msgs Messages) IncomingOfferOneFileTitle(name string, peer string) string 
 		switch lang {
 		case "", "en":
 			return msgs.arg(name) + " from " + msgs.arg(peer)
+		case "de":
+			return name + " von " + peer
+		case "es":
+			return name + " de " + peer
+		case "fr":
+			return name + " de " + peer
+		case "ja":
+			return peer + " から " + name
+		case "ko":
+			return peer + "에서 보낸 " + name
 		case "zh-Hans":
 			return peer + " 发来 " + name
+		case "zh-Hant":
+			return peer + " 傳來 " + name
 		}
 	}
 }
@@ -3706,7 +5482,19 @@ func (msgs Messages) WaitingPeerAccept(peer string) string {
 		switch lang {
 		case "", "en":
 			return "Waiting for " + msgs.arg(peer) + "…"
+		case "de":
+			return "Warte auf " + peer + "…"
+		case "es":
+			return "Esperando a " + peer + "…"
+		case "fr":
+			return "En attente de " + peer + "…"
+		case "ja":
+			return peer + " の応答を待機中…"
+		case "ko":
+			return peer + " 응답 대기 중…"
 		case "zh-Hans":
+			return "等待 " + peer + " 接收…"
+		case "zh-Hant":
 			return "等待 " + peer + " 接收…"
 		}
 	}
@@ -3800,8 +5588,20 @@ func (msgs Messages) DesktopDeckHint(shortcut string) string {
 		switch lang {
 		case "", "en":
 			return "Drop files or folders · " + msgs.arg(shortcut)
+		case "de":
+			return "Dateien oder Ordner ablegen · " + shortcut
+		case "es":
+			return "Suelta archivos o carpetas · " + shortcut
+		case "fr":
+			return "Déposez des fichiers ou dossiers · " + shortcut
+		case "ja":
+			return "ファイルやフォルダをドロップ · " + shortcut
+		case "ko":
+			return "파일 또는 폴더 끌어놓기 · " + shortcut
 		case "zh-Hans":
 			return "拖入文件或文件夹 · " + shortcut
+		case "zh-Hant":
+			return "拖入檔案或資料夾 · " + shortcut
 		}
 	}
 }
@@ -3862,6 +5662,20 @@ func FeedSearchEmpty(cx *core.Scope) string { return textFor(cx, textFeedSearchE
 // FeedSearchEmpty is the package's FeedSearchEmpty in the language of msgs.
 func (msgs Messages) FeedSearchEmpty() string { return msgs.text(textFeedSearchEmpty) }
 
+// LanguageLabel says "Language"
+// in the language the app shows under cx.
+func LanguageLabel(cx *core.Scope) string { return textFor(cx, textLanguageLabel) }
+
+// LanguageLabel is the package's LanguageLabel in the language of msgs.
+func (msgs Messages) LanguageLabel() string { return msgs.text(textLanguageLabel) }
+
+// LanguageSystem says "System Default"
+// in the language the app shows under cx.
+func LanguageSystem(cx *core.Scope) string { return textFor(cx, textLanguageSystem) }
+
+// LanguageSystem is the package's LanguageSystem in the language of msgs.
+func (msgs Messages) LanguageSystem() string { return msgs.text(textLanguageSystem) }
+
 // NSLocalNetworkUsageDescription says "Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly."
 // in the language the app shows under cx.
 func NSLocalNetworkUsageDescription(cx *core.Scope) string {
@@ -3893,4 +5707,12 @@ func NSPhotoLibraryAddUsageDescription(cx *core.Scope) string {
 // NSPhotoLibraryAddUsageDescription is the package's NSPhotoLibraryAddUsageDescription in the language of msgs.
 func (msgs Messages) NSPhotoLibraryAddUsageDescription() string {
 	return msgs.text(textNSPhotoLibraryAddUsageDescription)
+}
+
+// dated is lang with the hour cycle the user set, which times take.
+func (msgs Messages) dated(lang string) string {
+	if msgs.hc == "" {
+		return lang
+	}
+	return lang + "-u-hc-" + msgs.hc
 }

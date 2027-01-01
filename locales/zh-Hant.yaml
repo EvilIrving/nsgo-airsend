@@ -1,0 +1,205 @@
+appName: 快傳
+searchingPeers: 正在尋找附近裝置…
+allPeersChip: "全部 ({count})"
+selectPeerChip: "選擇裝置 ({count})"
+selectTargetSub: 請先在上方選擇接收裝置
+sendFiles: 檔案
+sendPhotos: 媒體
+pasteSend: 貼上傳送
+mobilePhotosBtn: 相簿
+mobileFilesBtn: 檔案
+mobilePasteBtn: 貼上
+dropHereTitle: 拖入檔案，或按 ⌘V 貼上傳送
+mobileHeroTitle: 傳送照片、影片、檔案或剪貼簿
+sendingToSub: "傳往 {peer}"
+waitingPeerSub: 同一 Wi-Fi 或熱點下自動連線
+receivePausedSub: 已暫停接收來自其他裝置的內容
+quickTextPlaceholder: 輸入文字，按 Enter 直接傳送到對方剪貼簿…
+quickTextPlaceholderMobile: 傳送文字或連結…
+sendBtn: 傳送
+deleteBtn: 刪除
+recentClearBtn: 清除
+recentShowBtn: 展開
+recentHideBtn: 收合
+recentTitle: 最近傳送
+recentEmptyDesktop: 複製文字或截圖自動同步，拖入檔案直接傳送
+recentEmptyMobile: 選擇照片、影片或檔案，或點「貼上」直傳附近裝置
+receivedText: "來自 {peer} 的文字"
+receivedImage: "來自 {peer} 的圖片"
+sentText: "已傳送給 {peer}"
+receivedFile: "收到來自 {peer} 的檔案"
+sentFile: "已傳送給 {peer}"
+clipboardImageTitle: "剪貼簿圖片 ({size})"
+copyBtn: 複製
+copyImageBtn: 複製圖片
+copyFileBtn: 複製檔案
+copiedToast: 已複製到剪貼簿
+copiedImageToast: 圖片已複製
+copiedFileToast: 檔案已複製
+savePhotoBtn: 存入相簿
+savedPhotoToast: 已儲存到相簿
+shareBtn: 分享
+revealBtn: 顯示於資料夾
+openBtn: 開啟
+cancelBtn: 取消
+publishCardTitle: 待發佈
+publishCopyTitleBtn: 複製標題
+publishCopyBodyBtn: 複製內文
+publishOpenBtn: 分享
+publishCloseBtn: 關閉
+publishNotifTitle: 草稿已就緒
+transferCanceledToast: 已取消傳送
+dirOut: "傳給 {peer}"
+dirIn: "來自 {peer}"
+timeJustNow: 剛剛
+timeMinutesAgo: "{n} 分鐘前"
+timeHoursAgo: "{n} 小時前"
+settingsTitle: 設定
+settingsSectionTransfer: 傳送與剪貼簿
+settingsSectionAgent: 命令列與 Agent
+agentInstallBtn: 安裝命令列與 Skill
+agentRevealBtn: 顯示 Skill 資料夾
+agentInstalledToast: "已安裝到 {path}"
+settingsSectionSystem: 系統與背景執行
+settingsSectionNetwork: 本機與網路
+clipSyncLabel: 自動同步剪貼簿
+manualSingleTargetLabel: 每次傳送前確認目標
+autoAcceptLabel: 允許接收內容
+saveMediaGalleryLabel: 收到照片與影片自動存入相簿
+saveClipImgLabel: 收到圖片同時存到下載目錄
+launchAtLoginLabel: 登入時自動啟動
+androidResidentLabel: 保持背景執行
+openFolderBtn: 開啟下載目錄
+chooseFolderBtn: 變更目錄
+resetFolderBtn: 還原預設
+checkUpdatesMenu: 檢查更新…
+thisDeviceLabel: 本機名稱
+lanAddressLabel: 區域網路位址
+connectedPeersLabel: 已連線裝置
+openWindowMenu: 開啟快傳
+openFolderMenu: 開啟下載目錄
+quitMenu: 結束快傳
+clipboardEmpty: 剪貼簿為空
+noTargetPeer: 等待附近裝置連線
+needSelectPeerToast: 請先選擇一台接收裝置
+sendingProgress: "正在傳送 {name} · {percent}%"
+sendingMultiProgress: "正在傳送 ({index}/{total}) {name} · {percent}%"
+androidStandbyBody: 背景執行中 · 同一 Wi-Fi 或熱點下隨時收發
+permLocalNetDenied: 本地網路權限未開啟，無法尋找附近裝置
+permNotifDenied: 開啟通知權限以保持背景接收與進度提醒
+permBatteryOptDenied: 允許不受限制的電池用量以保持背景執行
+permOpenSettingsBtn: 前往開啟
+androidBatteryOptBtn: 背景耗電無限制
+androidBatteryOptDoneBtn: 背景耗電已開啟
+androidBgRunSettingsBtn: 背景執行與自動啟動
+errPeerPaused: 對方已暫停接收
+errNoPeer: 未連線到任何裝置
+errCanceled: 傳送已取消
+errTimeout: 傳送逾時，請檢查網路連線
+preparingMedia: 正在準備所選媒體…
+errFailed: 傳送失敗，請重試
+undoBtn: 復原
+removedItemToast: 已移除紀錄
+clearedFeedToast: 已清除紀錄
+openLinkBtn: 開啟連結
+batchFilesTitle: "{name} 等 {count} 項"
+batchExpandBtn: 展開
+batchCollapseBtn: 收合
+openBatchFolderBtn: 開啟資料夾
+previewTitle: 預覽
+queuedSuffix: " · {n} 項排隊中"
+etaSeconds: "剩餘 {n} 秒"
+etaMinutes: "剩餘 {m} 分 {s} 秒"
+retryBtn: 重試
+trustBtn: 設為我的裝置
+pairAcceptBtn: 連結
+ignoreBtn: 略過
+untrustBtn: 移除
+trustNewPeerTitle: "{peer}"
+trustManualPeerTitle: "{peer}"
+trustedDevicesLabel: 我的裝置
+requireTrustLabel: 僅連線我的裝置
+trustedDirectSendLabel: 我的裝置直接收發與同步剪貼簿
+errPeerUntrusted: 對方已拒絕或僅接受我的裝置
+shareChooseTargetTitle: 傳送到哪台裝置
+shareSummaryFiles: "{count} 個檔案"
+renamePlaceholder: 輸入本機名稱
+editAliasBtn: 改名
+saveBtn: 儲存
+savedNameToast: 已更新本機名稱
+manualConnectLabel: 手動連線
+openManualConnectBtn: 輸入 IP 連線
+manualConnectPlaceholder: 輸入區域網路 IP（如 192.168.1.20）
+connectBtn: 連線
+connectingToast: "正在連線 {addr}…"
+invalidAddrToast: 請輸入有效的 IP 位址
+dropCardDragHint: 可直接拖曳到其他應用程式
+receivingProgress: "正在接收 {name} · {percent}%"
+portalDropTitle: 拖到裝置上放開即傳
+portalEmptySub: 暫無在線的我的裝置
+portalLinkHint: 點擊在瀏覽器開啟
+portalQuickLookBtn: 快速預覽
+tempOpenBtn: 臨時開放 10 分鐘
+tempOpenActiveLabel: "已臨時開放給附近裝置（剩餘 {mins} 分鐘）"
+tempOpenCloseBtn: 立即關閉
+clipSyncedUndoToast: "已同步 {peer} 的剪貼簿"
+execRevealOnlyToast: "已在資料夾中顯示 {name}，未直接執行"
+recentPhotosTitle: 最近照片
+recentPhotosHint: 點一下直傳
+contextMenuLabel: 系統右鍵選單
+contextMenuSub: 在 Finder / 檔案總管右鍵選單加入「用快傳傳送」
+contextMenuInstalledToast: 已加入系統右鍵選單
+contextMenuRemovedToast: 已移除系統右鍵選單
+linkBadgeUSB: USB
+linkBadgeDirect: 直連
+linkBadgeOverlay: 異地
+clipPause15mBtn: 暫停同步 15 分鐘
+clipPausedActiveLabel: "剪貼簿同步已暫停（剩餘 {mins} 分鐘）"
+clipResumeBtn: 恢復
+peerReconnecting: 重新連線中
+peerSleeping: 待喚醒
+peerAwaitingTrust: 待確認
+trustRequestPeerTitle: "{peer} 要求配對"
+incomingOfferPairTitle: "{peer} 要求配對"
+outboxWaitingSub: "等待 {peer} 喚醒後自動送達"
+outboxWaitingSubSize: "等待 {peer} 喚醒送達 · {size}"
+clipSourceTag: 剪貼簿
+copyFullTextBtn: 複製全文
+fullTextTitle: 全文內容
+feedSearchPlaceholder: 搜尋最近傳送…
+selectedPhotosHint: "已選 {count} 張照片 · 點右側傳送"
+sendSelectedPhotosBtn: "傳送 {count} 張"
+largeClipCopiedTitle: "已複製 {name} · {size}"
+largeClipPromptSub: 超過自動同步上限 · 點右側直傳
+sendToPeerBtn: "傳往 {peer}"
+desktopComposerPlaceholder: 輸入文字，或拖入檔案 / ⌘V 直傳…
+incomingOfferTextTitle: "{peer} 傳來文字"
+incomingOfferImageTitle: "{peer} 傳來圖片"
+incomingOfferPhotosTitle: "{peer} 傳來 {count} 張照片"
+incomingOfferFilesTitle: "{peer} 傳來 {count} 個檔案"
+incomingOfferOneFileTitle: "{peer} 傳來 {name}"
+acceptOfferBtn: 接收
+acceptAndTrustBtn: 一律自動接收
+declineOfferBtn: 拒絕
+waitingPeerAccept: "等待 {peer} 接收…"
+peerTrustedBadge: 我的裝置
+peerNearbyBadge: 附近
+errPeerDeclined: 對方已拒絕接收
+grantRecentPhotosBtn: 顯示最近照片
+sendFolderBtn: 資料夾
+mobileFolderBtn: 資料夾
+composeTextBtn: 文字
+desktopDeckHint: "拖入檔案或資料夾 · {shortcut}"
+desktopTextPlaceholder: "輸入文字（Enter 傳送，Shift+Enter 換行）…"
+saveVideoBtn: 存入影片
+savedVideoToast: 已儲存到相簿
+clipAutoWriteLabel: 自動寫入收到的剪貼簿文字
+runAtStartupLabel: 開機自動啟動
+backBtn: 返回
+searchBtn: 搜尋
+feedSearchEmpty: 沒有符合的紀錄
+languageLabel: 介面語言
+languageSystem: 跟隨系統
+NSLocalNetworkUsageDescription: 用於尋找同一 Wi-Fi 或個人熱點下的附近裝置，直接傳送檔案與剪貼簿內容。
+NSPhotoLibraryUsageDescription: 用於在快傳內展示最近拍攝的照片縮圖，點一下即可傳給附近裝置。
+NSPhotoLibraryAddUsageDescription: 用於將收到的照片、影片與原況照片儲存到系統相簿。

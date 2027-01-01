@@ -37,6 +37,7 @@ AirSend 支持 macOS、Windows、Linux、Android、iOS 和 Web。它使用 Go �
 - 桌面端常驻菜单栏，按 `Alt+Space` 呼出面板，顶部紧凑输入条支持全窗拖放与 `⌘V`/`Ctrl+V` 直传，屏幕顶边/侧边浮岛支持拖放投递（macOS 通过 `NSPasteboard` 识别真实文件/图片拖拽，移动普通窗口不误触）。
 - Android 端通过 `data_sync` 前台服务、`PARTIAL_WAKE_LOCK`、`MulticastLock` 保持后台与锁屏接收，并支持系统直接分享目标、划词发送与无打断快捷剪贴板磁贴。
 - iOS 端接入系统分享扩展（`mobile.OnShared`）、`BGTaskScheduler` 后台刷新、`KeepAwake` 以及切后台租约，挂起前主动断开连接，回到前台后迅速重连。
+- 客户端界面、Android 快捷磁贴与划词入口、三端桌面右键菜单、商店页面与官网均提供简体中文、繁体中文、英语、日语、韩语、德语、法语和西班牙语 8 种语言，默认跟随系统语言并可在设置页手动切换。
 - 桌面端在 `<DataDir>/ctl.sock`（权限 `0600`）提供本机控制接口，附带 `airsend-ctl` 命令行工具和 Agent Skill（`SKILL.md`），可用于发送文字、文件、按顺序写入相册的图片和结构化发布草稿。
 - 结构化发布草稿（`FramePublishDraft`、`FramePublishAck`、`StreamPublishMedia`）。Threads 与 X 通过官方网页 Intent 填入文案。Android 宿主包内的无障碍服务可打开小红书、即刻等编辑页，填入标题和正文并交接本地媒体，最后停在发布按钮前等待本人确认。
 

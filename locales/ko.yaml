@@ -1,0 +1,395 @@
+appName: AirSend
+searchingPeers: 주변 기기 찾는 중…
+allPeersChip: "전체 ({count})"
+selectPeerChip: "기기 선택 ({count})"
+selectTargetSub: 위에서 받을 기기를 먼저 선택하세요
+sendFiles: 파일
+sendPhotos: 미디어
+pasteSend: 붙여넣고 보내기
+mobilePhotosBtn: 사진
+mobileFilesBtn: 파일
+mobilePasteBtn: 붙여넣기
+dropHereTitle: 파일을 끌어놓거나 ⌘V로 보내기
+mobileHeroTitle: 사진, 동영상, 파일, 클립보드 보내기
+sendingToSub: "{peer}(으)로 전송"
+waitingPeerSub: 같은 Wi-Fi나 핫스팟에서 자동 연결
+receivePausedSub: 수신이 일시 중지되었습니다
+quickTextPlaceholder: 텍스트를 입력하고 Enter로 전송…
+quickTextPlaceholderMobile: 텍스트 또는 링크 보내기…
+sendBtn: 보내기
+deleteBtn: 삭제
+recentClearBtn: 비우기
+recentShowBtn: 펼치기
+recentHideBtn: 접기
+recentTitle: 최근 내역
+recentEmptyDesktop: 텍스트나 스크린샷을 복사해 동기화하거나 파일을 끌어놓아 보내세요
+recentEmptyMobile: 사진, 동영상, 파일을 고르거나 붙여넣기를 눌러 바로 보내세요
+receivedText: "{peer}에서 받은 텍스트"
+receivedImage: "{peer}에서 받은 이미지"
+sentText: "{peer}(으)로 보냄"
+receivedFile: "{peer}에서 받은 파일"
+sentFile: "{peer}(으)로 보냄"
+clipboardImageTitle: "클립보드 이미지 ({size})"
+copyBtn: 복사
+copyImageBtn: 이미지 복사
+copyFileBtn: 파일 복사
+copiedToast: 클립보드에 복사됨
+copiedImageToast: 이미지 복사됨
+copiedFileToast: 파일 복사됨
+savePhotoBtn: 사진 저장
+savedPhotoToast: 사진 앱에 저장됨
+shareBtn: 공유
+revealBtn: 폴더에서 보기
+openBtn: 열기
+cancelBtn: 취소
+publishCardTitle: 게시 준비 완료
+publishCopyTitleBtn: 제목 복사
+publishCopyBodyBtn: 본문 복사
+publishOpenBtn: 공유
+publishCloseBtn: 닫기
+publishNotifTitle: 초안 준비 완료
+transferCanceledToast: 전송 취소됨
+dirOut: "{peer}에게"
+dirIn: "{peer}에서"
+timeJustNow: 방금
+timeMinutesAgo: "{n}분 전"
+timeHoursAgo: "{n}시간 전"
+settingsTitle: 설정
+settingsSectionTransfer: 전송 및 클립보드
+settingsSectionAgent: CLI 및 에이전트
+agentInstallBtn: CLI 및 Skill 설치
+agentRevealBtn: Skill 폴더 열기
+agentInstalledToast: "{path}에 설치됨"
+settingsSectionSystem: 시스템 및 백그라운드
+settingsSectionNetwork: 이 기기 및 네트워크
+clipSyncLabel: 클립보드 자동 동기화
+manualSingleTargetLabel: 보내기 전에 받을 기기 확인
+autoAcceptLabel: 수신 허용
+saveMediaGalleryLabel: 받은 사진과 동영상을 갤러리에 자동 저장
+saveClipImgLabel: 클립보드 이미지를 다운로드 폴더에도 저장
+launchAtLoginLabel: 로그인 시 자동 실행
+androidResidentLabel: 백그라운드에서 계속 실행
+openFolderBtn: 다운로드 열기
+chooseFolderBtn: 폴더 변경
+resetFolderBtn: 기본값 복원
+checkUpdatesMenu: 업데이트 확인…
+thisDeviceLabel: 이 기기
+lanAddressLabel: 로컬 주소
+connectedPeersLabel: 연결된 기기
+openWindowMenu: AirSend 열기
+openFolderMenu: 다운로드 열기
+quitMenu: AirSend 종료
+clipboardEmpty: 클립보드가 비어 있습니다
+noTargetPeer: 주변 기기를 기다리는 중
+needSelectPeerToast: 받을 기기를 먼저 선택하세요
+sendingProgress: "{name} 전송 중 · {percent}%"
+sendingMultiProgress: "전송 중 ({index}/{total}) {name} · {percent}%"
+androidStandbyBody: 백그라운드 대기 중 · 같은 Wi-Fi 또는 핫스팟에서 바로 전송
+permLocalNetDenied: 로컬 네트워크 접근 권한이 꺼져 있습니다
+permNotifDenied: 백그라운드 전송을 유지하려면 알림을 허용하세요
+permBatteryOptDenied: 백그라운드 실행을 위해 배터리 제한 없음을 허용하세요
+permOpenSettingsBtn: 설정 열기
+androidBatteryOptBtn: 배터리 제한 없음
+androidBatteryOptDoneBtn: 배터리 제한 해제됨
+androidBgRunSettingsBtn: 백그라운드 및 자동 실행
+errPeerPaused: 상대 기기가 수신을 일시 중지했습니다
+errNoPeer: 연결된 기기가 없습니다
+errCanceled: 전송이 취소되었습니다
+errTimeout: 전송 시간이 초과되었습니다. Wi-Fi 연결을 확인하세요
+preparingMedia: 선택한 미디어 준비 중…
+errFailed: 전송에 실패했습니다. 다시 시도하세요
+undoBtn: 실행 취소
+removedItemToast: 항목 삭제됨
+clearedFeedToast: 내역 비워짐
+openLinkBtn: 링크 열기
+batchFilesTitle: "{name} 외 {count}개 항목"
+batchExpandBtn: 펼치기
+batchCollapseBtn: 접기
+openBatchFolderBtn: 폴더 열기
+previewTitle: 미리보기
+queuedSuffix: " · {n}개 대기 중"
+etaSeconds: "{n}초 남음"
+etaMinutes: "{m}분 {s}초 남음"
+retryBtn: 재시도
+trustBtn: 내 기기에 추가
+pairAcceptBtn: 연결
+ignoreBtn: 무시
+untrustBtn: 제거
+trustNewPeerTitle: "{peer}"
+trustManualPeerTitle: "{peer}"
+trustedDevicesLabel: 내 기기
+requireTrustLabel: 내 기기만 연결
+trustedDirectSendLabel: 내 기기 간 즉시 전송 및 클립보드 동기화
+errPeerUntrusted: 상대가 거절했거나 내 기기만 허용합니다
+shareChooseTargetTitle: 보낼 기기 선택
+shareSummaryFiles: "파일 {count}개"
+renamePlaceholder: 기기 이름 입력
+editAliasBtn: 이름 변경
+saveBtn: 저장
+savedNameToast: 기기 이름이 변경되었습니다
+manualConnectLabel: 직접 연결
+openManualConnectBtn: IP로 연결
+manualConnectPlaceholder: 로컬 IP 입력 (예 192.168.1.20)
+connectBtn: 연결
+connectingToast: "{addr}에 연결 중…"
+invalidAddrToast: 올바른 IP 주소를 입력하세요
+dropCardDragHint: 다른 앱으로 바로 끌어다 놓을 수 있습니다
+receivingProgress: "{name} 받는 중 · {percent}%"
+portalDropTitle: 기기 위에 놓아 바로 전송
+portalEmptySub: 온라인 상태인 내 기기가 없습니다
+portalLinkHint: 클릭하여 브라우저에서 열기
+portalQuickLookBtn: 훑어보기
+tempOpenBtn: 10분간 열기
+tempOpenActiveLabel: "주변 기기에 임시 개방 중 ({mins}분 남음)"
+tempOpenCloseBtn: 지금 닫기
+clipSyncedUndoToast: "{peer}의 클립보드가 동기화됨"
+execRevealOnlyToast: "{name} 실행 대신 폴더에서 표시했습니다"
+recentPhotosTitle: 최근 사진
+recentPhotosHint: 탭하여 바로 전송
+contextMenuLabel: 시스템 우클릭 메뉴
+contextMenuSub: Finder / 탐색기에 “AirSend로 보내기” 추가
+contextMenuInstalledToast: 우클릭 메뉴가 추가되었습니다
+contextMenuRemovedToast: 우클릭 메뉴가 제거되었습니다
+linkBadgeUSB: USB
+linkBadgeDirect: 직결
+linkBadgeOverlay: 메시
+clipPause15mBtn: 동기화 15분 중지
+clipPausedActiveLabel: "클립보드 동기화 일시 중지됨 ({mins}분 남음)"
+clipResumeBtn: 재개
+peerReconnecting: 재연결 중
+peerSleeping: 대기 상태
+peerAwaitingTrust: 확인 대기 중
+trustRequestPeerTitle: "{peer}에서 연결을 요청합니다"
+incomingOfferPairTitle: "{peer}에서 연결을 요청합니다"
+outboxWaitingSub: "{peer} 기기가 깨어나면 자동 전송"
+outboxWaitingSubSize: "{peer} 대기 중 · {size}"
+clipSourceTag: 클립보드
+copyFullTextBtn: 전체 복사
+fullTextTitle: 전체 텍스트
+feedSearchPlaceholder: 최근 내역 검색…
+selectedPhotosHint: "사진 {count}장 선택됨 · 탭하여 전송"
+sendSelectedPhotosBtn: "{count}장 보내기"
+largeClipCopiedTitle: "{name} 복사됨 · {size}"
+largeClipPromptSub: 자동 동기화 용량 초과 · 탭하여 보내기
+sendToPeerBtn: "{peer}에 보내기"
+desktopComposerPlaceholder: 텍스트 입력, 파일 끌어놓기 또는 ⌘V…
+incomingOfferTextTitle: "{peer}에서 보낸 텍스트"
+incomingOfferImageTitle: "{peer}에서 보낸 이미지"
+incomingOfferPhotosTitle: "{peer}에서 보낸 사진 {count}장"
+incomingOfferFilesTitle: "{peer}에서 보낸 파일 {count}개"
+incomingOfferOneFileTitle: "{peer}에서 보낸 {name}"
+acceptOfferBtn: 받기
+acceptAndTrustBtn: 항상 자동 받기
+declineOfferBtn: 거절
+waitingPeerAccept: "{peer} 응답 대기 중…"
+peerTrustedBadge: 내 기기
+peerNearbyBadge: 주변
+errPeerDeclined: 상대가 수신을 거절했습니다
+grantRecentPhotosBtn: 최근 사진 표시
+sendFolderBtn: 폴더
+mobileFolderBtn: 폴더
+composeTextBtn: 텍스트
+desktopDeckHint: "파일 또는 폴더 끌어놓기 · {shortcut}"
+desktopTextPlaceholder: "텍스트 입력 (Enter 전송, Shift+Enter 줄바꿈)…"
+saveVideoBtn: 동영상 저장
+savedVideoToast: 사진 앱에 저장됨
+clipAutoWriteLabel: 받은 텍스트를 클립보드에 자동 저장
+runAtStartupLabel: 시작 시 자동 실행
+backBtn: 뒤로
+searchBtn: 검색
+feedSearchEmpty: 일치하는 내역이 없습니다
+languageLabel: 언어
+languageSystem: 시스템 기본값
+NSLocalNetworkUsageDescription: 같은 Wi-Fi 또는 개인용 핫스팟의 주변 기기를 찾아 파일과 클립보드를 직접 전송하는 데 사용됩니다.
+NSPhotoLibraryUsageDescription: 최근 촬영한 사진 미리보기를 AirSend에 표시하여 주변 기기로 바로 보낼 수 있도록 합니다.
+NSPhotoLibraryAddUsageDescription: 받은 사진, 동영상 및 Live Photo를 사진 보관함에 저장하는 데 사용됩니다.
+
+github.com/nsgo-dev/nsgo/base/locales:
+  sortBy: "{column} 기준 정렬"
+  diffUnchangedLines: "변경되지 않은 {n}줄"
+  diffExpandAll: "모두 펼치기"
+  diffStage: "스테이지"
+  diffDiscardChanges: "변경 사항 취소…"
+  collapseMerge: "병합 접기"
+  expandMerge: "병합 펼치기"
+  colorHue: "색조"
+  colorAlpha: "불투명도"
+  colorSaturationBrightness: "채도 및 밝기"
+  colorHex: "16진수 색상"
+  colorEyeDropper: "화면에서 색상 선택"
+  colorFormat: "색상 형식"
+  colorCopy: "색상 복사"
+  colorRed: "빨강"
+  colorGreen: "초록"
+  colorBlue: "파랑"
+  colorHueDegrees: "색조 각도"
+  colorSaturationPercent: "채도 백분율"
+  colorBrightnessPercent: "밝기 백분율"
+  colorLightnessPercent: "명도 백분율"
+  colorOpacityPercent: "불투명도 백분율"
+  calendarPrevious: "이전 달"
+  calendarNext: "다음 달"
+  listClear: "지우기"
+  listNothingFound: "결과 없음"
+  listSearch: "검색"
+  commandSearch: "명령 검색"
+  commandSearchPlaceholder: "명령 검색…"
+  commandNoMatches: "일치하는 명령 없음"
+  commandLoading: "불러오는 중…"
+  commandList: "명령"
+  calendarMonth: "{d, date, ::yMMMM}"
+  calendarMonthName: "{d, date, ::MMM}"
+  calendarWeekday: "{d, date, ::EEEEE}"
+  calendarWeekdayName: "{d, date, ::EEEE}"
+  calendarDay: "{d, date, ::yMMMMEEEEd}"
+  breadcrumbsMore: "더 보기"
+  flowLabel: "노드 {nodes}개, 간선 {edges}개"
+  emojiPicker: "이모티콘 선택기"
+  emojiSearch: "이모티콘 검색"
+  emojiSearchPlaceholder: "이모티콘 검색…"
+  emojiNoMatches: "일치하는 이모티콘 없음"
+  emojiCategories: "이모티콘 분류"
+  emojiSkinTone: "피부색"
+  emojiSkinToneDefault: "기본 피부색"
+  emojiSkinToneLight: "밝은 피부색"
+  emojiSkinToneMediumLight: "약간 밝은 피부색"
+  emojiSkinToneMedium: "중간 피부색"
+  emojiSkinToneMediumDark: "약간 어두운 피부색"
+  emojiSkinToneDark: "어두운 피부색"
+  emojiCategoryRecent: "최근 사용"
+  emojiCategorySmileys: "스마일리 및 감정"
+  emojiCategoryPeople: "사람 및 신체"
+  emojiCategoryAnimals: "동물 및 자연"
+  emojiCategoryFood: "음식 및 음료"
+  emojiCategoryTravel: "여행 및 장소"
+  emojiCategoryActivities: "활동"
+  emojiCategoryObjects: "사물"
+  emojiCategorySymbols: "기호"
+  emojiCategoryFlags: "깃발"
+  ratingValue: "별점 {max}점 만점에 {value}점"
+  listResults: "{n, plural, =0 {결과 없음} other {결과 #개}}"
+
+github.com/nsgo-dev/nsgo/base/textview/locales:
+  alertNote: "참고"
+  alertTip: "팁"
+  alertImportant: "중요"
+  alertWarning: "경고"
+  alertCaution: "주의"
+
+github.com/nsgo-dev/nsgo/desktop/locales:
+  edit: "편집"
+  window: "윈도우"
+  about: "정보"
+  aboutApp: "{app} 정보"
+  hide: "가리기"
+  hideApp: "{app} 가리기"
+  hideOthers: "기타 가리기"
+  showAll: "모두 보기"
+  quit: "종료"
+  quitApp: "{app} 종료"
+  undo: "실행 취소"
+  redo: "실행 복귀"
+  cut: "오려두기"
+  copy: "복사하기"
+  paste: "붙여넣기"
+  delete: "삭제"
+  selectAll: "전체 선택"
+  minimize: "최소화"
+  zoom: "확대/축소"
+  toggleFullScreen: "전체 화면 전환"
+  enterFullScreen: "전체 화면 진입"
+  exitFullScreen: "전체 화면 종료"
+  close: "닫기"
+  cancel: "취소"
+  ok: "확인"
+  scanCode: "코드 스캔"
+  takePhoto: "사진 촬영"
+  guideDrag: "“{permission}” 허용을 위해 {app}을(를) 위 목록으로 드래그하세요."
+  guideDragHint: "드래그"
+  permissionAccessibility: "손쉬운 사용"
+  permissionDeviceControl: "기기 제어 및 데이터 접근"
+  permissionScreenRecording: "화면 기록"
+  permissionScreenAudioRecording: "화면 및 시스템 오디오 녹음"
+  permissionInputMonitoring: "입력 모니터링"
+  permissionFullDiskAccess: "전체 디스크 접근 권한"
+  permissionAppManagement: "앱 관리"
+  permissionDeveloperTools: "개발자 도구"
+  permissionBluetooth: "Bluetooth"
+  permissionMediaLibrary: "미디어 및 Apple Music"
+  authSessionDone: "이제 이 페이지를 닫고 앱으로 돌아가도 됩니다."
+  pasteAndMatchStyle: "붙여넣고 스타일 일치시킴"
+  startSpeaking: "말하기 시작"
+  stopSpeaking: "말하기 중단"
+  bringAllToFront: "모두 앞으로 가져오기"
+  checkForUpdates: "업데이트 확인…"
+  services: "서비스"
+  help: "도움말"
+  roleLink: "링크"
+  roleTab: "탭"
+  roleSearchBox: "검색창"
+  roleStatus: "상태"
+  roleMenu: "메뉴"
+  roleMenuItem: "메뉴 항목"
+  roleDialog: "대화상자"
+  roleAlert: "알림"
+  roleTable: "표"
+  roleGrid: "격자"
+  roleRow: "행"
+  roleColumnHeader: "열 머리글"
+  roleCell: "셀"
+  roleTreeGrid: "트리 격자"
+  roleRowHeader: "행 머리글"
+  roleSpinButton: "스핀 단추"
+  roleHeadingLevel: "{level}단계 제목"
+  stateLevel: "{level}단계"
+  roleListBox: "목록 상자"
+  roleOption: "옵션"
+  roleComboBox: "콤보 상자"
+  roleGroup: "그룹"
+  roleRegion: "영역"
+  roleNavigation: "탐색"
+  roleTree: "트리 보기"
+  roleTreeItem: "트리 항목"
+  roleToolbar: "도구 막대"
+  statePartiallyChecked: "부분 선택됨"
+  stateExpanded: "펼쳐짐"
+  stateCollapsed: "접힘"
+  statePressed: "눌림"
+  stateBusy: "사용 중"
+  spokenSeparator: ", "
+  keyEnter: "Enter"
+  keyEscape: "Esc"
+  keyTab: "Tab"
+  keyBackspace: "백스페이스"
+  keyDelete: "Delete"
+  keyHome: "Home"
+  keyEnd: "End"
+  keyPageUp: "PgUp"
+  keyPageDown: "PgDn"
+  keySpace: "스페이스"
+
+github.com/nsgo-dev/nsgo/mobile/locales:
+  tabBadgeNew: "새 항목"
+  shareSaved: "저장되었습니다. 계속하려면 {app}을(를) 여세요."
+  shareFailed: "{app}에서 항목을 받지 못했습니다. 다시 공유해 주세요."
+  shareTooLarge: "한 번에 공유하기에는 너무 큽니다. 항목 수나 용량을 줄여 공유하세요."
+  shareDone: "완료"
+  shareCancel: "취소"
+
+github.com/nsgo-dev/nsgo/updater/locales:
+  updateAvailable: "새로운 버전의 {app} 사용 가능"
+  updateAvailableMessage: "{app} {version} 버전을 사용할 수 있습니다. 현재 버전은 {current}입니다."
+  updateReadyMessage: "{app}의 새 빌드가 준비되었습니다. 다시 시작하면 적용됩니다."
+  update: "업데이트"
+  later: "나중에"
+  upToDate: "최신 버전입니다"
+  upToDateMessage: "{app} {version}은(는) 최신 버전입니다."
+  updateError: "업데이트를 확인할 수 없음"
+  updateErrorMessage: "업데이트 확인 중 문제가 발생했습니다. 나중에 다시 시도하세요."
+  installError: "업데이트를 설치할 수 없음"
+  installErrorMessage: "{app} {version}을(를) 다운로드하거나 설치할 수 없습니다. 다운로드 페이지에서 직접 받으세요."
+  openPage: "페이지 열기"
+  ok: "확인"
+  updateDevelopment: "개발용 빌드이므로 자동 업데이트되지 않습니다."
+  updateChannel: "이 빌드는 배포 채널을 통해 업데이트됩니다."
+  updateStore: "{store}에서 설치하고 업데이트를 관리합니다."

@@ -73,12 +73,8 @@ func installDesktopContextMenu() error {
 	_ = os.RemoveAll(filepath.Join(baseDir, macOSLegacyZHActionName))
 	dir := filepath.Join(baseDir, macOSQuickActionName)
 	contentsDir := filepath.Join(dir, "Contents")
-	zhDir := filepath.Join(contentsDir, "Resources", "zh-Hans.lproj")
-	enDir := filepath.Join(contentsDir, "Resources", "en.lproj")
-	for _, d := range []string{contentsDir, zhDir, enDir} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			return err
-		}
+	if err := os.MkdirAll(contentsDir, 0o755); err != nil {
+		return err
 	}
 
 	cmdStr := fmt.Sprintf(`/usr/bin/open -b %s "$@"`, macOSQuickActionBundleID)
@@ -100,11 +96,17 @@ func installDesktopContextMenu() error {
 	if err := os.WriteFile(filepath.Join(contentsDir, "document.wflow"), []byte(wflow), 0o644); err != nil {
 		return err
 	}
-	const zhStrings = "\"Send with AirSend\" = \"用快传发送\";\n"
-	const enStrings = "\"Send with AirSend\" = \"Send with AirSend\";\n"
-	_ = os.WriteFile(filepath.Join(zhDir, "ServicesMenu.strings"), []byte(zhStrings), 0o644)
-	_ = os.WriteFile(filepath.Join(zhDir, "InfoPlist.strings"), []byte("CFBundleName = \"用快传发送\";\nCFBundleDisplayName = \"用快传发送\";\n"), 0o644)
-	_ = os.WriteFile(filepath.Join(enDir, "ServicesMenu.strings"), []byte(enStrings), 0o644)
+	for _, lang := range []string{"en", "zh-Hans", "zh-Hant", "ja", "ko", "de", "fr", "es"} {
+		lprojDir := filepath.Join(contentsDir, "Resources", lang+".lproj")
+		if err := os.MkdirAll(lprojDir, 0o755); err != nil {
+			return err
+		}
+		label := contextMenuDisplayLabelForLang(lang)
+		svcStrings := fmt.Sprintf("\"Send with AirSend\" = %q;\n", label)
+		infoStrings := fmt.Sprintf("CFBundleName = %q;\nCFBundleDisplayName = %q;\n", label, label)
+		_ = os.WriteFile(filepath.Join(lprojDir, "ServicesMenu.strings"), []byte(svcStrings), 0o644)
+		_ = os.WriteFile(filepath.Join(lprojDir, "InfoPlist.strings"), []byte(infoStrings), 0o644)
+	}
 
 	// Explicitly enable the Quick Action in Finder's context menu & preview pane via pbs defaults, then refresh pbs.
 	pbsKey := fmt.Sprintf("(null) - %s - runWorkflowAsService", macOSServiceMenuEntryTitle)
@@ -139,6 +141,12 @@ const macOSQuickActionInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 	<array>
 		<string>en</string>
 		<string>zh-Hans</string>
+		<string>zh-Hant</string>
+		<string>ja</string>
+		<string>ko</string>
+		<string>de</string>
+		<string>fr</string>
+		<string>es</string>
 	</array>
 	<key>NSServices</key>
 	<array>
@@ -155,6 +163,22 @@ const macOSQuickActionInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 				<string>用快传发送</string>
 				<key>zh_CN</key>
 				<string>用快传发送</string>
+				<key>zh-Hant</key>
+				<string>用快傳傳送</string>
+				<key>zh_TW</key>
+				<string>用快傳傳送</string>
+				<key>zh_HK</key>
+				<string>用快傳傳送</string>
+				<key>ja</key>
+				<string>AirSend で送信</string>
+				<key>ko</key>
+				<string>AirSend로 보내기</string>
+				<key>de</key>
+				<string>Mit AirSend senden</string>
+				<key>fr</key>
+				<string>Envoyer avec AirSend</string>
+				<key>es</key>
+				<string>Enviar con AirSend</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>runWorkflowAsService</string>

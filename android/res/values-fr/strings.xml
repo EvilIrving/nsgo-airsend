@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AirSend</string>
+    <string name="quick_clip_tile">Envoyer le presse-papiers</string>
+    <string name="quick_clip_sent_toast">Envoyé via AirSend</string>
+    <string name="a11y_desc">Préremplit le titre et le texte reçus dans l’éditeur cible et s’arrête avant la publication.</string>
+    <string name="process_text_send">AirSend</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AirSend</string>
+    <string name="quick_clip_tile">Enviar portapapeles</string>
+    <string name="quick_clip_sent_toast">Enviado con AirSend</string>
+    <string name="a11y_desc">Rellena el título y el texto recibidos en el editor de destino y se detiene antes de publicar.</string>
+    <string name="process_text_send">AirSend</string>
+</resources>

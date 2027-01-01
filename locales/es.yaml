@@ -1,0 +1,395 @@
+appName: AirSend
+searchingPeers: Buscando dispositivos cercanos…
+allPeersChip: "Todos ({count})"
+selectPeerChip: "Elegir dispositivo ({count})"
+selectTargetSub: Elige primero un dispositivo receptor arriba
+sendFiles: Archivos
+sendPhotos: Multimedia
+pasteSend: Pegar y enviar
+mobilePhotosBtn: Fotos
+mobileFilesBtn: Archivos
+mobilePasteBtn: Pegar
+dropHereTitle: Suelta archivos aquí o pulsa ⌘V para enviar
+mobileHeroTitle: Envía fotos, vídeos, archivos o el portapapeles
+sendingToSub: "Enviando a {peer}"
+waitingPeerSub: Se conecta automáticamente en la misma red Wi-Fi o punto de acceso
+receivePausedSub: La recepción está en pausa
+quickTextPlaceholder: Escribe texto y pulsa Intro para enviar…
+quickTextPlaceholderMobile: Enviar texto o enlace…
+sendBtn: Enviar
+deleteBtn: Eliminar
+recentClearBtn: Vaciar
+recentShowBtn: Mostrar
+recentHideBtn: Ocultar
+recentTitle: Recientes
+recentEmptyDesktop: Copia texto o capturas para sincronizar, o suelta archivos para enviar
+recentEmptyMobile: Elige fotos, vídeos o archivos, o toca Pegar para enviar cerca
+receivedText: "Texto de {peer}"
+receivedImage: "Imagen de {peer}"
+sentText: "Enviado a {peer}"
+receivedFile: "Archivo de {peer}"
+sentFile: "Enviado a {peer}"
+clipboardImageTitle: "Imagen del portapapeles ({size})"
+copyBtn: Copiar
+copyImageBtn: Copiar imagen
+copyFileBtn: Copiar archivo
+copiedToast: Copiado al portapapeles
+copiedImageToast: Imagen copiada
+copiedFileToast: Archivo copiado
+savePhotoBtn: Guardar foto
+savedPhotoToast: Guardado en Fotos
+shareBtn: Compartir
+revealBtn: Mostrar en carpeta
+openBtn: Abrir
+cancelBtn: Cancelar
+publishCardTitle: Listo para publicar
+publishCopyTitleBtn: Copiar título
+publishCopyBodyBtn: Copiar texto
+publishOpenBtn: Compartir
+publishCloseBtn: Cerrar
+publishNotifTitle: Borrador listo
+transferCanceledToast: Transferencia cancelada
+dirOut: "Para {peer}"
+dirIn: "De {peer}"
+timeJustNow: Ahora mismo
+timeMinutesAgo: "hace {n} min"
+timeHoursAgo: "hace {n} h"
+settingsTitle: Ajustes
+settingsSectionTransfer: Transferencias y portapapeles
+settingsSectionAgent: CLI y Agente
+agentInstallBtn: Instalar CLI y Skill
+agentRevealBtn: Mostrar carpeta Skill
+agentInstalledToast: "Instalado en {path}"
+settingsSectionSystem: Sistema y segundo plano
+settingsSectionNetwork: Dispositivo y red
+clipSyncLabel: Sincronizar portapapeles automáticamente
+manualSingleTargetLabel: Confirmar destinatario antes de enviar
+autoAcceptLabel: Permitir contenido entrante
+saveMediaGalleryLabel: Guardar fotos y vídeos recibidos en la galería
+saveClipImgLabel: Guardar imágenes del portapapeles en Descargas
+launchAtLoginLabel: Abrir al iniciar sesión
+androidResidentLabel: Mantener activo en segundo plano
+openFolderBtn: Abrir Descargas
+chooseFolderBtn: Cambiar carpeta
+resetFolderBtn: Restablecer
+checkUpdatesMenu: Buscar actualizaciones…
+thisDeviceLabel: Este dispositivo
+lanAddressLabel: Dirección local
+connectedPeersLabel: Dispositivos conectados
+openWindowMenu: Abrir AirSend
+openFolderMenu: Abrir Descargas
+quitMenu: Salir de AirSend
+clipboardEmpty: El portapapeles está vacío
+noTargetPeer: Esperando un dispositivo cercano
+needSelectPeerToast: Elige primero un dispositivo receptor
+sendingProgress: "Enviando {name} · {percent}%"
+sendingMultiProgress: "Enviando ({index}/{total}) {name} · {percent}%"
+androidStandbyBody: Activo en segundo plano · Listo en Wi-Fi o punto de acceso
+permLocalNetDenied: El acceso a la red local está desactivado
+permNotifDenied: Permite las notificaciones para mantener activas las transferencias en segundo plano
+permBatteryOptDenied: Permite el uso de batería sin restricciones en segundo plano
+permOpenSettingsBtn: Activar
+androidBatteryOptBtn: Batería sin restricciones
+androidBatteryOptDoneBtn: Batería autorizada
+androidBgRunSettingsBtn: Segundo plano e inicio automático
+errPeerPaused: El receptor ha pausado las transferencias
+errNoPeer: No hay dispositivos cercanos conectados
+errCanceled: Transferencia cancelada
+errTimeout: Tiempo de envío agotado, comprueba la conexión Wi-Fi
+preparingMedia: Preparando contenido seleccionado…
+errFailed: Error al enviar, inténtalo de nuevo
+undoBtn: Deshacer
+removedItemToast: Elemento eliminado
+clearedFeedToast: Historial vaciado
+openLinkBtn: Abrir enlace
+batchFilesTitle: "{name} · {count} elementos"
+batchExpandBtn: Expandir
+batchCollapseBtn: Contraer
+openBatchFolderBtn: Abrir carpeta
+previewTitle: Vista previa
+queuedSuffix: " · {n} en cola"
+etaSeconds: "quedan {n} s"
+etaMinutes: "quedan {m} min {s} s"
+retryBtn: Reintentar
+trustBtn: Añadir a mis dispositivos
+pairAcceptBtn: Vincular
+ignoreBtn: Ignorar
+untrustBtn: Quitar
+trustNewPeerTitle: "{peer}"
+trustManualPeerTitle: "{peer}"
+trustedDevicesLabel: Mis dispositivos
+requireTrustLabel: Solo mis dispositivos
+trustedDirectSendLabel: Envío directo y portapapeles entre mis dispositivos
+errPeerUntrusted: El receptor rechazó o solo acepta sus dispositivos
+shareChooseTargetTitle: Enviar al dispositivo
+shareSummaryFiles: "{count} archivos"
+renamePlaceholder: Nombre del dispositivo
+editAliasBtn: Cambiar nombre
+saveBtn: Guardar
+savedNameToast: Nombre del dispositivo actualizado
+manualConnectLabel: Conexión directa
+openManualConnectBtn: Conectar por IP
+manualConnectPlaceholder: Introduce la IP local (ej. 192.168.1.20)
+connectBtn: Conectar
+connectingToast: "Conectando con {addr}…"
+invalidAddrToast: Introduce una dirección IP válida
+dropCardDragHint: Arrastra directamente a cualquier aplicación
+receivingProgress: "Recibiendo {name} · {percent}%"
+portalDropTitle: Suelta sobre un dispositivo para enviar
+portalEmptySub: No hay dispositivos vinculados en línea
+portalLinkHint: Haz clic para abrir en el navegador
+portalQuickLookBtn: Vista rápida
+tempOpenBtn: Abrir 10 min
+tempOpenActiveLabel: "Abierto a dispositivos cercanos (quedan {mins} min)"
+tempOpenCloseBtn: Bloquear ahora
+clipSyncedUndoToast: "Portapapeles actualizado desde {peer}"
+execRevealOnlyToast: "Se abrió la carpeta en lugar de ejecutar {name}"
+recentPhotosTitle: Fotos recientes
+recentPhotosHint: Toca para enviar
+contextMenuLabel: Menú contextual del sistema
+contextMenuSub: Añadir «Enviar con AirSend» a Finder / Explorador
+contextMenuInstalledToast: Menú contextual añadido
+contextMenuRemovedToast: Menú contextual eliminado
+linkBadgeUSB: USB
+linkBadgeDirect: Directo
+linkBadgeOverlay: Malla
+clipPause15mBtn: Pausar 15 min
+clipPausedActiveLabel: "Sincronización en pausa (quedan {mins} min)"
+clipResumeBtn: Reanudar
+peerReconnecting: Reconectando
+peerSleeping: En reposo
+peerAwaitingTrust: Esperando
+trustRequestPeerTitle: "{peer} quiere vincularse"
+incomingOfferPairTitle: "{peer} quiere vincularse"
+outboxWaitingSub: "Esperando a que {peer} se active"
+outboxWaitingSubSize: "Esperando a {peer} · {size}"
+clipSourceTag: Portapapeles
+copyFullTextBtn: Copiar todo
+fullTextTitle: Texto completo
+feedSearchPlaceholder: Buscar transferencias recientes…
+selectedPhotosHint: "{count} fotos seleccionadas · Toca para enviar"
+sendSelectedPhotosBtn: "Enviar {count}"
+largeClipCopiedTitle: "{name} copiado · {size}"
+largeClipPromptSub: Supera el límite automático · Toca para enviar
+sendToPeerBtn: "Enviar a {peer}"
+desktopComposerPlaceholder: Escribe texto, suelta archivos o ⌘V…
+incomingOfferTextTitle: "Texto de {peer}"
+incomingOfferImageTitle: "Imagen de {peer}"
+incomingOfferPhotosTitle: "{count} fotos de {peer}"
+incomingOfferFilesTitle: "{count} archivos de {peer}"
+incomingOfferOneFileTitle: "{name} de {peer}"
+acceptOfferBtn: Aceptar
+acceptAndTrustBtn: Aceptar siempre
+declineOfferBtn: Rechazar
+waitingPeerAccept: "Esperando a {peer}…"
+peerTrustedBadge: Mi dispositivo
+peerNearbyBadge: Cercano
+errPeerDeclined: El receptor rechazó la transferencia
+grantRecentPhotosBtn: Mostrar fotos recientes
+sendFolderBtn: Carpeta
+mobileFolderBtn: Carpeta
+composeTextBtn: Texto
+desktopDeckHint: "Suelta archivos o carpetas · {shortcut}"
+desktopTextPlaceholder: "Escribe texto (Intro para enviar, Mayús+Intro para salto de línea)…"
+saveVideoBtn: Guardar vídeo
+savedVideoToast: Guardado en Fotos
+clipAutoWriteLabel: Escribir texto recibido en el portapapeles
+runAtStartupLabel: Ejecutar al iniciar
+backBtn: Atrás
+searchBtn: Buscar
+feedSearchEmpty: No hay transferencias coincidentes
+languageLabel: Idioma
+languageSystem: Idioma del sistema
+NSLocalNetworkUsageDescription: Busca dispositivos cercanos en la misma red Wi-Fi o punto de acceso personal para transferir archivos y el portapapeles directamente.
+NSPhotoLibraryUsageDescription: Muestra tus fotos más recientes en AirSend para enviarlas con un toque a dispositivos cercanos.
+NSPhotoLibraryAddUsageDescription: Guarda en tu fototeca las fotos, vídeos y Live Photos recibidos.
+
+github.com/nsgo-dev/nsgo/base/locales:
+  sortBy: "Ordenar por {column}"
+  diffUnchangedLines: "{n, plural, one {# línea sin cambios} other {# líneas sin cambios}}"
+  diffExpandAll: "Expandir todo"
+  diffStage: "Preparar"
+  diffDiscardChanges: "Descartar cambios…"
+  collapseMerge: "Contraer fusión"
+  expandMerge: "Expandir fusión"
+  colorHue: "Tono"
+  colorAlpha: "Opacidad"
+  colorSaturationBrightness: "Saturación y brillo"
+  colorHex: "Color hexadecimal"
+  colorEyeDropper: "Seleccionar color de la pantalla"
+  colorFormat: "Formato de color"
+  colorCopy: "Copiar color"
+  colorRed: "Rojo"
+  colorGreen: "Verde"
+  colorBlue: "Azul"
+  colorHueDegrees: "Grados de tono"
+  colorSaturationPercent: "Porcentaje de saturación"
+  colorBrightnessPercent: "Porcentaje de brillo"
+  colorLightnessPercent: "Porcentaje de luminosidad"
+  colorOpacityPercent: "Porcentaje de opacidad"
+  calendarPrevious: "Mes anterior"
+  calendarNext: "Mes siguiente"
+  listClear: "Borrar"
+  listNothingFound: "Sin resultados"
+  listSearch: "Buscar"
+  commandSearch: "Buscar comandos"
+  commandSearchPlaceholder: "Buscar comandos…"
+  commandNoMatches: "No hay comandos coincidentes"
+  commandLoading: "Cargando…"
+  commandList: "Comandos"
+  calendarMonth: "{d, date, ::yMMMM}"
+  calendarMonthName: "{d, date, ::MMM}"
+  calendarWeekday: "{d, date, ::EEEEE}"
+  calendarWeekdayName: "{d, date, ::EEEE}"
+  calendarDay: "{d, date, ::yMMMMEEEEd}"
+  breadcrumbsMore: "Más"
+  flowLabel: "{nodes, plural, one {# nodo} other {# nodos}}, {edges, plural, one {# arista} other {# aristas}}"
+  emojiPicker: "Selector de emojis"
+  emojiSearch: "Buscar emojis"
+  emojiSearchPlaceholder: "Buscar emojis…"
+  emojiNoMatches: "No hay emojis coincidentes"
+  emojiCategories: "Categorías de emojis"
+  emojiSkinTone: "Tono de piel"
+  emojiSkinToneDefault: "Tono predeterminado"
+  emojiSkinToneLight: "Tono claro"
+  emojiSkinToneMediumLight: "Tono medio claro"
+  emojiSkinToneMedium: "Tono medio"
+  emojiSkinToneMediumDark: "Tono medio oscuro"
+  emojiSkinToneDark: "Tono oscuro"
+  emojiCategoryRecent: "Recientes"
+  emojiCategorySmileys: "Emoticonos y emociones"
+  emojiCategoryPeople: "Personas y cuerpo"
+  emojiCategoryAnimals: "Animales y naturaleza"
+  emojiCategoryFood: "Comida y bebida"
+  emojiCategoryTravel: "Viajes y lugares"
+  emojiCategoryActivities: "Actividades"
+  emojiCategoryObjects: "Objetos"
+  emojiCategorySymbols: "Símbolos"
+  emojiCategoryFlags: "Banderas"
+  ratingValue: "{value} de {max} estrellas"
+  listResults: "{n, plural, =0 {Sin resultados} one {# resultado} other {# resultados}}"
+
+github.com/nsgo-dev/nsgo/base/textview/locales:
+  alertNote: "Nota"
+  alertTip: "Consejo"
+  alertImportant: "Importante"
+  alertWarning: "Advertencia"
+  alertCaution: "Precaución"
+
+github.com/nsgo-dev/nsgo/desktop/locales:
+  edit: "Edición"
+  window: "Ventana"
+  about: "Acerca de"
+  aboutApp: "Acerca de {app}"
+  hide: "Ocultar"
+  hideApp: "Ocultar {app}"
+  hideOthers: "Ocultar otros"
+  showAll: "Mostrar todo"
+  quit: "Salir"
+  quitApp: "Salir de {app}"
+  undo: "Deshacer"
+  redo: "Rehacer"
+  cut: "Cortar"
+  copy: "Copiar"
+  paste: "Pegar"
+  delete: "Eliminar"
+  selectAll: "Seleccionar todo"
+  minimize: "Minimizar"
+  zoom: "Zoom"
+  toggleFullScreen: "Alternar pantalla completa"
+  enterFullScreen: "Usar pantalla completa"
+  exitFullScreen: "Salir de pantalla completa"
+  close: "Cerrar"
+  cancel: "Cancelar"
+  ok: "Aceptar"
+  scanCode: "Escanear código"
+  takePhoto: "Tomar foto"
+  guideDrag: "Arrastra {app} a la lista superior para permitir «{permission}»."
+  guideDragHint: "Arrastrar"
+  permissionAccessibility: "Accesibilidad"
+  permissionDeviceControl: "Control del dispositivo y acceso a datos"
+  permissionScreenRecording: "Grabación de pantalla"
+  permissionScreenAudioRecording: "Grabación de pantalla y audio del sistema"
+  permissionInputMonitoring: "Monitorización de entrada"
+  permissionFullDiskAccess: "Acceso total al disco"
+  permissionAppManagement: "Gestión de aplicaciones"
+  permissionDeveloperTools: "Herramientas para desarrolladores"
+  permissionBluetooth: "Bluetooth"
+  permissionMediaLibrary: "Contenido multimedia y Apple Music"
+  authSessionDone: "Ya puedes cerrar esta página y volver a la aplicación."
+  pasteAndMatchStyle: "Pegar con el mismo estilo"
+  startSpeaking: "Iniciar locución"
+  stopSpeaking: "Detener locución"
+  bringAllToFront: "Traer todo al frente"
+  checkForUpdates: "Buscar actualizaciones…"
+  services: "Servicios"
+  help: "Ayuda"
+  roleLink: "enlace"
+  roleTab: "pestaña"
+  roleSearchBox: "cuadro de búsqueda"
+  roleStatus: "estado"
+  roleMenu: "menú"
+  roleMenuItem: "elemento de menú"
+  roleDialog: "diálogo"
+  roleAlert: "alerta"
+  roleTable: "tabla"
+  roleGrid: "cuadrícula"
+  roleRow: "fila"
+  roleColumnHeader: "encabezado de columna"
+  roleCell: "celda"
+  roleTreeGrid: "cuadrícula en árbol"
+  roleRowHeader: "encabezado de fila"
+  roleSpinButton: "botón numérico"
+  roleHeadingLevel: "encabezado de nivel {level}"
+  stateLevel: "nivel {level}"
+  roleListBox: "cuadro de lista"
+  roleOption: "opción"
+  roleComboBox: "cuadro combinado"
+  roleGroup: "grupo"
+  roleRegion: "región"
+  roleNavigation: "navegación"
+  roleTree: "vista de árbol"
+  roleTreeItem: "elemento de árbol"
+  roleToolbar: "barra de herramientas"
+  statePartiallyChecked: "parcialmente marcado"
+  stateExpanded: "expandido"
+  stateCollapsed: "contraído"
+  statePressed: "pulsado"
+  stateBusy: "ocupado"
+  spokenSeparator: ", "
+  keyEnter: "Intro"
+  keyEscape: "Esc"
+  keyTab: "Tab"
+  keyBackspace: "Retroceso"
+  keyDelete: "Supr"
+  keyHome: "Inicio"
+  keyEnd: "Fin"
+  keyPageUp: "Re Pág"
+  keyPageDown: "Av Pág"
+  keySpace: "Espacio"
+
+github.com/nsgo-dev/nsgo/mobile/locales:
+  tabBadgeNew: "Nuevo"
+  shareSaved: "Guardado. Abre {app} para continuar."
+  shareFailed: "{app} no pudo recibir esto. Intenta compartirlo de nuevo."
+  shareTooLarge: "Es demasiado para compartir a la vez. Comparte menos elementos o archivos más pequeños."
+  shareDone: "Listo"
+  shareCancel: "Cancelar"
+
+github.com/nsgo-dev/nsgo/updater/locales:
+  updateAvailable: "Hay una nueva versión de {app} disponible"
+  updateAvailableMessage: "{app} {version} está disponible. Tienes {current}."
+  updateReadyMessage: "Una nueva compilación de {app} está lista. Reinicia para usarla."
+  update: "Actualizar"
+  later: "Más tarde"
+  upToDate: "Estás al día"
+  upToDateMessage: "{app} {version} es la versión más reciente disponible."
+  updateError: "No se pueden buscar actualizaciones"
+  updateErrorMessage: "Ocurrió un problema al buscar actualizaciones. Inténtalo más tarde."
+  installError: "No se puede instalar la actualización"
+  installErrorMessage: "No se pudo descargar o instalar {app} {version}. Puedes obtenerla desde su página."
+  openPage: "Abrir página"
+  ok: "Aceptar"
+  updateDevelopment: "Esta es una compilación de desarrollo y no se actualiza sola."
+  updateChannel: "Esta compilación se actualiza mediante su canal de distribución."
+  updateStore: "{store} instaló esta aplicación y gestiona sus actualizaciones."

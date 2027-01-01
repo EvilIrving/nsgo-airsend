@@ -38,6 +38,7 @@ const (
 
 type prefs struct {
 	Alias                    string            `json:"alias"`
+	Language                 string            `json:"language,omitempty"`
 	AutoAccept               bool              `json:"autoAccept"`
 	AutoClipboard            bool              `json:"autoClipboard"`
 	ManualSingleTarget       bool              `json:"manualSingleTarget,omitempty"`
@@ -211,6 +212,7 @@ type airApp struct {
 	mutedOfferPeers   map[string]bool
 
 	aliasAtomic    atomic.Value
+	langAtomic     atomic.Value
 	autoAtomic     atomic.Bool
 	notifRequested atomic.Bool
 
@@ -358,6 +360,12 @@ func newAirApp(cx *core.Scope) *airApp {
 	liveAirAppPtr.Store(a)
 	a.model, a.plat = detectPlatform(cx)
 	p := a.loadPrefs(cx)
+	p.Language = normalizePreferredLanguage(p.Language)
+	preferredAppLang.Store(p.Language)
+	a.langAtomic.Store(p.Language)
+	if p.Language != "" {
+		cx.SetLocale(p.Language)
+	}
 	a.prefs = core.NewSignalFunc(cx, p, nil)
 	a.peers = core.NewSignalFunc(cx, []airpipe.PeerInfo(nil), nil)
 	a.selectedHex = core.NewSignal(cx, "")
@@ -433,10 +441,26 @@ func newAirApp(cx *core.Scope) *airApp {
 
 	cx.Effect(func() {
 		cur := a.prefs.Get()
+		cur.Language = normalizePreferredLanguage(cur.Language)
 		prevAlias, _ := a.aliasAtomic.Swap(cur.Alias).(string)
+		prevLang, _ := a.langAtomic.Swap(cur.Language).(string)
+		preferredAppLang.Store(cur.Language)
 		prevAuto := a.autoAtomic.Swap(cur.AutoAccept)
 		a.syncTrustSnapshot(cur)
 		saveJSON(cx.Storage(), "prefs_v2", cur)
+		if prevLang != cur.Language {
+			cx.SetLocale(cur.Language)
+			if a.tray != nil {
+				a.tray.SetTooltip(locales.AppName(cx))
+			}
+			if a.mainWindow != nil && a.mainWindow.Scope() != nil {
+				desktop.SetTitle(a.mainWindow.Scope(), locales.AppName(cx))
+			}
+			a.syncAndroidResidentService()
+			if desktopContextMenuSupported() && a.contextMenuEnabled.GetUntracked() {
+				_ = installDesktopContextMenu()
+			}
+		}
 		if (prevAlias != "" && prevAlias != cur.Alias) || prevAuto != cur.AutoAccept {
 			if b := a.currentBus(); b != nil {
 				b.NotifyHelloUpdate()

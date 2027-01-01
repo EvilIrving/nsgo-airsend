@@ -198,6 +198,8 @@ runAtStartupLabel: 开机自动启动
 backBtn: 返回
 searchBtn: 搜索
 feedSearchEmpty: 没有匹配的记录
+languageLabel: 界面语言
+languageSystem: 跟随系统
 NSLocalNetworkUsageDescription: 用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。
 NSPhotoLibraryUsageDescription: 用于在快传内直接展示最近拍摄的照片缩略图，方便一点直发给附近设备。
 NSPhotoLibraryAddUsageDescription: 用于将收到的照片、视频和实况照片保存到系统相册。

@@ -11,7 +11,7 @@
 
 - `publish.go`、`publish_route.go`：结构化发帖通道。`FramePublishDraft (0x30)` 携带标题、正文、话题、链接与目标平台，素材先以 `StreamPublishMedia (5)` 流式落到 `<DataDir>/publish-staging` 并经 `FramePublishAck (0x31)` 回执。接收端统一把文案写入剪贴板；Threads 与 X 走官方网页 Intent 预填；Android 上带媒体的目标由 `cx.Share` 调起系统分享面板交接 FileProvider `content://` 媒体与文案，后台无悬浮窗权限时退化为带按钮的通知；`userId=999` 分身目标返回 `need_adb_user` 与可直接执行的 `adbHint`。桌面端 `airsend-ctl publish` 负责发起并在 `--adb` 时执行该命令。
 
-内置 Agent 资源在 `resources/airsend-skill/`（`SKILL.md` 与 `scripts/airsend-ctl`），由 App 打进包内，设置页“命令行与 Agent”可直接安装到 `~/.agents/skills/airsend/` 与 `~/.local/bin/airsend-ctl`。品牌图标与菜单栏雨燕图标位于 `assets/`、`brand/`、`android/res/mipmap-*/` 与 `site/assets/`，App Store 双语上架元数据位于 `store/`。
+内置 Agent 资源在 `resources/airsend-skill/`（`SKILL.md` 与 `scripts/airsend-ctl`），由 App 打进包内，设置页“命令行与 Agent”可直接安装到 `~/.agents/skills/airsend/` 与 `~/.local/bin/airsend-ctl`。多语言目录 `locales/`、`android/res/values-*/`、官网 `site/` 与 App Store 上架目录 `store/` 统一覆盖简中、繁中、英、日、韩、德、法、西八种语言，客户端默认跟随系统语言并支持在设置页手动切换。品牌图标与菜单栏雨燕图标位于 `assets/`、`brand/`、`android/res/mipmap-*/` 与 `site/assets/`。
 
 开源项目文档入口见 [README.md](README.md)（内含 `README.zh-CN.md`、`CONTRIBUTING.md`、`CODE_OF_CONDUCT.md`、`SECURITY.md`、`CHANGELOG.md`、`NOTICE` 与 `LICENSE`）。
 

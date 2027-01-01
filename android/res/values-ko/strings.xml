@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AirSend</string>
+    <string name="quick_clip_tile">클립보드 보내기</string>
+    <string name="quick_clip_sent_toast">AirSend로 전송됨</string>
+    <string name="a11y_desc">수신한 제목과 본문을 게시 화면에 미리 입력하고 게시 버튼 직전에 멈춥니다.</string>
+    <string name="process_text_send">AirSend</string>
+</resources>

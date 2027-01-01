@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">快傳</string>
+    <string name="quick_clip_tile">快傳剪貼簿</string>
+    <string name="quick_clip_sent_toast">已透過快傳傳送</string>
+    <string name="a11y_desc">將快傳收到的標題與內文填入發佈頁面，停在發佈按鈕前，不自動發佈。</string>
+    <string name="process_text_send">快傳</string>
+</resources>

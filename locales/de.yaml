@@ -1,0 +1,395 @@
+appName: AirSend
+searchingPeers: Suche nach Geräten in der Nähe…
+allPeersChip: "Alle ({count})"
+selectPeerChip: "Gerät wählen ({count})"
+selectTargetSub: Wähle oben zuerst ein Empfangsgerät aus
+sendFiles: Dateien
+sendPhotos: Medien
+pasteSend: Einfügen & Senden
+mobilePhotosBtn: Medien
+mobileFilesBtn: Dateien
+mobilePasteBtn: Einfügen
+dropHereTitle: Dateien hier ablegen oder ⌘V drücken
+mobileHeroTitle: Fotos, Videos, Dateien oder Zwischenablage senden
+sendingToSub: "Senden an {peer}"
+waitingPeerSub: Verbindet sich automatisch im selben WLAN oder Hotspot
+receivePausedSub: Empfang ist pausiert
+quickTextPlaceholder: Text eingeben und mit Eingabetaste senden…
+quickTextPlaceholderMobile: Text oder Link senden…
+sendBtn: Senden
+deleteBtn: Löschen
+recentClearBtn: Leeren
+recentShowBtn: Anzeigen
+recentHideBtn: Einklappen
+recentTitle: Verlauf
+recentEmptyDesktop: Text oder Bildschirmfotos kopieren zum Synchronisieren oder Dateien ablegen
+recentEmptyMobile: Fotos, Videos oder Dateien auswählen oder auf Einfügen tippen
+receivedText: "Text von {peer}"
+receivedImage: "Bild von {peer}"
+sentText: "An {peer} gesendet"
+receivedFile: "Datei von {peer}"
+sentFile: "An {peer} gesendet"
+clipboardImageTitle: "Bild aus Zwischenablage ({size})"
+copyBtn: Kopieren
+copyImageBtn: Bild kopieren
+copyFileBtn: Datei kopieren
+copiedToast: In die Zwischenablage kopiert
+copiedImageToast: Bild kopiert
+copiedFileToast: Datei kopiert
+savePhotoBtn: Foto sichern
+savedPhotoToast: In Fotos gesichert
+shareBtn: Teilen
+revealBtn: Im Ordner zeigen
+openBtn: Öffnen
+cancelBtn: Abbrechen
+publishCardTitle: Bereit zum Veröffentlichen
+publishCopyTitleBtn: Titel kopieren
+publishCopyBodyBtn: Text kopieren
+publishOpenBtn: Teilen
+publishCloseBtn: Schließen
+publishNotifTitle: Entwurf bereit
+transferCanceledToast: Übertragung abgebrochen
+dirOut: "An {peer}"
+dirIn: "Von {peer}"
+timeJustNow: Gerade eben
+timeMinutesAgo: "vor {n} Min."
+timeHoursAgo: "vor {n} Std."
+settingsTitle: Einstellungen
+settingsSectionTransfer: Übertragung & Zwischenablage
+settingsSectionAgent: CLI & Agent
+agentInstallBtn: CLI & Skill installieren
+agentRevealBtn: Skill-Ordner anzeigen
+agentInstalledToast: "Installiert unter {path}"
+settingsSectionSystem: System & Hintergrund
+settingsSectionNetwork: Gerät & Netzwerk
+clipSyncLabel: Zwischenablage automatisch synchronisieren
+manualSingleTargetLabel: Empfänger vor dem Senden bestätigen
+autoAcceptLabel: Eingehende Inhalte erlauben
+saveMediaGalleryLabel: Empfangene Fotos & Videos automatisch in Galerie sichern
+saveClipImgLabel: Bilder aus Zwischenablage unter Downloads sichern
+launchAtLoginLabel: Bei Anmeldung starten
+androidResidentLabel: Im Hintergrund aktiv bleiben
+openFolderBtn: Downloads öffnen
+chooseFolderBtn: Ordner ändern
+resetFolderBtn: Zurücksetzen
+checkUpdatesMenu: Nach Updates suchen…
+thisDeviceLabel: Dieses Gerät
+lanAddressLabel: Lokale Adresse
+connectedPeersLabel: Verbundene Geräte
+openWindowMenu: AirSend öffnen
+openFolderMenu: Downloads öffnen
+quitMenu: AirSend beenden
+clipboardEmpty: Zwischenablage ist leer
+noTargetPeer: Warte auf ein Gerät in der Nähe
+needSelectPeerToast: Wähle zuerst ein Empfangsgerät aus
+sendingProgress: "Sende {name} · {percent}%"
+sendingMultiProgress: "Sende ({index}/{total}) {name} · {percent}%"
+androidStandbyBody: Läuft im Hintergrund · Bereit über WLAN oder Hotspot
+permLocalNetDenied: Zugriff auf lokales Netzwerk ist deaktiviert
+permNotifDenied: Mitteilungen erlauben, um Hintergrundübertragungen aktiv zu halten
+permBatteryOptDenied: Uneingeschränkte Akkunutzung für Hintergrundbetrieb erlauben
+permOpenSettingsBtn: Aktivieren
+androidBatteryOptBtn: Akku uneingeschränkt
+androidBatteryOptDoneBtn: Akku freigegeben
+androidBgRunSettingsBtn: Hintergrund & Autostart
+errPeerPaused: Empfänger hat den Empfang pausiert
+errNoPeer: Keine Geräte in der Nähe verbunden
+errCanceled: Übertragung abgebrochen
+errTimeout: Zeitüberschreitung beim Senden, WLAN-Verbindung prüfen
+preparingMedia: Ausgewählte Medien werden vorbereitet…
+errFailed: Senden fehlgeschlagen, bitte erneut versuchen
+undoBtn: Rückgängig
+removedItemToast: Eintrag entfernt
+clearedFeedToast: Verlauf geleert
+openLinkBtn: Link öffnen
+batchFilesTitle: "{name} · {count} Elemente"
+batchExpandBtn: Ausklappen
+batchCollapseBtn: Einklappen
+openBatchFolderBtn: Ordner öffnen
+previewTitle: Vorschau
+queuedSuffix: " · {n} in Warteschlange"
+etaSeconds: "noch {n} Sek."
+etaMinutes: "noch {m} Min. {s} Sek."
+retryBtn: Wiederholen
+trustBtn: Zu meinen Geräten
+pairAcceptBtn: Koppeln
+ignoreBtn: Ignorieren
+untrustBtn: Entfernen
+trustNewPeerTitle: "{peer}"
+trustManualPeerTitle: "{peer}"
+trustedDevicesLabel: Meine Geräte
+requireTrustLabel: Nur meine Geräte
+trustedDirectSendLabel: Direktes Senden & Zwischenablage zwischen meinen Geräten
+errPeerUntrusted: Empfänger hat abgelehnt oder akzeptiert nur eigene Geräte
+shareChooseTargetTitle: An Gerät senden
+shareSummaryFiles: "{count} Dateien"
+renamePlaceholder: Gerätename
+editAliasBtn: Umbenennen
+saveBtn: Sichern
+savedNameToast: Gerätename aktualisiert
+manualConnectLabel: Direktverbindung
+openManualConnectBtn: Per IP verbinden
+manualConnectPlaceholder: Lokale IP eingeben (z. B. 192.168.1.20)
+connectBtn: Verbinden
+connectingToast: "Verbinde mit {addr}…"
+invalidAddrToast: Gib eine gültige IP-Adresse ein
+dropCardDragHint: Direkt in jede App ziehen
+receivingProgress: "Empfange {name} · {percent}%"
+portalDropTitle: Zum Senden auf einem Gerät ablegen
+portalEmptySub: Keine gekoppelten Geräte online
+portalLinkHint: Klicken, um im Browser zu öffnen
+portalQuickLookBtn: Übersicht
+tempOpenBtn: 10 Min. öffnen
+tempOpenActiveLabel: "Offen für Geräte in der Nähe ({mins} Min. übrig)"
+tempOpenCloseBtn: Jetzt sperren
+clipSyncedUndoToast: "Zwischenablage von {peer} aktualisiert"
+execRevealOnlyToast: "Ordner geöffnet statt {name} auszuführen"
+recentPhotosTitle: Neueste Fotos
+recentPhotosHint: Zum Senden tippen
+contextMenuLabel: Kontextmenü im System
+contextMenuSub: „Mit AirSend senden“ zu Finder / Explorer hinzufügen
+contextMenuInstalledToast: Kontextmenü hinzugefügt
+contextMenuRemovedToast: Kontextmenü entfernt
+linkBadgeUSB: USB
+linkBadgeDirect: Direkt
+linkBadgeOverlay: Mesh
+clipPause15mBtn: Sync 15 Min. pausieren
+clipPausedActiveLabel: "Zwischenablage-Sync pausiert ({mins} Min. übrig)"
+clipResumeBtn: Fortsetzen
+peerReconnecting: Verbinde neu
+peerSleeping: Ruhezustand
+peerAwaitingTrust: Wartet
+trustRequestPeerTitle: "{peer} möchte koppeln"
+incomingOfferPairTitle: "{peer} möchte koppeln"
+outboxWaitingSub: "Wartet auf Aufwachen von {peer}"
+outboxWaitingSubSize: "Wartet auf {peer} · {size}"
+clipSourceTag: Zwischenablage
+copyFullTextBtn: Alles kopieren
+fullTextTitle: Vollständiger Text
+feedSearchPlaceholder: Verlauf durchsuchen…
+selectedPhotosHint: "{count} Fotos ausgewählt · Zum Senden tippen"
+sendSelectedPhotosBtn: "{count} senden"
+largeClipCopiedTitle: "{name} kopiert · {size}"
+largeClipPromptSub: Über Auto-Sync-Limit · Zum Senden tippen
+sendToPeerBtn: "An {peer} senden"
+desktopComposerPlaceholder: Text eingeben, Dateien ablegen oder ⌘V…
+incomingOfferTextTitle: "Text von {peer}"
+incomingOfferImageTitle: "Bild von {peer}"
+incomingOfferPhotosTitle: "{count} Fotos von {peer}"
+incomingOfferFilesTitle: "{count} Dateien von {peer}"
+incomingOfferOneFileTitle: "{name} von {peer}"
+acceptOfferBtn: Annehmen
+acceptAndTrustBtn: Immer annehmen
+declineOfferBtn: Ablehnen
+waitingPeerAccept: "Warte auf {peer}…"
+peerTrustedBadge: Mein Gerät
+peerNearbyBadge: In der Nähe
+errPeerDeclined: Empfänger hat die Übertragung abgelehnt
+grantRecentPhotosBtn: Neueste Fotos anzeigen
+sendFolderBtn: Ordner
+mobileFolderBtn: Ordner
+composeTextBtn: Text
+desktopDeckHint: "Dateien oder Ordner ablegen · {shortcut}"
+desktopTextPlaceholder: "Text eingeben (Eingabe zum Senden, Umschalt+Eingabe für Zeilenumbruch)…"
+saveVideoBtn: Video sichern
+savedVideoToast: In Fotos gesichert
+clipAutoWriteLabel: Empfangenen Text in Zwischenablage schreiben
+runAtStartupLabel: Beim Systemstart ausführen
+backBtn: Zurück
+searchBtn: Suchen
+feedSearchEmpty: Keine passenden Einträge
+languageLabel: Sprache
+languageSystem: Systemstandard
+NSLocalNetworkUsageDescription: Findet Geräte im selben WLAN oder persönlichen Hotspot, um Dateien und Inhalte der Zwischenablage direkt zu übertragen.
+NSPhotoLibraryUsageDescription: Zeigt deine neuesten Fotos direkt in AirSend an, damit du sie mit einem Tippen senden kannst.
+NSPhotoLibraryAddUsageDescription: Sichert empfangene Fotos, Videos und Live Photos in deiner Fotomediathek.
+
+github.com/nsgo-dev/nsgo/base/locales:
+  sortBy: "Nach {column} sortieren"
+  diffUnchangedLines: "{n, plural, one {# unveränderte Zeile} other {# unveränderte Zeilen}}"
+  diffExpandAll: "Alle ausklappen"
+  diffStage: "Stagen"
+  diffDiscardChanges: "Änderungen verwerfen…"
+  collapseMerge: "Merge einklappen"
+  expandMerge: "Merge ausklappen"
+  colorHue: "Farbton"
+  colorAlpha: "Deckkraft"
+  colorSaturationBrightness: "Sättigung und Helligkeit"
+  colorHex: "Hex-Farbe"
+  colorEyeDropper: "Farbe vom Bildschirm aufnehmen"
+  colorFormat: "Farbformat"
+  colorCopy: "Farbe kopieren"
+  colorRed: "Rot"
+  colorGreen: "Grün"
+  colorBlue: "Blau"
+  colorHueDegrees: "Farbton in Grad"
+  colorSaturationPercent: "Sättigung in Prozent"
+  colorBrightnessPercent: "Helligkeit in Prozent"
+  colorLightnessPercent: "Luminanz in Prozent"
+  colorOpacityPercent: "Deckkraft in Prozent"
+  calendarPrevious: "Vorheriger Monat"
+  calendarNext: "Nächster Monat"
+  listClear: "Leeren"
+  listNothingFound: "Keine Treffer"
+  listSearch: "Suchen"
+  commandSearch: "Befehle suchen"
+  commandSearchPlaceholder: "Befehle suchen…"
+  commandNoMatches: "Keine passenden Befehle"
+  commandLoading: "Laden…"
+  commandList: "Befehle"
+  calendarMonth: "{d, date, ::yMMMM}"
+  calendarMonthName: "{d, date, ::MMM}"
+  calendarWeekday: "{d, date, ::EEEEE}"
+  calendarWeekdayName: "{d, date, ::EEEE}"
+  calendarDay: "{d, date, ::yMMMMEEEEd}"
+  breadcrumbsMore: "Mehr"
+  flowLabel: "{nodes, plural, one {# Knoten} other {# Knoten}}, {edges, plural, one {# Kante} other {# Kanten}}"
+  emojiPicker: "Emoji-Auswahl"
+  emojiSearch: "Emojis suchen"
+  emojiSearchPlaceholder: "Emojis suchen…"
+  emojiNoMatches: "Keine passenden Emojis"
+  emojiCategories: "Emoji-Kategorien"
+  emojiSkinTone: "Hautton"
+  emojiSkinToneDefault: "Standard-Hautton"
+  emojiSkinToneLight: "Heller Hautton"
+  emojiSkinToneMediumLight: "Mittelheller Hautton"
+  emojiSkinToneMedium: "Mittlerer Hautton"
+  emojiSkinToneMediumDark: "Mitteldunkler Hautton"
+  emojiSkinToneDark: "Dunkler Hautton"
+  emojiCategoryRecent: "Zuletzt verwendet"
+  emojiCategorySmileys: "Smileys & Emotionen"
+  emojiCategoryPeople: "Personen & Körper"
+  emojiCategoryAnimals: "Tiere & Natur"
+  emojiCategoryFood: "Essen & Trinken"
+  emojiCategoryTravel: "Reisen & Orte"
+  emojiCategoryActivities: "Aktivitäten"
+  emojiCategoryObjects: "Objekte"
+  emojiCategorySymbols: "Symbole"
+  emojiCategoryFlags: "Flaggen"
+  ratingValue: "{value} von {max} Sternen"
+  listResults: "{n, plural, =0 {Keine Ergebnisse} one {# Ergebnis} other {# Ergebnisse}}"
+
+github.com/nsgo-dev/nsgo/base/textview/locales:
+  alertNote: "Hinweis"
+  alertTip: "Tipp"
+  alertImportant: "Wichtig"
+  alertWarning: "Warnung"
+  alertCaution: "Vorsicht"
+
+github.com/nsgo-dev/nsgo/desktop/locales:
+  edit: "Bearbeiten"
+  window: "Fenster"
+  about: "Über"
+  aboutApp: "Über {app}"
+  hide: "Ausblenden"
+  hideApp: "{app} ausblenden"
+  hideOthers: "Andere ausblenden"
+  showAll: "Alle einblenden"
+  quit: "Beenden"
+  quitApp: "{app} beenden"
+  undo: "Widerrufen"
+  redo: "Wiederholen"
+  cut: "Ausschneiden"
+  copy: "Kopieren"
+  paste: "Einsetzen"
+  delete: "Löschen"
+  selectAll: "Alles auswählen"
+  minimize: "Im Dock ablegen"
+  zoom: "Zoomen"
+  toggleFullScreen: "Vollbild umschalten"
+  enterFullScreen: "Vollbildmodus starten"
+  exitFullScreen: "Vollbildmodus verlassen"
+  close: "Schließen"
+  cancel: "Abbrechen"
+  ok: "OK"
+  scanCode: "Code scannen"
+  takePhoto: "Foto aufnehmen"
+  guideDrag: "Ziehe {app} in die Liste oben, um „{permission}“ zu erlauben."
+  guideDragHint: "Ziehen"
+  permissionAccessibility: "Bedienungshilfen"
+  permissionDeviceControl: "Gerätesteuerung und Datenzugriff"
+  permissionScreenRecording: "Bildschirmaufnahme"
+  permissionScreenAudioRecording: "Bildschirm- & Systemaudioaufnahme"
+  permissionInputMonitoring: "Eingabeüberwachung"
+  permissionFullDiskAccess: "Festplattenvollzugriff"
+  permissionAppManagement: "App-Verwaltung"
+  permissionDeveloperTools: "Entwicklerwerkzeuge"
+  permissionBluetooth: "Bluetooth"
+  permissionMediaLibrary: "Medien & Apple Music"
+  authSessionDone: "Du kannst diese Seite jetzt schließen und zur App zurückkehren."
+  pasteAndMatchStyle: "Einsetzen und Stil anpassen"
+  startSpeaking: "Sprachausgabe starten"
+  stopSpeaking: "Sprachausgabe stoppen"
+  bringAllToFront: "Alle nach vorne bringen"
+  checkForUpdates: "Nach Updates suchen…"
+  services: "Dienste"
+  help: "Hilfe"
+  roleLink: "Link"
+  roleTab: "Tab"
+  roleSearchBox: "Suchfeld"
+  roleStatus: "Status"
+  roleMenu: "Menü"
+  roleMenuItem: "Menüeintrag"
+  roleDialog: "Dialog"
+  roleAlert: "Hinweis"
+  roleTable: "Tabelle"
+  roleGrid: "Raster"
+  roleRow: "Zeile"
+  roleColumnHeader: "Spaltenüberschrift"
+  roleCell: "Zelle"
+  roleTreeGrid: "Baumraster"
+  roleRowHeader: "Zeilenüberschrift"
+  roleSpinButton: "Drehfeld"
+  roleHeadingLevel: "Überschrift Ebene {level}"
+  stateLevel: "Ebene {level}"
+  roleListBox: "Listenfeld"
+  roleOption: "Option"
+  roleComboBox: "Kombinationsfeld"
+  roleGroup: "Gruppe"
+  roleRegion: "Bereich"
+  roleNavigation: "Navigation"
+  roleTree: "Baumansicht"
+  roleTreeItem: "Baumelement"
+  roleToolbar: "Symbolleiste"
+  statePartiallyChecked: "teilweise ausgewählt"
+  stateExpanded: "ausgeklappt"
+  stateCollapsed: "eingeklappt"
+  statePressed: "gedrückt"
+  stateBusy: "beschäftigt"
+  spokenSeparator: ", "
+  keyEnter: "Eingabe"
+  keyEscape: "Esc"
+  keyTab: "Tab"
+  keyBackspace: "Rücktaste"
+  keyDelete: "Entf"
+  keyHome: "Pos1"
+  keyEnd: "Ende"
+  keyPageUp: "Bild auf"
+  keyPageDown: "Bild ab"
+  keySpace: "Leertaste"
+
+github.com/nsgo-dev/nsgo/mobile/locales:
+  tabBadgeNew: "Neu"
+  shareSaved: "Gesichert. Öffne {app}, um fortzufahren."
+  shareFailed: "{app} konnte dies nicht empfangen. Bitte teile es erneut."
+  shareTooLarge: "Das ist zu viel auf einmal. Teile weniger oder kleinere Elemente."
+  shareDone: "Fertig"
+  shareCancel: "Abbrechen"
+
+github.com/nsgo-dev/nsgo/updater/locales:
+  updateAvailable: "Eine neue Version von {app} ist verfügbar"
+  updateAvailableMessage: "{app} {version} ist verfügbar. Installiert ist {current}."
+  updateReadyMessage: "Ein neuer Build von {app} ist bereit. Zum Verwenden neu starten."
+  update: "Aktualisieren"
+  later: "Später"
+  upToDate: "Auf dem neuesten Stand"
+  upToDateMessage: "{app} {version} ist die aktuellste verfügbare Version."
+  updateError: "Suche nach Updates fehlgeschlagen"
+  updateErrorMessage: "Beim Suchen nach Updates ist ein Fehler aufgetreten. Versuche es später erneut."
+  installError: "Update kann nicht installiert werden"
+  installErrorMessage: "{app} {version} konnte nicht heruntergeladen oder installiert werden. Lade es direkt von der Webseite herunter."
+  openPage: "Seite öffnen"
+  ok: "OK"
+  updateDevelopment: "Dies ist ein Entwicklungs-Build ohne automatische Updates."
+  updateChannel: "Dieser Build wird über seinen Vertriebskanal aktualisiert."
+  updateStore: "{store} hat diese App installiert und verwaltet ihre Updates."

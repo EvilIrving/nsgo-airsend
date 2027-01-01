@@ -1,0 +1,205 @@
+appName: AirSend
+searchingPeers: 近くのデバイスを探しています…
+allPeersChip: "すべて ({count})"
+selectPeerChip: "デバイスを選択 ({count})"
+selectTargetSub: 上から送信先のデバイスを選択してください
+sendFiles: ファイル
+sendPhotos: メディア
+pasteSend: ペーストして送信
+mobilePhotosBtn: 写真
+mobileFilesBtn: ファイル
+mobilePasteBtn: ペースト
+dropHereTitle: ファイルをドロップ、または ⌘V で送信
+mobileHeroTitle: 写真、動画、ファイル、クリップボードを送信
+sendingToSub: "{peer} に送信"
+waitingPeerSub: 同じ Wi-Fi またはテザリングで自動接続
+receivePausedSub: 受信を一時停止しています
+quickTextPlaceholder: テキストを入力して Enter で送信…
+quickTextPlaceholderMobile: テキストまたはリンクを送信…
+sendBtn: 送信
+deleteBtn: 削除
+recentClearBtn: 消去
+recentShowBtn: 表示
+recentHideBtn: 折りたたむ
+recentTitle: 最近の履歴
+recentEmptyDesktop: テキストやスクショのコピーで自動同期、ファイルをドロップして送信
+recentEmptyMobile: 写真・動画・ファイルを選ぶか、「ペースト」で近くのデバイスへ送信
+receivedText: "{peer} からのテキスト"
+receivedImage: "{peer} からの画像"
+sentText: "{peer} に送信済み"
+receivedFile: "{peer} からのファイル"
+sentFile: "{peer} に送信済み"
+clipboardImageTitle: "クリップボード画像 ({size})"
+copyBtn: コピー
+copyImageBtn: 画像をコピー
+copyFileBtn: ファイルをコピー
+copiedToast: クリップボードにコピーしました
+copiedImageToast: 画像をコピーしました
+copiedFileToast: ファイルをコピーしました
+savePhotoBtn: 写真を保存
+savedPhotoToast: 写真に保存しました
+shareBtn: 共有
+revealBtn: フォルダに表示
+openBtn: 開く
+cancelBtn: キャンセル
+publishCardTitle: 投稿の準備完了
+publishCopyTitleBtn: タイトルをコピー
+publishCopyBodyBtn: 本文をコピー
+publishOpenBtn: 共有
+publishCloseBtn: 閉じる
+publishNotifTitle: 下書きの準備ができました
+transferCanceledToast: 転送をキャンセルしました
+dirOut: "{peer} へ"
+dirIn: "{peer} から"
+timeJustNow: たった今
+timeMinutesAgo: "{n}分前"
+timeHoursAgo: "{n}時間前"
+settingsTitle: 設定
+settingsSectionTransfer: 転送とクリップボード
+settingsSectionAgent: CLI とエージェント
+agentInstallBtn: CLI と Skill をインストール
+agentRevealBtn: Skill フォルダを表示
+agentInstalledToast: "{path} にインストールしました"
+settingsSectionSystem: システムとバックグラウンド
+settingsSectionNetwork: このデバイスとネットワーク
+clipSyncLabel: クリップボードを自動同期
+manualSingleTargetLabel: 送信前に送信先を確認
+autoAcceptLabel: 受信を許可
+saveMediaGalleryLabel: 受信した写真と動画を写真アプリに自動保存
+saveClipImgLabel: クリップボード画像をダウンロードにも保存
+launchAtLoginLabel: ログイン時に起動
+androidResidentLabel: バックグラウンドで実行し続ける
+openFolderBtn: ダウンロードを開く
+chooseFolderBtn: 保存先を変更
+resetFolderBtn: リセット
+checkUpdatesMenu: アップデートを確認…
+thisDeviceLabel: このデバイス
+lanAddressLabel: ローカルアドレス
+connectedPeersLabel: 接続中のデバイス
+openWindowMenu: AirSend を開く
+openFolderMenu: ダウンロードを開く
+quitMenu: AirSend を終了
+clipboardEmpty: クリップボードは空です
+noTargetPeer: 近くのデバイスを待機中
+needSelectPeerToast: 送信先のデバイスを先に選択してください
+sendingProgress: "{name} を送信中 · {percent}%"
+sendingMultiProgress: "送信中 ({index}/{total}) {name} · {percent}%"
+androidStandbyBody: バックグラウンド待機中 · 同じ Wi-Fi またはテザリングで送受信可能
+permLocalNetDenied: ローカルネットワークへのアクセスがオフです
+permNotifDenied: バックグラウンド転送を維持するため通知を許可してください
+permBatteryOptDenied: バックグラウンド動作のためバッテリーの制限なしを許可してください
+permOpenSettingsBtn: 設定を開く
+androidBatteryOptBtn: バッテリー制限なし
+androidBatteryOptDoneBtn: バッテリー制限解除済み
+androidBgRunSettingsBtn: バックグラウンドと自動起動
+errPeerPaused: 相手が受信を一時停止しています
+errNoPeer: 接続中のデバイスがありません
+errCanceled: 転送をキャンセルしました
+errTimeout: タイムアウトしました。Wi-Fi 接続を確認してください
+preparingMedia: メディアを準備中…
+errFailed: 送信に失敗しました。もう一度お試しください
+undoBtn: 元に戻す
+removedItemToast: 履歴から削除しました
+clearedFeedToast: 履歴を消去しました
+openLinkBtn: リンクを開く
+batchFilesTitle: "{name} ほか全 {count} 件"
+batchExpandBtn: 展開
+batchCollapseBtn: 折りたたむ
+openBatchFolderBtn: フォルダを開く
+previewTitle: プレビュー
+queuedSuffix: " · {n} 件待機中"
+etaSeconds: "残り {n} 秒"
+etaMinutes: "残り {m} 分 {s} 秒"
+retryBtn: 再試行
+trustBtn: マイデバイスに追加
+pairAcceptBtn: ペアリング
+ignoreBtn: 無視
+untrustBtn: 解除
+trustNewPeerTitle: "{peer}"
+trustManualPeerTitle: "{peer}"
+trustedDevicesLabel: マイデバイス
+requireTrustLabel: マイデバイスのみ接続
+trustedDirectSendLabel: マイデバイス間で直接送受信・クリップボード同期
+errPeerUntrusted: 相手が拒否したか、マイデバイスのみ許可しています
+shareChooseTargetTitle: 送信先を選択
+shareSummaryFiles: "{count} 個のファイル"
+renamePlaceholder: デバイス名を入力
+editAliasBtn: 名前変更
+saveBtn: 保存
+savedNameToast: デバイス名を更新しました
+manualConnectLabel: 直接接続
+openManualConnectBtn: IP を指定して接続
+manualConnectPlaceholder: ローカル IP を入力（例 192.168.1.20）
+connectBtn: 接続
+connectingToast: "{addr} に接続中…"
+invalidAddrToast: 有効な IP アドレスを入力してください
+dropCardDragHint: 他のアプリへそのままドラッグできます
+receivingProgress: "{name} を受信中 · {percent}%"
+portalDropTitle: デバイスにドロップして送信
+portalEmptySub: オンラインのマイデバイスがありません
+portalLinkHint: クリックしてブラウザで開く
+portalQuickLookBtn: クイックルック
+tempOpenBtn: 10分間だけ開放
+tempOpenActiveLabel: "近くのデバイスに一時開放中（残り {mins} 分）"
+tempOpenCloseBtn: 今すぐ閉じる
+clipSyncedUndoToast: "{peer} のクリップボードを同期しました"
+execRevealOnlyToast: "{name} は実行せずフォルダに表示しました"
+recentPhotosTitle: 最近の写真
+recentPhotosHint: タップして送信
+contextMenuLabel: 右クリックメニュー
+contextMenuSub: Finder / エクスプローラーに「AirSend で送信」を追加
+contextMenuInstalledToast: 右クリックメニューに追加しました
+contextMenuRemovedToast: 右クリックメニューから削除しました
+linkBadgeUSB: USB
+linkBadgeDirect: 直結
+linkBadgeOverlay: メッシュ
+clipPause15mBtn: 同期を15分停止
+clipPausedActiveLabel: "クリップボード同期を一時停止中（残り {mins} 分）"
+clipResumeBtn: 再開
+peerReconnecting: 再接続中
+peerSleeping: スリープ中
+peerAwaitingTrust: 待機中
+trustRequestPeerTitle: "{peer} がペアリングを求めています"
+incomingOfferPairTitle: "{peer} がペアリングを求めています"
+outboxWaitingSub: "{peer} の復帰を待って自動送信"
+outboxWaitingSubSize: "{peer} の復帰待ち · {size}"
+clipSourceTag: クリップボード
+copyFullTextBtn: 全文をコピー
+fullTextTitle: 全文
+feedSearchPlaceholder: 最近の履歴を検索…
+selectedPhotosHint: "{count} 枚を選択中 · タップして送信"
+sendSelectedPhotosBtn: "{count} 枚を送信"
+largeClipCopiedTitle: "{name} をコピー · {size}"
+largeClipPromptSub: 自動同期の上限を超えています · タップして送信
+sendToPeerBtn: "{peer} に送信"
+desktopComposerPlaceholder: テキスト入力、ファイルドロップ、または ⌘V…
+incomingOfferTextTitle: "{peer} からテキスト"
+incomingOfferImageTitle: "{peer} から画像"
+incomingOfferPhotosTitle: "{peer} から {count} 枚の写真"
+incomingOfferFilesTitle: "{peer} から {count} 個のファイル"
+incomingOfferOneFileTitle: "{peer} から {name}"
+acceptOfferBtn: 受信
+acceptAndTrustBtn: 常に自動受信
+declineOfferBtn: 拒否
+waitingPeerAccept: "{peer} の応答を待機中…"
+peerTrustedBadge: マイデバイス
+peerNearbyBadge: 近く
+errPeerDeclined: 相手が受信を拒否しました
+grantRecentPhotosBtn: 最近の写真を表示
+sendFolderBtn: フォルダ
+mobileFolderBtn: フォルダ
+composeTextBtn: テキスト
+desktopDeckHint: "ファイルやフォルダをドロップ · {shortcut}"
+desktopTextPlaceholder: "テキストを入力（Enter で送信、Shift+Enter で改行）…"
+saveVideoBtn: 動画を保存
+savedVideoToast: 写真に保存しました
+clipAutoWriteLabel: 受信したテキストをクリップボードに書き込む
+runAtStartupLabel: 起動時に自動実行
+backBtn: 戻る
+searchBtn: 検索
+feedSearchEmpty: 一致する履歴がありません
+languageLabel: 言語
+languageSystem: システム設定に従う
+NSLocalNetworkUsageDescription: 同じ Wi-Fi またはパーソナルホットスポット上の近くのデバイスを見つけ、ファイルやクリップボードを直接転送するために使用します。
+NSPhotoLibraryUsageDescription: 最近撮影した写真のサムネイルを AirSend 内に表示し、近くのデバイスへすぐ送信できるようにするために使用します。
+NSPhotoLibraryAddUsageDescription: 受信した写真、動画、Live Photos を写真ライブラリに保存するために使用します。

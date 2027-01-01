@@ -23,13 +23,19 @@ func linuxDataHome() (string, error) {
 }
 
 func linuxMenuDisplayLabel() string {
+	if pref := currentPreferredAppLanguage(); pref != "" {
+		return contextMenuDisplayLabelForLang(pref)
+	}
 	for _, env := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
-		v := strings.ToLower(os.Getenv(env))
-		if strings.HasPrefix(v, "zh") {
-			return "用快传发送"
+		v := strings.TrimSpace(os.Getenv(env))
+		if idx := strings.IndexByte(v, '.'); idx >= 0 {
+			v = v[:idx]
+		}
+		if norm := normalizePreferredLanguage(v); norm != "" {
+			return contextMenuDisplayLabelForLang(norm)
 		}
 	}
-	return "Send with AirSend"
+	return contextMenuDisplayLabelForLang("en")
 }
 
 func linuxContextMenuPaths() (nautilusScript, nemoScript, kdeDesktop string, err error) {
@@ -45,14 +51,16 @@ func linuxContextMenuPaths() (nautilusScript, nemoScript, kdeDesktop string, err
 }
 
 func desktopContextMenuInstalled() bool {
-	nautilusScript, _, kdeDesktop, err := linuxContextMenuPaths()
+	base, err := linuxDataHome()
 	if err != nil {
 		return false
 	}
-	if _, err := os.Stat(nautilusScript); err == nil {
-		return true
+	for _, label := range allContextMenuDisplayLabels() {
+		if _, err := os.Stat(filepath.Join(base, "nautilus", "scripts", label)); err == nil {
+			return true
+		}
 	}
-	if _, err := os.Stat(kdeDesktop); err == nil {
+	if _, err := os.Stat(filepath.Join(base, "kio", "servicemenus", "airsend.desktop")); err == nil {
 		return true
 	}
 	return false
@@ -66,9 +74,21 @@ func installDesktopContextMenu() error {
 	if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil {
 		exe = resolved
 	}
+	base, err := linuxDataHome()
+	if err != nil {
+		return err
+	}
 	nautilusScript, nemoScript, kdeDesktop, err := linuxContextMenuPaths()
 	if err != nil {
 		return err
+	}
+	for _, oldLabel := range allContextMenuDisplayLabels() {
+		if p := filepath.Join(base, "nautilus", "scripts", oldLabel); p != nautilusScript {
+			_ = os.Remove(p)
+		}
+		if p := filepath.Join(base, "nemo", "scripts", oldLabel); p != nemoScript {
+			_ = os.Remove(p)
+		}
 	}
 	escapedExe := strings.ReplaceAll(exe, `'`, `'\''`)
 	shBody := fmt.Sprintf("#!/bin/sh\nexec '%s' \"$@\" >/dev/null 2>&1 &\n", escapedExe)
@@ -94,6 +114,14 @@ X-KDE-Priority=TopLevel
 [Desktop Action AirSend]
 Name=Send with AirSend
 Name[zh_CN]=用快传发送
+Name[zh_SG]=用快传发送
+Name[zh_TW]=用快傳傳送
+Name[zh_HK]=用快傳傳送
+Name[ja]=AirSend で送信
+Name[ko]=AirSend로 보내기
+Name[de]=Mit AirSend senden
+Name[fr]=Envoyer avec AirSend
+Name[es]=Enviar con AirSend
 Icon=airsend
 Exec="%s" %%F
 `, strings.ReplaceAll(exe, `"`, `\"`))
@@ -107,7 +135,7 @@ func uninstallDesktopContextMenu() error {
 	if err != nil {
 		return err
 	}
-	for _, label := range []string{"Send with AirSend", "用快传发送"} {
+	for _, label := range allContextMenuDisplayLabels() {
 		_ = os.Remove(filepath.Join(base, "nautilus", "scripts", label))
 		_ = os.Remove(filepath.Join(base, "nemo", "scripts", label))
 	}

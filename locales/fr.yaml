@@ -1,0 +1,395 @@
+appName: AirSend
+searchingPeers: Recherche d’appareils à proximité…
+allPeersChip: "Tous ({count})"
+selectPeerChip: "Choisir un appareil ({count})"
+selectTargetSub: Sélectionnez d’abord un appareil destinataire ci-dessus
+sendFiles: Fichiers
+sendPhotos: Médias
+pasteSend: Coller et envoyer
+mobilePhotosBtn: Médias
+mobileFilesBtn: Fichiers
+mobilePasteBtn: Coller
+dropHereTitle: Déposez des fichiers ou appuyez sur ⌘V
+mobileHeroTitle: Envoyer photos, vidéos, fichiers ou presse-papiers
+sendingToSub: "Envoi vers {peer}"
+waitingPeerSub: Connexion automatique sur le même Wi-Fi ou partage de connexion
+receivePausedSub: Réception mise en pause
+quickTextPlaceholder: Saisissez du texte et appuyez sur Entrée…
+quickTextPlaceholderMobile: Envoyer un texte ou un lien…
+sendBtn: Envoyer
+deleteBtn: Supprimer
+recentClearBtn: Effacer
+recentShowBtn: Afficher
+recentHideBtn: Réduire
+recentTitle: Récents
+recentEmptyDesktop: Copiez du texte ou des captures pour synchroniser, ou déposez des fichiers
+recentEmptyMobile: Choisissez des photos, vidéos ou fichiers, ou touchez Coller
+receivedText: "Texte de {peer}"
+receivedImage: "Image de {peer}"
+sentText: "Envoyé à {peer}"
+receivedFile: "Fichier de {peer}"
+sentFile: "Envoyé à {peer}"
+clipboardImageTitle: "Image du presse-papiers ({size})"
+copyBtn: Copier
+copyImageBtn: Copier l’image
+copyFileBtn: Copier le fichier
+copiedToast: Copié dans le presse-papiers
+copiedImageToast: Image copiée
+copiedFileToast: Fichier copié
+savePhotoBtn: Enregistrer
+savedPhotoToast: Enregistré dans Photos
+shareBtn: Partager
+revealBtn: Afficher
+openBtn: Ouvrir
+cancelBtn: Annuler
+publishCardTitle: Prêt à publier
+publishCopyTitleBtn: Copier le titre
+publishCopyBodyBtn: Copier le texte
+publishOpenBtn: Partager
+publishCloseBtn: Fermer
+publishNotifTitle: Brouillon prêt
+transferCanceledToast: Transfert annulé
+dirOut: "Vers {peer}"
+dirIn: "De {peer}"
+timeJustNow: À l’instant
+timeMinutesAgo: "il y a {n} min"
+timeHoursAgo: "il y a {n} h"
+settingsTitle: Réglages
+settingsSectionTransfer: Transferts et presse-papiers
+settingsSectionAgent: CLI et Agent
+agentInstallBtn: Installer CLI et Skill
+agentRevealBtn: Afficher le dossier Skill
+agentInstalledToast: "Installé dans {path}"
+settingsSectionSystem: Système et arrière-plan
+settingsSectionNetwork: Appareil et réseau
+clipSyncLabel: Synchroniser le presse-papiers automatiquement
+manualSingleTargetLabel: Confirmer le destinataire avant l’envoi
+autoAcceptLabel: Autoriser les contenus entrants
+saveMediaGalleryLabel: Enregistrer automatiquement photos et vidéos dans la galerie
+saveClipImgLabel: Enregistrer les images du presse-papiers dans Téléchargements
+launchAtLoginLabel: Ouvrir à la connexion
+androidResidentLabel: Garder actif en arrière-plan
+openFolderBtn: Ouvrir Téléchargements
+chooseFolderBtn: Changer de dossier
+resetFolderBtn: Réinitialiser
+checkUpdatesMenu: Rechercher des mises à jour…
+thisDeviceLabel: Cet appareil
+lanAddressLabel: Adresse locale
+connectedPeersLabel: Appareils connectés
+openWindowMenu: Ouvrir AirSend
+openFolderMenu: Ouvrir Téléchargements
+quitMenu: Quitter AirSend
+clipboardEmpty: Le presse-papiers est vide
+noTargetPeer: En attente d’un appareil à proximité
+needSelectPeerToast: Choisissez d’abord un appareil destinataire
+sendingProgress: "Envoi de {name} · {percent}%"
+sendingMultiProgress: "Envoi ({index}/{total}) {name} · {percent}%"
+androidStandbyBody: Actif en arrière-plan · Prêt sur Wi-Fi ou partage de connexion
+permLocalNetDenied: L’accès au réseau local est désactivé
+permNotifDenied: Autorisez les notifications pour maintenir les transferts en arrière-plan
+permBatteryOptDenied: Autorisez l’utilisation sans restriction de la batterie en arrière-plan
+permOpenSettingsBtn: Activer
+androidBatteryOptBtn: Batterie sans restriction
+androidBatteryOptDoneBtn: Batterie autorisée
+androidBgRunSettingsBtn: Arrière-plan et démarrage auto
+errPeerPaused: Le destinataire a suspendu la réception
+errNoPeer: Aucun appareil connecté à proximité
+errCanceled: Transfert annulé
+errTimeout: Délai d’envoi dépassé, vérifiez la connexion Wi-Fi
+preparingMedia: Préparation des médias sélectionnés…
+errFailed: Échec de l’envoi, veuillez réessayer
+undoBtn: Annuler
+removedItemToast: Élément supprimé
+clearedFeedToast: Historique effacé
+openLinkBtn: Ouvrir le lien
+batchFilesTitle: "{name} · {count} éléments"
+batchExpandBtn: Développer
+batchCollapseBtn: Réduire
+openBatchFolderBtn: Ouvrir le dossier
+previewTitle: Aperçu
+queuedSuffix: " · {n} en attente"
+etaSeconds: "{n} s restantes"
+etaMinutes: "{m} min {s} s restantes"
+retryBtn: Réessayer
+trustBtn: Ajouter à mes appareils
+pairAcceptBtn: Associer
+ignoreBtn: Ignorer
+untrustBtn: Retirer
+trustNewPeerTitle: "{peer}"
+trustManualPeerTitle: "{peer}"
+trustedDevicesLabel: Mes appareils
+requireTrustLabel: Mes appareils uniquement
+trustedDirectSendLabel: Envoi direct et synchronisation du presse-papiers entre mes appareils
+errPeerUntrusted: Le destinataire a refusé ou n’accepte que ses appareils
+shareChooseTargetTitle: Envoyer vers l’appareil
+shareSummaryFiles: "{count} fichiers"
+renamePlaceholder: Nom de l’appareil
+editAliasBtn: Renommer
+saveBtn: Enregistrer
+savedNameToast: Nom de l’appareil mis à jour
+manualConnectLabel: Connexion directe
+openManualConnectBtn: Connexion par IP
+manualConnectPlaceholder: Entrez l’IP locale (ex. 192.168.1.20)
+connectBtn: Connecter
+connectingToast: "Connexion à {addr}…"
+invalidAddrToast: Entrez une adresse IP valide
+dropCardDragHint: Glissez directement vers n’importe quelle application
+receivingProgress: "Réception de {name} · {percent}%"
+portalDropTitle: Déposez sur un appareil pour envoyer
+portalEmptySub: Aucun appareil associé en ligne
+portalLinkHint: Cliquez pour ouvrir dans le navigateur
+portalQuickLookBtn: Coup d’œil
+tempOpenBtn: Ouvrir 10 min
+tempOpenActiveLabel: "Ouvert aux appareils proches ({mins} min restantes)"
+tempOpenCloseBtn: Verrouiller
+clipSyncedUndoToast: "Presse-papiers mis à jour depuis {peer}"
+execRevealOnlyToast: "Dossier ouvert au lieu d’exécuter {name}"
+recentPhotosTitle: Photos récentes
+recentPhotosHint: Touchez pour envoyer
+contextMenuLabel: Menu contextuel système
+contextMenuSub: Ajouter « Envoyer avec AirSend » au Finder / Explorateur
+contextMenuInstalledToast: Menu contextuel ajouté
+contextMenuRemovedToast: Menu contextuel retiré
+linkBadgeUSB: USB
+linkBadgeDirect: Direct
+linkBadgeOverlay: Mesh
+clipPause15mBtn: Pause 15 min
+clipPausedActiveLabel: "Synchro du presse-papiers en pause ({mins} min restantes)"
+clipResumeBtn: Reprendre
+peerReconnecting: Reconnexion
+peerSleeping: En veille
+peerAwaitingTrust: En attente
+trustRequestPeerTitle: "{peer} souhaite s’associer"
+incomingOfferPairTitle: "{peer} souhaite s’associer"
+outboxWaitingSub: "En attente du réveil de {peer}"
+outboxWaitingSubSize: "En attente de {peer} · {size}"
+clipSourceTag: Presse-papiers
+copyFullTextBtn: Tout copier
+fullTextTitle: Texte complet
+feedSearchPlaceholder: Rechercher dans les transferts…
+selectedPhotosHint: "{count} photos sélectionnées · Touchez pour envoyer"
+sendSelectedPhotosBtn: "Envoyer ({count})"
+largeClipCopiedTitle: "{name} copié · {size}"
+largeClipPromptSub: Au-delà de la limite auto · Touchez pour envoyer
+sendToPeerBtn: "Envoyer à {peer}"
+desktopComposerPlaceholder: Saisissez du texte, déposez des fichiers ou ⌘V…
+incomingOfferTextTitle: "Texte de {peer}"
+incomingOfferImageTitle: "Image de {peer}"
+incomingOfferPhotosTitle: "{count} photos de {peer}"
+incomingOfferFilesTitle: "{count} fichiers de {peer}"
+incomingOfferOneFileTitle: "{name} de {peer}"
+acceptOfferBtn: Accepter
+acceptAndTrustBtn: Toujours accepter
+declineOfferBtn: Refuser
+waitingPeerAccept: "En attente de {peer}…"
+peerTrustedBadge: Mon appareil
+peerNearbyBadge: À proximité
+errPeerDeclined: Le destinataire a refusé le transfert
+grantRecentPhotosBtn: Afficher les photos récentes
+sendFolderBtn: Dossier
+mobileFolderBtn: Dossier
+composeTextBtn: Texte
+desktopDeckHint: "Déposez des fichiers ou dossiers · {shortcut}"
+desktopTextPlaceholder: "Saisissez du texte (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)…"
+saveVideoBtn: Enregistrer la vidéo
+savedVideoToast: Enregistré dans Photos
+clipAutoWriteLabel: Copier le texte reçu dans le presse-papiers
+runAtStartupLabel: Lancer au démarrage
+backBtn: Retour
+searchBtn: Rechercher
+feedSearchEmpty: Aucun transfert correspondant
+languageLabel: Langue
+languageSystem: Langue du système
+NSLocalNetworkUsageDescription: Détecte les appareils proches sur le même Wi-Fi ou partage de connexion pour transférer directement des fichiers et le presse-papiers.
+NSPhotoLibraryUsageDescription: Affiche vos photos récentes dans AirSend afin de les envoyer en un geste aux appareils proches.
+NSPhotoLibraryAddUsageDescription: Enregistre les photos, vidéos et Live Photos reçues dans votre photothèque.
+
+github.com/nsgo-dev/nsgo/base/locales:
+  sortBy: "Trier par {column}"
+  diffUnchangedLines: "{n, plural, one {# ligne inchangée} other {# lignes inchangées}}"
+  diffExpandAll: "Tout développer"
+  diffStage: "Indexer"
+  diffDiscardChanges: "Annuler les modifications…"
+  collapseMerge: "Réduire la fusion"
+  expandMerge: "Développer la fusion"
+  colorHue: "Teinte"
+  colorAlpha: "Opacité"
+  colorSaturationBrightness: "Saturation et luminosité"
+  colorHex: "Couleur hexadécimale"
+  colorEyeDropper: "Prélever une couleur à l’écran"
+  colorFormat: "Format de couleur"
+  colorCopy: "Copier la couleur"
+  colorRed: "Rouge"
+  colorGreen: "Vert"
+  colorBlue: "Bleu"
+  colorHueDegrees: "Degrés de teinte"
+  colorSaturationPercent: "Pourcentage de saturation"
+  colorBrightnessPercent: "Pourcentage de brillance"
+  colorLightnessPercent: "Pourcentage de luminosité"
+  colorOpacityPercent: "Pourcentage d’opacité"
+  calendarPrevious: "Mois précédent"
+  calendarNext: "Mois suivant"
+  listClear: "Effacer"
+  listNothingFound: "Aucun résultat"
+  listSearch: "Rechercher"
+  commandSearch: "Rechercher des commandes"
+  commandSearchPlaceholder: "Rechercher des commandes…"
+  commandNoMatches: "Aucune commande correspondante"
+  commandLoading: "Chargement…"
+  commandList: "Commandes"
+  calendarMonth: "{d, date, ::yMMMM}"
+  calendarMonthName: "{d, date, ::MMM}"
+  calendarWeekday: "{d, date, ::EEEEE}"
+  calendarWeekdayName: "{d, date, ::EEEE}"
+  calendarDay: "{d, date, ::yMMMMEEEEd}"
+  breadcrumbsMore: "Plus"
+  flowLabel: "{nodes, plural, one {# nœud} other {# nœuds}}, {edges, plural, one {# arête} other {# arêtes}}"
+  emojiPicker: "Sélecteur d’émojis"
+  emojiSearch: "Rechercher un émoji"
+  emojiSearchPlaceholder: "Rechercher un émoji…"
+  emojiNoMatches: "Aucun émoji correspondant"
+  emojiCategories: "Catégories d’émojis"
+  emojiSkinTone: "Teint de peau"
+  emojiSkinToneDefault: "Teint par défaut"
+  emojiSkinToneLight: "Teint clair"
+  emojiSkinToneMediumLight: "Teint moyennement clair"
+  emojiSkinToneMedium: "Teint moyen"
+  emojiSkinToneMediumDark: "Teint moyennement foncé"
+  emojiSkinToneDark: "Teint foncé"
+  emojiCategoryRecent: "Récents"
+  emojiCategorySmileys: "Smileys et émotions"
+  emojiCategoryPeople: "Personnes et corps"
+  emojiCategoryAnimals: "Animaux et nature"
+  emojiCategoryFood: "Nourriture et boissons"
+  emojiCategoryTravel: "Voyages et lieux"
+  emojiCategoryActivities: "Activités"
+  emojiCategoryObjects: "Objets"
+  emojiCategorySymbols: "Symboles"
+  emojiCategoryFlags: "Drapeaux"
+  ratingValue: "{value} étoiles sur {max}"
+  listResults: "{n, plural, =0 {Aucun résultat} one {# résultat} other {# résultats}}"
+
+github.com/nsgo-dev/nsgo/base/textview/locales:
+  alertNote: "Note"
+  alertTip: "Astuce"
+  alertImportant: "Important"
+  alertWarning: "Avertissement"
+  alertCaution: "Attention"
+
+github.com/nsgo-dev/nsgo/desktop/locales:
+  edit: "Édition"
+  window: "Fenêtre"
+  about: "À propos"
+  aboutApp: "À propos de {app}"
+  hide: "Masquer"
+  hideApp: "Masquer {app}"
+  hideOthers: "Masquer les autres"
+  showAll: "Tout afficher"
+  quit: "Quitter"
+  quitApp: "Quitter {app}"
+  undo: "Annuler"
+  redo: "Rétablir"
+  cut: "Couper"
+  copy: "Copier"
+  paste: "Coller"
+  delete: "Supprimer"
+  selectAll: "Tout sélectionner"
+  minimize: "Placer dans le Dock"
+  zoom: "Réduire/agrandir"
+  toggleFullScreen: "Basculer le plein écran"
+  enterFullScreen: "Activer le plein écran"
+  exitFullScreen: "Quitter le plein écran"
+  close: "Fermer"
+  cancel: "Annuler"
+  ok: "OK"
+  scanCode: "Scanner le code"
+  takePhoto: "Prendre une photo"
+  guideDrag: "Faites glisser {app} dans la liste ci-dessus pour autoriser « {permission} »."
+  guideDragHint: "Glisser"
+  permissionAccessibility: "Accessibilité"
+  permissionDeviceControl: "Contrôle de l’appareil et accès aux données"
+  permissionScreenRecording: "Enregistrement de l’écran"
+  permissionScreenAudioRecording: "Enregistrement de l’écran et de l’audio système"
+  permissionInputMonitoring: "Surveillance de l’entrée"
+  permissionFullDiskAccess: "Accès complet au disque"
+  permissionAppManagement: "Gestion des apps"
+  permissionDeveloperTools: "Outils de développement"
+  permissionBluetooth: "Bluetooth"
+  permissionMediaLibrary: "Médias et Apple Music"
+  authSessionDone: "Vous pouvez fermer cette page et revenir à l’application."
+  pasteAndMatchStyle: "Coller et adapter le style"
+  startSpeaking: "Commencer la lecture"
+  stopSpeaking: "Arrêter la lecture"
+  bringAllToFront: "Tout ramener au premier plan"
+  checkForUpdates: "Rechercher des mises à jour…"
+  services: "Services"
+  help: "Aide"
+  roleLink: "lien"
+  roleTab: "onglet"
+  roleSearchBox: "champ de recherche"
+  roleStatus: "état"
+  roleMenu: "menu"
+  roleMenuItem: "élément de menu"
+  roleDialog: "boîte de dialogue"
+  roleAlert: "alerte"
+  roleTable: "tableau"
+  roleGrid: "grille"
+  roleRow: "ligne"
+  roleColumnHeader: "en-tête de colonne"
+  roleCell: "cellule"
+  roleTreeGrid: "grille arborescente"
+  roleRowHeader: "en-tête de ligne"
+  roleSpinButton: "bouton rotatif"
+  roleHeadingLevel: "titre de niveau {level}"
+  stateLevel: "niveau {level}"
+  roleListBox: "zone de liste"
+  roleOption: "option"
+  roleComboBox: "liste déroulante"
+  roleGroup: "groupe"
+  roleRegion: "région"
+  roleNavigation: "navigation"
+  roleTree: "arborescence"
+  roleTreeItem: "élément d’arborescence"
+  roleToolbar: "barre d’outils"
+  statePartiallyChecked: "partiellement coché"
+  stateExpanded: "développé"
+  stateCollapsed: "réduit"
+  statePressed: "enfoncé"
+  stateBusy: "occupé"
+  spokenSeparator: ", "
+  keyEnter: "Entrée"
+  keyEscape: "Échap"
+  keyTab: "Tab"
+  keyBackspace: "Retour arrière"
+  keyDelete: "Suppr"
+  keyHome: "Début"
+  keyEnd: "Fin"
+  keyPageUp: "Page préc."
+  keyPageDown: "Page suiv."
+  keySpace: "Espace"
+
+github.com/nsgo-dev/nsgo/mobile/locales:
+  tabBadgeNew: "Nouveau"
+  shareSaved: "Enregistré. Ouvrez {app} pour continuer."
+  shareFailed: "{app} n’a pas pu recevoir cet élément. Réessayez le partage."
+  shareTooLarge: "Trop d’éléments à la fois. Partagez moins d’éléments ou des fichiers plus légers."
+  shareDone: "Terminé"
+  shareCancel: "Annuler"
+
+github.com/nsgo-dev/nsgo/updater/locales:
+  updateAvailable: "Une nouvelle version de {app} est disponible"
+  updateAvailableMessage: "{app} {version} est disponible. Vous utilisez {current}."
+  updateReadyMessage: "Une nouvelle version de {app} est prête. Redémarrez pour l’utiliser."
+  update: "Mettre à jour"
+  later: "Plus tard"
+  upToDate: "Vous êtes à jour"
+  upToDateMessage: "{app} {version} est la version la plus récente."
+  updateError: "Impossible de vérifier les mises à jour"
+  updateErrorMessage: "Une erreur est survenue lors de la vérification. Réessayez plus tard."
+  installError: "Impossible d’installer la mise à jour"
+  installErrorMessage: "{app} {version} n’a pas pu être téléchargé ou installé. Téléchargez-le depuis sa page."
+  openPage: "Ouvrir la page"
+  ok: "OK"
+  updateDevelopment: "Version de développement sans mise à jour automatique."
+  updateChannel: "Cette version est mise à jour via son canal de distribution."
+  updateStore: "{store} a installé cette application et gère ses mises à jour."
