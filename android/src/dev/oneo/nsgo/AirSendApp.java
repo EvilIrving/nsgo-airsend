@@ -62,6 +62,7 @@ public final class AirSendApp extends Application {
         view.handle("media.to_jpeg", mediaHost.toJpegHandler());
         view.handle("media.recent", mediaHost.recentHandler());
         view.handle("media.request_perm", mediaHost.requestPermHandler());
+        view.handle("media.open_uri_stream", mediaHost.openUriStreamHandler());
         view.handle("media.export_uri", mediaHost.exportUriHandler());
         view.handle("files.save_download", mediaHost.saveDownloadHandler());
         view.handle("share.targets", new ShareTargetsHost(app.getApplicationContext()));

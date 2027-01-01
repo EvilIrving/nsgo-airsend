@@ -1,14 +1,17 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -26,6 +29,7 @@ type recentPhotoItem struct {
 	URI       string // Android MediaStore content:// URI
 	Name      string
 	ModUnix   int64
+	Size      int64
 }
 
 func (a *airApp) markRecentReceivedMedia(keys ...string) {
@@ -94,11 +98,26 @@ func recentPhotosEqual(a, b []recentPhotoItem) bool {
 		return false
 	}
 	for i := range a {
-		if a[i].ID != b[i].ID || a[i].ThumbPath != b[i].ThumbPath || a[i].ModUnix != b[i].ModUnix {
+		if a[i].ID != b[i].ID || a[i].ThumbPath != b[i].ThumbPath || a[i].URI != b[i].URI || a[i].ModUnix != b[i].ModUnix || a[i].Size != b[i].Size {
 			return false
 		}
 	}
 	return true
+}
+
+func jsonInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int64(n), true
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	case uint64:
+		return int64(n), true
+	default:
+		return 0, false
+	}
 }
 
 func (a *airApp) setRecentPhotosIfChanged(next []recentPhotoItem) {
@@ -116,7 +135,11 @@ func (a *airApp) refreshRecentPhotos() {
 		return
 	}
 	if a.cx.Env().OS() == core.OSAndroid && a.cx.HasHost() {
-		a.callHostRoot("media.recent", map[string]any{"limit": 12}, func(resp any, err error) {
+		payload := map[string]any{"limit": 12}
+		if len(a.recentPhotos.GetUntracked()) > 0 && a.recentPhotosVersion != "" {
+			payload["knownVersion"] = a.recentPhotosVersion
+		}
+		a.callHostRoot("media.recent", payload, func(resp any, err error) {
 			defer a.recentRefreshBusy.Store(false)
 			if err != nil || a.shuttingDown.Load() {
 				return
@@ -127,6 +150,13 @@ func (a *airApp) refreshRecentPhotos() {
 			}
 			if perm, _ := m["permission"].(string); perm != "" && a.recentPhotosPerm.GetUntracked() != perm {
 				a.recentPhotosPerm.Set(perm)
+			}
+			if ver, _ := m["version"].(string); ver != "" {
+				a.recentPhotosVersion = ver
+			}
+			if unchanged, _ := m["unchanged"].(bool); unchanged {
+				a.setRecentPhotosIfChanged(a.filterRecentPhotos(a.recentPhotos.GetUntracked()))
+				return
 			}
 			rawItems, ok := m["items"].([]any)
 			if !ok {
@@ -142,12 +172,10 @@ func (a *airApp) refreshRecentPhotos() {
 				thumb, _ := im["thumbPath"].(string)
 				uri, _ := im["uri"].(string)
 				name, _ := im["name"].(string)
-				var modUnix int64
-				if mv, ok := im["modUnix"].(float64); ok {
-					modUnix = int64(mv)
-				}
+				modUnix, _ := jsonInt64(im["modUnix"])
+				size, _ := jsonInt64(im["size"])
 				if id != "" && thumb != "" {
-					items = append(items, recentPhotoItem{ID: id, ThumbPath: thumb, URI: uri, Name: name, ModUnix: modUnix})
+					items = append(items, recentPhotoItem{ID: id, ThumbPath: thumb, URI: uri, Name: name, ModUnix: modUnix, Size: size})
 				}
 			}
 			items = a.filterRecentPhotos(items)
@@ -186,6 +214,7 @@ func (a *airApp) requestRecentPhotosPermission() {
 				if err == nil {
 					if m, ok := resp.(map[string]any); ok {
 						if granted, _ := m["granted"].(bool); granted {
+							a.recentPhotosVersion = ""
 							a.recentPhotosPerm.Set("granted")
 							a.refreshRecentPhotos()
 							return
@@ -271,6 +300,170 @@ func (a *airApp) clearRecentPhotoSelection() {
 	}
 }
 
+type tempFileReadCloser struct {
+	*os.File
+	path string
+}
+
+func (t *tempFileReadCloser) Close() error {
+	err := t.File.Close()
+	if t.path != "" {
+		_ = os.Remove(t.path)
+	}
+	return err
+}
+
+func (a *airApp) openAndroidMediaURI(uri, name string) (io.ReadCloser, error) {
+	if uri == "" {
+		return nil, errors.New("empty media uri")
+	}
+	type streamResult struct {
+		addr  string
+		token string
+		err   error
+	}
+	resCh := make(chan streamResult, 1)
+	var claimed atomic.Bool
+	a.cx.Post(func() {
+		a.callHostRoot("media.open_uri_stream", map[string]any{"uri": uri}, func(resp any, err error) {
+			if err != nil {
+				if claimed.CompareAndSwap(false, true) {
+					resCh <- streamResult{err: err}
+				}
+				return
+			}
+			m, ok := resp.(map[string]any)
+			if !ok {
+				if claimed.CompareAndSwap(false, true) {
+					resCh <- streamResult{err: errors.New("bad open_uri_stream response")}
+				}
+				return
+			}
+			if okFlag, _ := m["ok"].(bool); !okFlag {
+				msg, _ := m["error"].(string)
+				if msg == "" {
+					msg = "open_uri_stream failed"
+				}
+				if claimed.CompareAndSwap(false, true) {
+					resCh <- streamResult{err: errors.New(msg)}
+				}
+				return
+			}
+			addr, _ := m["addr"].(string)
+			token, _ := m["token"].(string)
+			if addr == "" || token == "" {
+				if claimed.CompareAndSwap(false, true) {
+					resCh <- streamResult{err: errors.New("empty stream endpoint")}
+				}
+				return
+			}
+			if claimed.CompareAndSwap(false, true) {
+				resCh <- streamResult{addr: addr, token: token}
+			}
+		})
+	})
+
+	timer := time.NewTimer(15 * time.Second)
+	defer timer.Stop()
+	var res streamResult
+	select {
+	case res = <-resCh:
+	case <-timer.C:
+		if claimed.CompareAndSwap(false, true) {
+			res = streamResult{err: errors.New("open_uri_stream timeout")}
+		} else {
+			res = <-resCh
+		}
+	}
+	if res.err == nil && res.addr != "" && res.token != "" {
+		conn, derr := net.DialTimeout("tcp", res.addr, 5*time.Second)
+		if derr == nil {
+			_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
+			if _, werr := conn.Write([]byte(res.token + "\n")); werr == nil {
+				var status [1]byte
+				if _, rerr := io.ReadFull(conn, status[:]); rerr == nil {
+					if status[0] == 0 {
+						_ = conn.SetDeadline(time.Time{})
+						return conn, nil
+					}
+					errBuf := make([]byte, 512)
+					n, _ := conn.Read(errBuf)
+					msg := strings.TrimSpace(string(errBuf[:n]))
+					if msg == "" {
+						msg = "media stream rejected"
+					}
+					res.err = errors.New(msg)
+				} else {
+					res.err = rerr
+				}
+			} else {
+				res.err = werr
+			}
+			_ = conn.Close()
+		} else {
+			res.err = derr
+		}
+	}
+
+	// Fallback for non-streamable virtual document URIs: export to temp file and delete on Close().
+	type exportResult struct {
+		path string
+		err  error
+	}
+	expCh := make(chan exportResult, 1)
+	var expClaimed atomic.Bool
+	a.cx.Post(func() {
+		a.callHostRoot("media.export_uri", map[string]any{"uri": uri, "name": name}, func(resp any, err error) {
+			if err != nil {
+				if expClaimed.CompareAndSwap(false, true) {
+					expCh <- exportResult{err: err}
+				}
+				return
+			}
+			m, _ := resp.(map[string]any)
+			p, _ := m["path"].(string)
+			if p == "" {
+				msg, _ := m["error"].(string)
+				if msg == "" {
+					msg = "export_uri returned empty path"
+				}
+				if expClaimed.CompareAndSwap(false, true) {
+					expCh <- exportResult{err: errors.New(msg)}
+				}
+				return
+			}
+			if expClaimed.CompareAndSwap(false, true) {
+				expCh <- exportResult{path: p}
+			} else {
+				_ = os.Remove(p)
+			}
+		})
+	})
+	expTimer := time.NewTimer(15 * time.Second)
+	defer expTimer.Stop()
+	var exp exportResult
+	select {
+	case exp = <-expCh:
+	case <-expTimer.C:
+		if expClaimed.CompareAndSwap(false, true) {
+			return nil, res.err
+		}
+		exp = <-expCh
+	}
+	if exp.err != nil || exp.path == "" {
+		if exp.err != nil {
+			return nil, exp.err
+		}
+		return nil, res.err
+	}
+	f, oerr := os.Open(exp.path)
+	if oerr != nil {
+		_ = os.Remove(exp.path)
+		return nil, oerr
+	}
+	return &tempFileReadCloser{File: f, path: exp.path}, nil
+}
+
 func (a *airApp) sendSelectedRecentPhotos() {
 	selIDs := slices.Clone(a.selectedRecentIDs.GetUntracked())
 	if len(selIDs) == 0 {
@@ -300,10 +493,6 @@ func (a *airApp) sendSelectedRecentPhotos() {
 	a.dockHeroSeq.Add(1)
 	a.animateSurfaces(heroContextualCollapse)
 	a.selectedRecentIDs.Set(nil)
-	for _, it := range chosen {
-		a.markRecentPhotoSent(it.ID)
-	}
-	a.flashComposerSent()
 
 	// Fast path: if all selected items already have direct local paths (tests or cached files), batch them together.
 	var directPaths []string
@@ -316,16 +505,62 @@ func (a *airApp) sendSelectedRecentPhotos() {
 		directPaths = append(directPaths, it.Path)
 	}
 	if allDirect && len(directPaths) > 0 {
+		for _, it := range chosen {
+			a.markRecentPhotoSent(it.ID)
+		}
 		a.sendLocalPaths(directPaths, false, false)
 		return
 	}
 
-	// Android MediaStore content:// URIs: export all selected items and dispatch as ONE single batch!
+	// Android MediaStore content:// URIs: stream directly over loopback TCP from Java host
+	// with zero disk copy and no blocking "preparing" banner whenever MediaStore reports a positive size.
 	if a.cx.Env().OS() == core.OSAndroid && a.cx.HasHost() {
+		canStream := true
+		for _, item := range chosen {
+			if item.URI != "" && item.Size <= 0 {
+				canStream = false
+				break
+			}
+		}
+		if canStream {
+			out := make([]airpipe.OutgoingFile, 0, len(chosen))
+			refs := make([]outgoingSourceRef, 0, len(chosen))
+			for _, item := range chosen {
+				if item.URI == "" {
+					continue
+				}
+				name := item.Name
+				if name == "" {
+					name = "photo.jpg"
+				}
+				uri := item.URI
+				photoID := item.ID
+				out = append(out, airpipe.OutgoingFile{
+					Name:    name,
+					Size:    item.Size,
+					ModUnix: item.ModUnix,
+					MIME:    airpipe.GuessMIME(name),
+					Open:    func() (io.ReadCloser, error) { return a.openAndroidMediaURI(uri, name) },
+					OnAck: func() {
+						a.cx.Post(func() { a.markRecentPhotoSent(photoID) })
+					},
+				})
+				refs = append(refs, outgoingSourceRef{URI: uri, ThumbPath: item.ThumbPath})
+			}
+			if len(out) == 0 {
+				a.toaster.Show(ui.ToastContent{Type: ui.ToastWarning, Title: locales.ErrFailed(a.cx)})
+				return
+			}
+			a.sendOutgoingFilesWithMeta(out, refs, false, nil)
+			return
+		}
+
+		// Fallback for rare MediaStore entries missing _size.
 		a.transferring.Set(&activeProgress{Preparing: true, Index: 1, Total: len(chosen), Outgoing: true})
 		type exportedEntry struct {
 			out  airpipe.OutgoingFile
 			path string
+			ref  outgoingSourceRef
 		}
 		results := make([]exportedEntry, len(chosen))
 		var wg sync.WaitGroup
@@ -358,14 +593,19 @@ func (a *airApp) sendSelectedRecentPhotos() {
 				if modUnix <= 0 {
 					modUnix = st.ModTime().Unix()
 				}
+				photoID := item.ID
 				results[idx] = exportedEntry{
 					path: p,
+					ref:  outgoingSourceRef{Path: p, URI: item.URI, ThumbPath: item.ThumbPath},
 					out: airpipe.OutgoingFile{
 						Name:    name,
 						Size:    st.Size(),
 						ModUnix: modUnix,
 						MIME:    airpipe.GuessMIME(name),
 						Open:    func() (io.ReadCloser, error) { return os.Open(p) },
+						OnAck: func() {
+							a.cx.Post(func() { a.markRecentPhotoSent(photoID) })
+						},
 					},
 				}
 			})
@@ -374,10 +614,12 @@ func (a *airApp) sendSelectedRecentPhotos() {
 			wg.Wait()
 			a.cx.Post(func() {
 				var out []airpipe.OutgoingFile
+				var refs []outgoingSourceRef
 				var paths []string
 				for _, r := range results {
 					if r.path != "" {
 						out = append(out, r.out)
+						refs = append(refs, r.ref)
 						paths = append(paths, r.path)
 					}
 				}
@@ -391,7 +633,7 @@ func (a *airApp) sendSelectedRecentPhotos() {
 						_ = os.Remove(p)
 					}
 				}
-				a.sendOutgoingFilesWithPaths(out, paths, cleanup)
+				a.sendOutgoingFilesWithMeta(out, refs, false, cleanup)
 			})
 		}()
 		return

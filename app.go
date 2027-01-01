@@ -209,6 +209,7 @@ type airApp struct {
 	recentReceivedMu    sync.Mutex
 	recentReceivedNames map[string]time.Time
 	recentRefreshBusy   atomic.Bool
+	recentPhotosVersion string
 
 	trustMu           sync.RWMutex
 	requireTrustSnap  bool
@@ -721,6 +722,9 @@ func (a *airApp) startBus() {
 							return
 						}
 						a.transferring.Set(nil)
+						return
+					}
+					if cur == nil && pr.Direction == "out" && pr.Total > 0 && pr.Total <= airpipe.SmallFileMaxBytes {
 						return
 					}
 					pct := 0
@@ -3820,15 +3824,36 @@ func (a *airApp) cancelPendingShares() {
 	a.sharePickerOpen.Set(false)
 }
 
+type outgoingSourceRef struct {
+	Path      string
+	URI       string
+	ThumbPath string
+}
+
+func outgoingRefsFromPaths(paths []string) []outgoingSourceRef {
+	if len(paths) == 0 {
+		return nil
+	}
+	refs := make([]outgoingSourceRef, len(paths))
+	for i, p := range paths {
+		refs[i] = outgoingSourceRef{Path: p}
+	}
+	return refs
+}
+
 func (a *airApp) sendOutgoingFiles(files []airpipe.OutgoingFile) {
-	a.sendOutgoingFilesWithMode(files, nil, false, nil)
+	a.sendOutgoingFilesWithMeta(files, nil, false, nil)
 }
 
 func (a *airApp) sendOutgoingFilesWithPaths(files []airpipe.OutgoingFile, localPaths []string, onDone func()) {
-	a.sendOutgoingFilesWithMode(files, localPaths, false, onDone)
+	a.sendOutgoingFilesWithMeta(files, outgoingRefsFromPaths(localPaths), false, onDone)
 }
 
 func (a *airApp) sendOutgoingFilesWithMode(files []airpipe.OutgoingFile, localPaths []string, autoSync bool, onDone func()) {
+	a.sendOutgoingFilesWithMeta(files, outgoingRefsFromPaths(localPaths), autoSync, onDone)
+}
+
+func (a *airApp) sendOutgoingFilesWithMeta(files []airpipe.OutgoingFile, refs []outgoingSourceRef, autoSync bool, onDone func()) {
 	if len(files) == 0 {
 		if onDone != nil {
 			onDone()
@@ -3838,21 +3863,34 @@ func (a *airApp) sendOutgoingFilesWithMode(files []airpipe.OutgoingFile, localPa
 	targetID, targetLabel, ok := a.requireReadyTargetFor(false, autoSync)
 	if !ok {
 		if !autoSync {
+			localPaths := make([]string, 0, len(refs))
+			for _, r := range refs {
+				if r.Path != "" {
+					localPaths = append(localPaths, r.Path)
+				}
+			}
 			if dormHex, dormAlias, dormOK := a.resolveDormantTargetUntracked(); dormOK {
 				a.enqueueOutboxOutgoingFiles(dormHex, dormAlias, files, localPaths, onDone)
 				return
 			}
 			a.requireReadyTargetFor(true, false)
 		}
+		if pr := a.transferring.GetUntracked(); pr != nil && pr.Preparing {
+			a.transferring.Set(nil)
+		}
 		if onDone != nil {
 			onDone()
 		}
 		return
 	}
-	a.sendOutgoingFilesToTarget(targetID, targetLabel, files, localPaths, onDone)
+	a.sendOutgoingFilesToTargetWithMeta(targetID, targetLabel, files, refs, onDone)
 }
 
 func (a *airApp) sendOutgoingFilesToTarget(targetID airpipe.NodeID, targetLabel string, files []airpipe.OutgoingFile, localPaths []string, onDone func()) {
+	a.sendOutgoingFilesToTargetWithMeta(targetID, targetLabel, files, outgoingRefsFromPaths(localPaths), onDone)
+}
+
+func (a *airApp) sendOutgoingFilesToTargetWithMeta(targetID airpipe.NodeID, targetLabel string, files []airpipe.OutgoingFile, refs []outgoingSourceRef, onDone func()) {
 	if len(files) == 0 {
 		if onDone != nil {
 			onDone()
@@ -3861,6 +3899,9 @@ func (a *airApp) sendOutgoingFilesToTarget(targetID airpipe.NodeID, targetLabel 
 	}
 	b := a.currentBus()
 	if b == nil {
+		if pr := a.transferring.GetUntracked(); pr != nil && pr.Preparing {
+			a.transferring.Set(nil)
+		}
 		if onDone != nil {
 			onDone()
 		}
@@ -3885,24 +3926,35 @@ func (a *airApp) sendOutgoingFilesToTarget(targetID airpipe.NodeID, targetLabel 
 	}
 
 	filesCopy := slices.Clone(files)
-	pathsCopy := slices.Clone(localPaths)
+	refsCopy := slices.Clone(refs)
 	queueKey := "broadcast"
 	if !targetID.IsZero() {
 		queueKey = targetID.Hex()
 	}
 
 	a.enqueueTransferJobFor(queueKey, func(ctx context.Context) {
-		a.cx.Post(func() {
-			a.transferring.Set(&activeProgress{
-				Name:     filepath.Base(filesCopy[0].Name),
-				Percent:  0,
-				Index:    1,
-				Total:    len(filesCopy),
-				Outgoing: true,
-				Queued:   a.queuedTransferCount(),
+		var sendDone atomic.Bool
+		showTimer := time.AfterFunc(180*time.Millisecond, func() {
+			if sendDone.Load() {
+				return
+			}
+			a.cx.Post(func() {
+				if sendDone.Load() || a.transferring.GetUntracked() != nil {
+					return
+				}
+				a.transferring.Set(&activeProgress{
+					Name:     filepath.Base(filesCopy[0].Name),
+					Percent:  0,
+					Index:    1,
+					Total:    len(filesCopy),
+					Outgoing: true,
+					Queued:   a.queuedTransferCount(),
+				})
 			})
 		})
 		err := b.SendFiles(ctx, targetID, filesCopy, nil)
+		sendDone.Store(true)
+		showTimer.Stop()
 		a.cx.Post(func() {
 			a.transferring.Set(nil)
 			if err != nil {
@@ -3913,10 +3965,10 @@ func (a *airApp) sendOutgoingFilesToTarget(targetID airpipe.NodeID, targetLabel 
 					return
 				}
 				retryFiles := slices.Clone(filesCopy)
-				retryPaths := slices.Clone(pathsCopy)
+				retryRefs := slices.Clone(refsCopy)
 				retryCleanup := onDone
 				a.showSendFailureFor(filepath.Base(filesCopy[0].Name), err, func() {
-					a.sendOutgoingFilesToTarget(targetID, targetLabel, retryFiles, retryPaths, retryCleanup)
+					a.sendOutgoingFilesToTargetWithMeta(targetID, targetLabel, retryFiles, retryRefs, retryCleanup)
 				})
 				return
 			}
@@ -3928,9 +3980,9 @@ func (a *airApp) sendOutgoingFilesToTarget(targetID airpipe.NodeID, targetLabel 
 			now := time.Now().Unix()
 			if len(filesCopy) == 1 {
 				f := filesCopy[0]
-				var p string
-				if len(pathsCopy) > 0 {
-					p = pathsCopy[0]
+				var ref outgoingSourceRef
+				if len(refsCopy) > 0 {
+					ref = refsCopy[0]
 				}
 				kind := "file"
 				if isImagePath(f.Name) {
@@ -3939,8 +3991,12 @@ func (a *airApp) sendOutgoingFilesToTarget(targetID airpipe.NodeID, targetLabel 
 					kind = "video"
 				}
 				thumb := ""
-				if kind == "image" && p != "" {
-					thumb = generateImageThumbnail(a.thumbCacheDir(), p, nil)
+				if kind == "image" {
+					if hasLocalFile(ref.ThumbPath) {
+						thumb = ref.ThumbPath
+					} else if ref.Path != "" {
+						thumb = generateImageThumbnail(a.thumbCacheDir(), ref.Path, nil)
+					}
 				}
 				a.prependFeed(feedItem{
 					ID:        airpipe.RandomHex(6),
@@ -3948,7 +4004,8 @@ func (a *airApp) sendOutgoingFilesToTarget(targetID airpipe.NodeID, targetLabel 
 					Direction: "out",
 					PeerAlias: targetLabel,
 					Title:     filepath.Base(f.Name),
-					Path:      p,
+					Path:      ref.Path,
+					URI:       ref.URI,
 					ThumbPath: thumb,
 					Size:      f.Size,
 					At:        now,
@@ -3967,12 +4024,12 @@ func (a *airApp) sendOutgoingFilesToTarget(targetID airpipe.NodeID, targetLabel 
 			firstThumb := ""
 			for i := len(filesCopy) - 1; i >= 0; i-- {
 				f := filesCopy[i]
-				var p string
-				if i < len(pathsCopy) {
-					p = pathsCopy[i]
+				var ref outgoingSourceRef
+				if i < len(refsCopy) {
+					ref = refsCopy[i]
 				}
-				if p != "" {
-					validPaths = append(validPaths, p)
+				if ref.Path != "" {
+					validPaths = append(validPaths, ref.Path)
 				}
 				kind := "file"
 				if isImagePath(f.Name) {
@@ -3980,20 +4037,30 @@ func (a *airApp) sendOutgoingFilesToTarget(targetID airpipe.NodeID, targetLabel 
 				} else if isVideoPath(f.Name) {
 					kind = "video"
 				}
-				if kind == "image" && p != "" && len(imagePathsForThumbs) < 4 {
-					imagePathsForThumbs = append(imagePathsForThumbs, p)
-				}
 				thumb := ""
-				if kind == "image" && firstThumb == "" && p != "" {
-					thumb = generateImageThumbnail(a.thumbCacheDir(), p, nil)
-					if thumb != "" {
-						firstThumb = thumb
+				if kind == "image" {
+					if hasLocalFile(ref.ThumbPath) {
+						thumb = ref.ThumbPath
+						if firstThumb == "" {
+							firstThumb = thumb
+						}
+					} else if ref.Path != "" {
+						if len(imagePathsForThumbs) < 4 {
+							imagePathsForThumbs = append(imagePathsForThumbs, ref.Path)
+						}
+						if firstThumb == "" {
+							thumb = generateImageThumbnail(a.thumbCacheDir(), ref.Path, nil)
+							if thumb != "" {
+								firstThumb = thumb
+							}
+						}
 					}
 				}
 				if len(children) < 60 {
 					children = append(children, feedChild{
 						Title:     filepath.Base(f.Name),
-						Path:      p,
+						Path:      ref.Path,
+						URI:       ref.URI,
 						ThumbPath: thumb,
 						Kind:      kind,
 						Size:      f.Size,

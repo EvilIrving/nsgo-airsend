@@ -3,9 +3,12 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +18,95 @@ import (
 
 	"work.onecat.airsend/internal/airpipe"
 )
+
+func TestAndroidRecentPhotosRefreshVersionAndSize(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless Android MediaStore version/unchanged test")
+	}
+
+	var calls atomic.Int32
+	var sawKnownVersion atomic.Value
+	thumbPath := filepath.Join(t.TempDir(), "t_42_1700000000.jpg")
+	if err := os.WriteFile(thumbPath, makeTinyTestPNG(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	host := core.NewHost()
+	host.Handle("media.recent", func(call *core.HostCall) {
+		n := calls.Add(1)
+		m, _ := call.Data.(map[string]any)
+		if kv, _ := m["knownVersion"].(string); kv != "" {
+			sawKnownVersion.Store(kv)
+		}
+		if n == 1 {
+			call.Resolve(map[string]any{
+				"ok":         true,
+				"permission": "granted",
+				"version":    "full|12|ext-v1|99",
+				"items": []any{
+					map[string]any{
+						"id":        "42",
+						"uri":       "content://media/external/images/media/42",
+						"thumbPath": thumbPath,
+						"name":      "IMG_0042.jpg",
+						"modUnix":   float64(1700000000),
+						"size":      float64(204800),
+					},
+				},
+			})
+			return
+		}
+		call.Resolve(map[string]any{
+			"ok":         true,
+			"permission": "granted",
+			"unchanged":  true,
+			"version":    "full|12|ext-v1|99",
+		})
+	})
+
+	t.Setenv("AIRSEND_OFFLINE", "1")
+	var inst *airApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchOn, Compact: ui.CompactAuto, System: ui.SystemOff})
+		inst = newAirApp(cx)
+		return core.View{}
+	}, nsgotest.Host(host), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}), nsgotest.Size(412, 915))
+
+	app.Post(func() {
+		inst.offline = false // allow refreshRecentPhotos to invoke mock host
+		inst.refreshRecentPhotos()
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		app.Settle()
+		if len(inst.recentPhotos.GetUntracked()) == 1 && !inst.recentRefreshBusy.Load() {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	items := inst.recentPhotos.GetUntracked()
+	if len(items) != 1 || items[0].Size != 204800 || items[0].ID != "42" {
+		t.Fatalf("unexpected recent photos after initial refresh: %+v", items)
+	}
+
+	app.Post(func() {
+		inst.refreshRecentPhotos()
+	})
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		app.Settle()
+		if calls.Load() >= 2 && !inst.recentRefreshBusy.Load() {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got, _ := sawKnownVersion.Load().(string); got != "full|12|ext-v1|99" {
+		t.Fatalf("expected second refresh to send knownVersion %q, got %q", "full|12|ext-v1|99", got)
+	}
+	if len(inst.recentPhotos.GetUntracked()) != 1 {
+		t.Fatal("unchanged refresh must preserve existing recent photo items")
+	}
+}
 
 func TestCallHostRootPreventsHangOnUnmountedDynamicTrigger(t *testing.T) {
 	if nsgotest.Target() != "" {
@@ -121,6 +213,7 @@ func TestCallHostRootPreventsHangOnUnmountedDynamicTrigger(t *testing.T) {
 			ThumbPath: thumbPath,
 			Name:      "IMG_77.jpg",
 			ModUnix:   1700000000,
+			Size:      0,
 		}})
 		inst.selectedRecentIDs.Set([]string{"77"})
 	})
@@ -165,6 +258,253 @@ func TestCallHostRootPreventsHangOnUnmountedDynamicTrigger(t *testing.T) {
 	}
 	if sha256.Sum256(raw) != wantHash {
 		t.Fatalf("fallback payload hash mismatch")
+	}
+}
+
+func TestAndroidRecentPhotosZeroCopyLoopbackStreamAndNoFlash(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless Android loopback stream recent-photo test")
+	}
+
+	dir := t.TempDir()
+	payload := bytes.Repeat([]byte("AIRSEND-LOOPBACK-200KB-"), 9000)
+	wantHash := sha256.Sum256(payload)
+	thumbPath := filepath.Join(dir, "t_101_1700000000.jpg")
+	if err := os.WriteFile(thumbPath, makeTinyTestPNG(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Start a mock loopback TCP stream server implementing MediaHost.openUriStreamHandler's protocol.
+	const wantToken = "0123456789abcdef0123456789abcdef"
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, aerr := ln.Accept()
+		if aerr != nil {
+			return
+		}
+		defer conn.Close()
+		var buf [128]byte
+		n := 0
+		for n < len(buf) {
+			var b [1]byte
+			if _, rerr := conn.Read(b[:]); rerr != nil {
+				return
+			}
+			if b[0] == '\n' {
+				break
+			}
+			buf[n] = b[0]
+			n++
+		}
+		if strings.TrimSpace(string(buf[:n])) != wantToken {
+			_, _ = conn.Write([]byte{1})
+			_, _ = conn.Write([]byte("bad token"))
+			return
+		}
+		_, _ = conn.Write([]byte{0})
+		_, _ = io.Copy(conn, bytes.NewReader(payload))
+	}()
+
+	// Start a real loopback receiver Bus.
+	recvDir := filepath.Join(dir, "recv")
+	if err := os.MkdirAll(recvDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	recvID, err := airpipe.LoadIdentity(filepath.Join(dir, "recv-id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotFile := make(chan airpipe.ReceivedFile, 1)
+	recvBus, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:     recvID,
+		Alias:        func() string { return "MacBook Receiver" },
+		Platform:     "macOS",
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return recvDir },
+		AutoAccept:   func() bool { return true },
+		DisableRadar: true,
+		OnFileReceived: func(_ airpipe.PeerInfo, rf airpipe.ReceivedFile) {
+			gotFile <- rf
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer recvBus.Stop()
+
+	var streamCalls atomic.Int32
+	var exportCalls atomic.Int32
+	host := core.NewHost()
+	host.Handle("media.open_uri_stream", func(call *core.HostCall) {
+		streamCalls.Add(1)
+		call.Resolve(map[string]any{
+			"ok":    true,
+			"addr":  ln.Addr().String(),
+			"token": wantToken,
+		})
+	})
+	host.Handle("media.export_uri", func(call *core.HostCall) {
+		exportCalls.Add(1)
+		call.Resolve(map[string]any{"ok": false, "error": "should not fall back when stream succeeds"})
+	})
+
+	t.Setenv("AIRSEND_OFFLINE", "1")
+	var inst *airApp
+	var sawTransferring atomic.Bool
+	var sawPreparing atomic.Bool
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchOn, Compact: ui.CompactAuto, System: ui.SystemOff})
+		inst = newAirApp(cx)
+		core.Watch(cx, func() bool {
+			return inst.transferring.Get() != nil
+		}, func(active bool) {
+			if active {
+				sawTransferring.Store(true)
+				if pr := inst.transferring.GetUntracked(); pr != nil && pr.Preparing {
+					sawPreparing.Store(true)
+				}
+			}
+		})
+		return core.View{
+			Children: []core.Node{
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					if len(inst.selectedRecentIDs.Get()) == 0 {
+						return nil
+					}
+					return core.View{
+						TestID:  "btn-send-selected-photos",
+						Style:   core.Style{Width: core.Pt(88), Height: core.Pt(48)},
+						OnPress: func(core.PressEvent) { inst.sendSelectedRecentPhotos() },
+					}
+				}),
+			},
+		}
+	}, nsgotest.Host(host), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}), nsgotest.Size(412, 915))
+
+	sendID, err := airpipe.LoadIdentity(filepath.Join(dir, "send-id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sendBus, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:     sendID,
+		Alias:        func() string { return "vivo Test" },
+		Platform:     "Android",
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(dir, "send-recv") },
+		AutoAccept:   func() bool { return true },
+		DisableRadar: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sendBus.Stop()
+	sendBus.ConnectEndpoint("127.0.0.1", recvBus.Port())
+
+	app.Post(func() {
+		inst.busMu.Lock()
+		inst.bus = sendBus
+		inst.busMu.Unlock()
+		inst.trustPeer(recvID.ID.Hex(), "MacBook Receiver")
+		inst.recentPhotos.Set([]recentPhotoItem{{
+			ID:        "101",
+			URI:       "content://media/external/images/media/101",
+			ThumbPath: thumbPath,
+			Name:      "IMG_200KB.jpg",
+			ModUnix:   1700000000,
+			Size:      int64(len(payload)),
+		}})
+		inst.selectedRecentIDs.Set([]string{"101"})
+	})
+	app.WaitFor("id:btn-send-selected-photos", 2*time.Second)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(sendBus.Peers()) > 0 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if len(sendBus.Peers()) == 0 {
+		t.Fatal("sender bus failed to connect to receiver bus")
+	}
+	app.Post(func() { inst.onPeersUpdated(sendBus.Peers()) })
+	app.Settle()
+
+	app.Press("id:btn-send-selected-photos")
+	// Immediately after tap, before ACK arrives, sentRecentIDs must still be false and composerSentOK must be false.
+	if inst.sentRecentIDs.GetUntracked()["101"] {
+		t.Fatal("sentRecentIDs must not be marked before delivery ACK")
+	}
+	if inst.composerSentOK.GetUntracked() {
+		t.Fatal("composerSentOK must not flash green immediately on photo send tap")
+	}
+
+	var rf airpipe.ReceivedFile
+	got := false
+	recvDeadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(recvDeadline) {
+		app.Settle()
+		select {
+		case rf = <-gotFile:
+			got = true
+		default:
+			time.Sleep(10 * time.Millisecond)
+		}
+		if got {
+			break
+		}
+	}
+	if !got {
+		t.Fatal("timed out waiting for loopback streamed recent photo delivery")
+	}
+	raw, rerr := os.ReadFile(rf.Path)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if sha256.Sum256(raw) != wantHash {
+		t.Fatalf("received payload hash mismatch (got %d bytes, want %d)", len(raw), len(payload))
+	}
+
+	feedDeadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(feedDeadline) {
+		app.Settle()
+		if len(inst.feed.GetUntracked()) > 0 && inst.sentRecentIDs.GetUntracked()["101"] {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if sawPreparing.Load() {
+		t.Fatal("streaming Android recent photo send must never enter Preparing=true")
+	}
+	if sawTransferring.Load() {
+		t.Fatal("fast 200KB send must not flash transferring progress pill")
+	}
+	if streamCalls.Load() != 1 {
+		t.Fatalf("expected 1 media.open_uri_stream call, got %d", streamCalls.Load())
+	}
+	if exportCalls.Load() != 0 {
+		t.Fatalf("expected 0 media.export_uri calls on loopback stream fast path, got %d", exportCalls.Load())
+	}
+	if !inst.sentRecentIDs.GetUntracked()["101"] {
+		t.Fatal("expected sentRecentIDs[101] marked via OnAck after delivery")
+	}
+	feed := inst.feed.GetUntracked()
+	if len(feed) == 0 {
+		t.Fatal("expected outgoing feed item")
+	}
+	if feed[0].ThumbPath != thumbPath {
+		t.Fatalf("expected outgoing feed ThumbPath %q, got %q", thumbPath, feed[0].ThumbPath)
+	}
+	if feed[0].URI != "content://media/external/images/media/101" {
+		t.Fatalf("expected outgoing feed URI preserved, got %q", feed[0].URI)
+	}
+	if feed[0].Path != "" {
+		t.Fatalf("expected zero disk-copy Path to be empty, got %q", feed[0].Path)
 	}
 }
 
