@@ -3,8 +3,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,53 +34,69 @@ func pickIOSLibraryMediaStream(_ *core.Scope, onPicked func(totalAssets int, sta
 	onPicked(0, nil, errors.New("unsupported on this platform"))
 }
 
-func saveMediaToLibrary(cx *core.Scope, primaryPath, pairedVideoPath string, name, mime string, modUnix int64, done func(savedRef string, err error)) {
-	if !mobile.IsAvailable(cx) {
-		done(filepath.Base(primaryPath), nil)
+// loadStillAsMotionJPEG reads JPEG bytes directly or transcodes HEIC/HEIF/PNG/WebP stills
+// into high-quality JPEG bytes (via Android hardware BitmapFactory+ExifInterface or NSGo DecodeImageFile)
+// so iPhone `.HEIC + .MOV` Live Photos mux into single-file Android Motion Photos without losing the video.
+func loadStillAsMotionJPEG(cx *core.Scope, primaryPath string, done func(jpgBytes []byte, ok bool)) {
+	ext := strings.ToLower(filepath.Ext(primaryPath))
+	if ext == ".jpg" || ext == ".jpeg" {
+		b, err := os.ReadFile(primaryPath)
+		done(b, err == nil && len(b) > 4)
 		return
 	}
-	if mime == "" {
-		mime = airpipe.GuessMIME(primaryPath)
+	if ext != ".heic" && ext != ".heif" && ext != ".png" && ext != ".webp" {
+		done(nil, false)
+		return
 	}
-	if name == "" {
-		name = filepath.Base(primaryPath)
-	}
-
-	// Cross-platform Live Photo -> Android Motion Photo lossless muxing:
-	// When an Android phone receives a JPEG still + paired Live Photo video (.MOV/.MP4),
-	// losslessly mux them into a single Google/Samsung-standard Motion Photo JPEG before inserting into MediaStore!
-	var muxTempPath string
-	if cx.Env().OS() == core.OSAndroid && pairedVideoPath != "" {
-		ext := strings.ToLower(filepath.Ext(primaryPath))
-		if ext == ".jpg" || ext == ".jpeg" {
-			if jpgBytes, jerr := os.ReadFile(primaryPath); jerr == nil {
-				if vidBytes, verr := os.ReadFile(pairedVideoPath); verr == nil && len(vidBytes) <= 32<<20 {
-					if muxed, ok := airpipe.ComposeGoogleMotionPhotoJPEG(jpgBytes, vidBytes, airpipe.GuessMIME(pairedVideoPath)); ok {
-						tmp := primaryPath + ".motion.jpg"
-						if os.WriteFile(tmp, muxed, 0o600) == nil {
-							muxTempPath = tmp
-							primaryPath = tmp
-							mime = "image/jpeg"
+	if cx.Env().OS() == core.OSAndroid && cx.HasHost() {
+		cx.CallHost("media.to_jpeg", map[string]any{"path": primaryPath, "quality": 95}, func(res any, err error) {
+			if err == nil {
+				if m, ok := res.(map[string]any); ok {
+					if jpgPath, _ := m["path"].(string); jpgPath != "" {
+						b, rerr := os.ReadFile(jpgPath)
+						_ = os.Remove(jpgPath)
+						if rerr == nil && len(b) > 4 {
+							done(b, true)
+							return
 						}
 					}
 				}
 			}
-		}
+			img, derr := decodeImageNativeOrStd(primaryPath, nil)
+			if derr != nil || img == nil {
+				done(nil, false)
+				return
+			}
+			var buf bytes.Buffer
+			if jpeg.Encode(&buf, img, &jpeg.Options{Quality: 95}) != nil {
+				done(nil, false)
+				return
+			}
+			done(buf.Bytes(), true)
+		})
+		return
 	}
-	cleanupMux := func() {
-		if muxTempPath != "" {
-			_ = os.Remove(muxTempPath)
-		}
+	img, derr := decodeImageNativeOrStd(primaryPath, nil)
+	if derr != nil || img == nil {
+		done(nil, false)
+		return
 	}
+	var buf bytes.Buffer
+	if jpeg.Encode(&buf, img, &jpeg.Options{Quality: 95}) != nil {
+		done(nil, false)
+		return
+	}
+	done(buf.Bytes(), true)
+}
 
+func saveSingleAndroidMedia(cx *core.Scope, path, name, mime string, modUnix int64, done func(uri string, err error)) {
 	if cx.Env().OS() == core.OSAndroid && cx.HasHost() {
 		cx.CallHost("media.save", map[string]any{
-			"path":    primaryPath,
+			"path":    path,
 			"name":    name,
 			"mime":    mime,
 			"modUnix": modUnix,
 		}, func(res any, err error) {
-			cleanupMux()
 			if err != nil {
 				done("", err)
 				return
@@ -101,12 +119,87 @@ func saveMediaToLibrary(cx *core.Scope, primaryPath, pairedVideoPath string, nam
 	mobile.SavePhoto(cx, core.PhotoSaveOptions{
 		Name: name,
 		MIME: mime,
-		Path: primaryPath,
+		Path: path,
 	}, func(saved bool, savedPath string, err error) {
-		cleanupMux()
 		if err == nil && !saved {
 			err = errors.New("gallery save failed")
 		}
 		done(savedPath, err)
 	})
+}
+
+func saveMediaToLibrary(cx *core.Scope, primaryPath, pairedVideoPath string, name, mime string, modUnix int64, done func(savedRef string, err error)) {
+	if !mobile.IsAvailable(cx) {
+		done(filepath.Base(primaryPath), nil)
+		return
+	}
+	if mime == "" {
+		mime = airpipe.GuessMIME(primaryPath)
+	}
+	if name == "" {
+		name = filepath.Base(primaryPath)
+	}
+
+	if cx.Env().OS() == core.OSAndroid && pairedVideoPath != "" {
+		vidBytes, verr := os.ReadFile(pairedVideoPath)
+		if verr == nil && len(vidBytes) > 32 && len(vidBytes) <= 32<<20 {
+			loadStillAsMotionJPEG(cx, primaryPath, func(jpgBytes []byte, ok bool) {
+				if ok {
+					if muxed, muxOK := airpipe.ComposeGoogleMotionPhotoJPEG(jpgBytes, vidBytes, airpipe.GuessMIME(pairedVideoPath)); muxOK {
+						tmp := primaryPath + ".motion.jpg"
+						if os.WriteFile(tmp, muxed, 0o600) == nil {
+							stem := strings.TrimSuffix(name, filepath.Ext(name))
+							if stem == "" {
+								stem = "IMG_MOTION"
+							}
+							motionName := stem + ".jpg"
+							saveSingleAndroidMedia(cx, tmp, motionName, "image/jpeg", modUnix, func(uri string, err error) {
+								_ = os.Remove(tmp)
+								if err == nil {
+									done(uri, nil)
+									return
+								}
+								// Fallback: save both primary still and companion video separately so zero video data is lost.
+								saveSingleAndroidMedia(cx, primaryPath, name, mime, modUnix, func(pURI string, pErr error) {
+									saveSingleAndroidMedia(cx, pairedVideoPath, filepath.Base(pairedVideoPath), airpipe.GuessMIME(pairedVideoPath), modUnix, func(vURI string, vErr error) {
+										if pErr == nil {
+											done(pURI, nil)
+										} else {
+											done(vURI, vErr)
+										}
+									})
+								})
+							})
+							return
+						}
+					}
+				}
+				// Zero-data-loss fallback when still format (e.g. RAW .DNG) cannot mux into Motion Photo JPEG:
+				// save BOTH the primary photo AND the paired Live Photo video into MediaStore!
+				saveSingleAndroidMedia(cx, primaryPath, name, mime, modUnix, func(pURI string, pErr error) {
+					saveSingleAndroidMedia(cx, pairedVideoPath, filepath.Base(pairedVideoPath), airpipe.GuessMIME(pairedVideoPath), modUnix, func(vURI string, vErr error) {
+						if pErr == nil {
+							done(pURI, nil)
+						} else {
+							done(vURI, vErr)
+						}
+					})
+				})
+			})
+			return
+		}
+		// Companion video > 32 MiB or unreadable as inline Motion Photo: save BOTH primary photo and video standalone!
+		saveSingleAndroidMedia(cx, primaryPath, name, mime, modUnix, func(pURI string, pErr error) {
+			saveSingleAndroidMedia(cx, pairedVideoPath, filepath.Base(pairedVideoPath), airpipe.GuessMIME(pairedVideoPath), modUnix, func(vURI string, vErr error) {
+				if pErr == nil {
+					done(pURI, nil)
+				} else {
+					done(vURI, vErr)
+				}
+			})
+		})
+		return
+	}
+
+	saveSingleAndroidMedia(cx, primaryPath, name, mime, modUnix, done)
 }

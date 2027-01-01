@@ -34,6 +34,7 @@ func localTailnetCLIPeers(ctx context.Context) []string {
 
 func runTailnetCLIStatus(ctx context.Context, bin string) (string, error) {
 	cmd := exec.CommandContext(ctx, bin, "status", "--json")
+	hideBackgroundSubprocessWindow(cmd)
 	out, err := cmd.Output()
 	return string(out), err
 }

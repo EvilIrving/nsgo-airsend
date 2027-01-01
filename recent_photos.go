@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -24,10 +26,11 @@ type recentPhotoItem struct {
 	Path      string // direct local path when already on disk (tests or Android cache)
 	URI       string // Android MediaStore content:// URI
 	Name      string
+	ModUnix   int64
 }
 
-func (a *airApp) markRecentReceivedMedia(names ...string) {
-	if len(names) == 0 {
+func (a *airApp) markRecentReceivedMedia(keys ...string) {
+	if len(keys) == 0 {
 		return
 	}
 	now := time.Now()
@@ -35,10 +38,14 @@ func (a *airApp) markRecentReceivedMedia(names ...string) {
 	if a.recentReceivedNames == nil {
 		a.recentReceivedNames = make(map[string]time.Time)
 	}
-	for _, raw := range names {
-		n := strings.ToLower(strings.TrimSpace(filepath.Base(raw)))
-		if n != "" {
-			a.recentReceivedNames[n] = now
+	for _, raw := range keys {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		a.recentReceivedNames[strings.ToLower(trimmed)] = now
+		if baseName := strings.ToLower(strings.TrimSpace(filepath.Base(trimmed))); baseName != "" {
+			a.recentReceivedNames[baseName] = now
 		}
 	}
 	for k, ts := range a.recentReceivedNames {
@@ -49,15 +56,24 @@ func (a *airApp) markRecentReceivedMedia(names ...string) {
 	a.recentReceivedMu.Unlock()
 }
 
-func (a *airApp) isRecentlyReceivedMedia(name string) bool {
-	n := strings.ToLower(strings.TrimSpace(filepath.Base(name)))
-	if n == "" {
-		return false
-	}
+func (a *airApp) isRecentlyReceivedMedia(keys ...string) bool {
 	a.recentReceivedMu.Lock()
-	ts, ok := a.recentReceivedNames[n]
-	a.recentReceivedMu.Unlock()
-	return ok && time.Since(ts) <= 10*time.Minute
+	defer a.recentReceivedMu.Unlock()
+	for _, raw := range keys {
+		trimmed := strings.ToLower(strings.TrimSpace(raw))
+		if trimmed == "" {
+			continue
+		}
+		if ts, ok := a.recentReceivedNames[trimmed]; ok && time.Since(ts) <= 10*time.Minute {
+			return true
+		}
+		if baseName := strings.ToLower(strings.TrimSpace(filepath.Base(trimmed))); baseName != "" {
+			if ts, ok := a.recentReceivedNames[baseName]; ok && time.Since(ts) <= 10*time.Minute {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (a *airApp) filterRecentPhotos(items []recentPhotoItem) []recentPhotoItem {
@@ -66,7 +82,7 @@ func (a *airApp) filterRecentPhotos(items []recentPhotoItem) []recentPhotoItem {
 	}
 	out := make([]recentPhotoItem, 0, len(items))
 	for _, it := range items {
-		if it.Name != "" && a.isRecentlyReceivedMedia(it.Name) {
+		if a.isRecentlyReceivedMedia(it.ID, it.URI, it.Name) {
 			continue
 		}
 		out = append(out, it)
@@ -87,8 +103,11 @@ func (a *airApp) refreshRecentPhotos() {
 			if !ok {
 				return
 			}
+			if perm, _ := m["permission"].(string); perm != "" {
+				a.recentPhotosPerm.Set(perm)
+			}
 			rawItems, ok := m["items"].([]any)
-			if !ok || len(rawItems) == 0 {
+			if !ok {
 				return
 			}
 			items := make([]recentPhotoItem, 0, len(rawItems))
@@ -101,29 +120,69 @@ func (a *airApp) refreshRecentPhotos() {
 				thumb, _ := im["thumbPath"].(string)
 				uri, _ := im["uri"].(string)
 				name, _ := im["name"].(string)
+				var modUnix int64
+				if mv, ok := im["modUnix"].(float64); ok {
+					modUnix = int64(mv)
+				}
 				if id != "" && thumb != "" {
-					items = append(items, recentPhotoItem{ID: id, ThumbPath: thumb, URI: uri, Name: name})
+					items = append(items, recentPhotoItem{ID: id, ThumbPath: thumb, URI: uri, Name: name, ModUnix: modUnix})
 				}
 			}
 			items = a.filterRecentPhotos(items)
-			if len(items) > 0 {
-				a.recentPhotos.Set(items)
-			}
+			a.recentPhotos.Set(items)
 		})
+		return
+	}
+	status := recentPhotosAuthStatusPlatform()
+	if status != "unknown" {
+		a.recentPhotosPerm.Set(status)
+	}
+	if status != "granted" {
 		return
 	}
 	cacheDir := filepath.Join(a.thumbCacheDir(), "recent")
 	go func() {
 		items := a.filterRecentPhotos(loadRecentPhotosPlatform(cacheDir, 12))
-		if len(items) == 0 {
-			return
-		}
 		a.cx.Post(func() {
 			if !a.shuttingDown.Load() {
 				a.recentPhotos.Set(items)
 			}
 		})
 	}()
+}
+
+func (a *airApp) requestRecentPhotosPermission() {
+	if a.offline || !isMobileSurface(a.cx) {
+		return
+	}
+	a.haptic(core.HapticSelection)
+	if a.cx.Env().OS() == core.OSAndroid && a.cx.HasHost() {
+		a.cx.CallHost("media.request_perm", map[string]any{}, func(resp any, err error) {
+			a.cx.Post(func() {
+				if err == nil {
+					if m, ok := resp.(map[string]any); ok {
+						if granted, _ := m["granted"].(bool); granted {
+							a.recentPhotosPerm.Set("granted")
+							a.refreshRecentPhotos()
+							return
+						}
+					}
+				}
+				a.recentPhotosPerm.Set("denied")
+			})
+		})
+		return
+	}
+	requestRecentPhotosAuthPlatform(func(granted bool) {
+		a.cx.Post(func() {
+			if granted {
+				a.recentPhotosPerm.Set("granted")
+				a.refreshRecentPhotos()
+			} else {
+				a.recentPhotosPerm.Set("denied")
+			}
+		})
+	})
 }
 
 func (a *airApp) markRecentPhotoSent(id string) {
@@ -182,6 +241,10 @@ func (a *airApp) sendSelectedRecentPhotos() {
 	if len(selIDs) == 0 {
 		return
 	}
+	if !a.hasReadyTargetUntracked() {
+		a.requireReadyTarget(true)
+		return
+	}
 	all := a.recentPhotos.GetUntracked()
 	byID := make(map[string]recentPhotoItem, len(all))
 	for _, it := range all {
@@ -198,6 +261,10 @@ func (a *airApp) sendSelectedRecentPhotos() {
 		return
 	}
 	a.selectedRecentIDs.Set(nil)
+	for _, it := range chosen {
+		a.markRecentPhotoSent(it.ID)
+	}
+	a.flashComposerSent()
 
 	// Fast path: if all selected items already have direct local paths (tests or cached files), batch them together.
 	var directPaths []string
@@ -210,85 +277,99 @@ func (a *airApp) sendSelectedRecentPhotos() {
 		directPaths = append(directPaths, it.Path)
 	}
 	if allDirect && len(directPaths) > 0 {
-		if _, _, ok := a.requireReadyTarget(true); !ok {
-			return
-		}
-		for _, it := range chosen {
-			a.markRecentPhotoSent(it.ID)
-		}
-		a.flashComposerSent()
 		a.sendLocalPaths(directPaths, false, false)
 		return
 	}
-	for _, it := range chosen {
-		a.sendRecentPhoto(it)
-	}
-}
 
-func (a *airApp) sendRecentPhoto(it recentPhotoItem) {
-	if a.sentRecentIDs.GetUntracked()[it.ID] {
-		return
-	}
-	if _, _, ok := a.requireReadyTarget(true); !ok {
-		return
-	}
-	a.haptic(core.HapticSelection)
-	a.markRecentPhotoSent(it.ID)
-	if it.Path != "" {
-		a.sendLocalPaths([]string{it.Path}, false, false)
-		return
-	}
-	if it.URI != "" && a.cx.Env().OS() == core.OSAndroid && a.cx.HasHost() {
-		a.transferring.Set(&activeProgress{Preparing: true, Outgoing: true})
-		a.cx.CallHost("media.export_uri", map[string]any{"uri": it.URI, "name": it.Name}, func(resp any, err error) {
-			if err != nil {
-				a.transferring.Set(nil)
-				a.toaster.Show(ui.ToastContent{Type: ui.ToastWarning, Title: locales.ErrFailed(a.cx)})
-				return
+	// Android MediaStore content:// URIs: export all selected items and dispatch as ONE single batch!
+	if a.cx.Env().OS() == core.OSAndroid && a.cx.HasHost() {
+		a.transferring.Set(&activeProgress{Preparing: true, Index: 1, Total: len(chosen), Outgoing: true})
+		type exportedEntry struct {
+			out  airpipe.OutgoingFile
+			path string
+		}
+		results := make([]exportedEntry, len(chosen))
+		var wg sync.WaitGroup
+		for idx, item := range chosen {
+			idx, item := idx, item
+			if item.URI == "" {
+				continue
 			}
-			m, _ := resp.(map[string]any)
-			p, _ := m["path"].(string)
-			name, _ := m["name"].(string)
-			if p == "" {
-				a.transferring.Set(nil)
-				a.toaster.Show(ui.ToastContent{Type: ui.ToastWarning, Title: locales.ErrFailed(a.cx)})
-				return
-			}
-			st, serr := os.Stat(p)
-			if serr != nil || st.Size() <= 0 {
-				a.transferring.Set(nil)
-				_ = os.Remove(p)
-				return
-			}
-			if name == "" {
-				name = filepath.Base(p)
-			}
-			out := []airpipe.OutgoingFile{{
-				Name:    name,
-				Size:    st.Size(),
-				ModUnix: st.ModTime().Unix(),
-				MIME:    airpipe.GuessMIME(name),
-				Open:    func() (io.ReadCloser, error) { return os.Open(p) },
-			}}
-			a.sendOutgoingFilesWithPaths(out, []string{p}, func() { _ = os.Remove(p) })
-		})
+			wg.Add(1)
+			a.cx.CallHost("media.export_uri", map[string]any{"uri": item.URI, "name": item.Name, "modUnix": item.ModUnix}, func(resp any, err error) {
+				defer wg.Done()
+				if err != nil {
+					return
+				}
+				m, _ := resp.(map[string]any)
+				p, _ := m["path"].(string)
+				name, _ := m["name"].(string)
+				if p == "" {
+					return
+				}
+				st, serr := os.Stat(p)
+				if serr != nil || st.Size() <= 0 {
+					_ = os.Remove(p)
+					return
+				}
+				if name == "" {
+					name = filepath.Base(p)
+				}
+				modUnix := item.ModUnix
+				if modUnix <= 0 {
+					modUnix = st.ModTime().Unix()
+				}
+				results[idx] = exportedEntry{
+					path: p,
+					out: airpipe.OutgoingFile{
+						Name:    name,
+						Size:    st.Size(),
+						ModUnix: modUnix,
+						MIME:    airpipe.GuessMIME(name),
+						Open:    func() (io.ReadCloser, error) { return os.Open(p) },
+					},
+				}
+			})
+		}
+		go func() {
+			wg.Wait()
+			a.cx.Post(func() {
+				var out []airpipe.OutgoingFile
+				var paths []string
+				for _, r := range results {
+					if r.path != "" {
+						out = append(out, r.out)
+						paths = append(paths, r.path)
+					}
+				}
+				if len(out) == 0 {
+					a.transferring.Set(nil)
+					a.toaster.Show(ui.ToastContent{Type: ui.ToastWarning, Title: locales.ErrFailed(a.cx)})
+					return
+				}
+				cleanup := func() {
+					for _, p := range paths {
+						_ = os.Remove(p)
+					}
+				}
+				a.sendOutgoingFilesWithPaths(out, paths, cleanup)
+			})
+		}()
 		return
 	}
-	if it.ID == "" {
-		return
-	}
-	a.transferring.Set(&activeProgress{Preparing: true, Outgoing: true})
+
+	// iOS PhotoKit PHAsset IDs: export all selected assets (preserving original creationDate and Live Photo pairs)
+	// and send them together as ONE single FrameMediaBatch transfer!
+	a.transferring.Set(&activeProgress{Preparing: true, Index: 1, Total: len(chosen), Outgoing: true})
 	go func() {
-		exported := exportRecentPhotoByID(it.ID, a.tempDir)
-		a.cx.Post(func() {
-			if len(exported) == 0 {
-				a.transferring.Set(nil)
-				a.toaster.Show(ui.ToastContent{Type: ui.ToastWarning, Title: locales.ErrFailed(a.cx)})
-				return
+		var out []airpipe.OutgoingFile
+		var paths []string
+		var cleanups []func()
+		for _, item := range chosen {
+			if item.ID == "" {
+				continue
 			}
-			var out []airpipe.OutgoingFile
-			var paths []string
-			var cleanups []func()
+			exported := exportRecentPhotoByID(item.ID, a.tempDir)
 			for _, f := range exported {
 				fp := f.Path
 				paths = append(paths, fp)
@@ -302,10 +383,15 @@ func (a *airApp) sendRecentPhoto(it recentPhotoItem) {
 					MIME:    f.MIME,
 					GroupID: f.GroupID,
 					SubRole: f.SubRole,
-					Open: func() (io.ReadCloser, error) {
-						return os.Open(fp)
-					},
+					Open:    func() (io.ReadCloser, error) { return os.Open(fp) },
 				})
+			}
+		}
+		a.cx.Post(func() {
+			if len(out) == 0 {
+				a.transferring.Set(nil)
+				a.toaster.Show(ui.ToastContent{Type: ui.ToastWarning, Title: locales.ErrFailed(a.cx)})
+				return
 			}
 			a.sendOutgoingFilesWithPaths(out, paths, func() {
 				for _, fn := range cleanups {
@@ -316,11 +402,59 @@ func (a *airApp) sendRecentPhoto(it recentPhotoItem) {
 	}()
 }
 
+func (a *airApp) sendRecentPhoto(it recentPhotoItem) {
+	if a.sentRecentIDs.GetUntracked()[it.ID] {
+		return
+	}
+	a.selectedRecentIDs.Set([]string{it.ID})
+	a.sendSelectedRecentPhotos()
+}
+
 func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		items := a.recentPhotos.Get()
+		perm := a.recentPhotosPerm.Get()
 		if len(items) == 0 {
+			if isMobileSurface(cx) && perm == "not_determined" {
+				return core.View{
+					TestID: "recent-photos-perm-bar",
+					Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 2)},
+					Children: []core.Node{
+						base.Button{
+							TestID:  "btn-grant-recent-photos",
+							OnPress: func(core.PressEvent) { a.requestRecentPhotosPermission() },
+							Style: core.Style{
+								Direction:      core.Row,
+								AlignItems:     core.AlignCenter,
+								Gap:            6,
+								MinHeight:      core.Pt(m.btnHeight),
+								Padding:        core.Symmetric(8, 14),
+								CornerRadius:   999,
+								BorderCurve:    core.BorderCurveContinuous,
+								BorderWidth:    1,
+								Transition:     tactileTransition(cx),
+							},
+							StyleFunc: func() core.Style {
+								return core.Style{
+									Background:  colors.Surface(),
+									BorderColor: colors.Border(),
+									Active:      &core.Style{Transform: tactilePressTransform(cx)},
+								}
+							},
+							Children: []core.Node{
+								ui.IconOf(lucide.Image, 15, colors.Accent),
+								core.Text{
+									ContentFunc: func() string { return locales.GrantRecentPhotosBtn(cx) },
+									MaxLines:    1,
+									Style:       core.Style{FontSize: m.subSize, FontWeight: core.FontWeightMedium},
+									StyleFunc:   ui.Colored(colors.Text),
+								},
+							},
+						},
+					},
+				}
+			}
 			return nil
 		}
 		sentMap := a.sentRecentIDs.Get()
@@ -338,7 +472,7 @@ func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node 
 				core.Image{
 					Source:     core.Src(photo.ThumbPath),
 					ResizeMode: core.Cover,
-					Style:      core.Style{Width: core.Pt(54), Height: core.Pt(54), CornerRadius: 14, BorderCurve: core.BorderCurveContinuous},
+					Style:      core.Style{Width: core.Pt(56), Height: core.Pt(56), CornerRadius: 14, BorderCurve: core.BorderCurveContinuous},
 				},
 			}
 			if selected {
@@ -375,8 +509,8 @@ func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node 
 						Position:       core.Absolute,
 						Top:            core.Pt(0),
 						Left:           core.Pt(0),
-						Width:          core.Pt(54),
-						Height:         core.Pt(54),
+						Width:          core.Pt(56),
+						Height:         core.Pt(56),
 						CornerRadius:   14,
 						BorderCurve:    core.BorderCurveContinuous,
 						AlignItems:     core.AlignCenter,
@@ -407,8 +541,8 @@ func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node 
 				TestID:  "recent-photo-" + photo.ID,
 				NoFocus: true,
 				Style: core.Style{
-					Width:        core.Pt(54),
-					Height:       core.Pt(54),
+					Width:        core.Pt(56),
+					Height:       core.Pt(56),
 					CornerRadius: 14,
 					BorderCurve:  core.BorderCurveContinuous,
 					BorderWidth:  borderW,

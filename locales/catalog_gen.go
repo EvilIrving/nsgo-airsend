@@ -80,6 +80,7 @@ var Parameters = map[string][]string{
 	"EtaSeconds":                {"n"},
 	"EtaMinutes":                {"m", "s_"},
 	"TrustNewPeerTitle":         {"peer"},
+	"TrustManualPeerTitle":      {"peer"},
 	"ShareSummaryFiles":         {"count"},
 	"ConnectingToast":           {"addr"},
 	"ReceivingProgress":         {"name", "percent"},
@@ -100,6 +101,7 @@ var Parameters = map[string][]string{
 	"IncomingOfferFilesTitle":   {"count", "peer"},
 	"IncomingOfferOneFileTitle": {"name", "peer"},
 	"WaitingPeerAccept":         {"peer"},
+	"DesktopDeckHint":           {"shortcut"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -129,6 +131,7 @@ type Translation struct {
 	EtaSeconds                func(n string) string
 	EtaMinutes                func(m string, s_ string) string
 	TrustNewPeerTitle         func(peer string) string
+	TrustManualPeerTitle      func(peer string) string
 	ShareSummaryFiles         func(count string) string
 	ConnectingToast           func(addr string) string
 	ReceivingProgress         func(name string, percent string) string
@@ -149,6 +152,7 @@ type Translation struct {
 	IncomingOfferFilesTitle   func(count string, peer string) string
 	IncomingOfferOneFileTitle func(name string, peer string) string
 	WaitingPeerAccept         func(peer string) string
+	DesktopDeckHint           func(shortcut string) string
 }
 
 var supplyMu sync.Mutex
@@ -298,6 +302,18 @@ const (
 	textPeerTrustedBadge
 	textPeerNearbyBadge
 	textErrPeerDeclined
+	textGrantRecentPhotosBtn
+	textSendFolderBtn
+	textMobileFolderBtn
+	textComposeTextBtn
+	textDesktopTextPlaceholder
+	textSaveVideoBtn
+	textSavedVideoToast
+	textClipAutoWriteLabel
+	textRunAtStartupLabel
+	textBackBtn
+	textSearchBtn
+	textFeedSearchEmpty
 	textNSLocalNetworkUsageDescription
 	textNSPhotoLibraryUsageDescription
 	textNSPhotoLibraryAddUsageDescription
@@ -448,13 +464,25 @@ var keyOfText = [numTexts]string{
 	"peerTrustedBadge",
 	"peerNearbyBadge",
 	"errPeerDeclined",
+	"grantRecentPhotosBtn",
+	"sendFolderBtn",
+	"mobileFolderBtn",
+	"composeTextBtn",
+	"desktopTextPlaceholder",
+	"saveVideoBtn",
+	"savedVideoToast",
+	"clipAutoWriteLabel",
+	"runAtStartupLabel",
+	"backBtn",
+	"searchBtn",
+	"feedSearchEmpty",
 	"NSLocalNetworkUsageDescription",
 	"NSPhotoLibraryUsageDescription",
 	"NSPhotoLibraryAddUsageDescription",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstChoose FilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyConfirm target before sendingAllow incoming contentSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsChange FolderResetCheck for Updates…This deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeAllow unrestricted battery use to stay active in backgroundEnableUnrestricted BatteryBattery UnrestrictedBackground & AutostartReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try againUndoItem removedHistory clearedOpen LinkExpandCollapseOpen FolderPreviewRetryTrustIgnoreRemoveTrusted devicesOnly receive from trusted devicesDirect send & clipboard sync with trusted devicesReceiver declined or only accepts trusted devicesSend to deviceDevice nameSaveDevice name updatedDirect ConnectEnter LAN IP (e.g. 192.168.1.20)ConnectEnter a valid IP addressDrag directly into any appDrop onto a device to sendNo trusted devices onlineClick to open in browserQuick LookOpen 10mLock nowRecent PhotosTap to sendSystem Right-Click MenuAdd “Send with AirSend” to Finder / ExplorerContext menu addedContext menu removedUSBP2PMeshPause Clip 15mResumeReconnectingAsleepWaitingClipboardCopy allFull textSearch recent transfers…Over auto-sync limit · Tap to sendType text, drop files, or ⌘V…AcceptTrust & AcceptDeclineTrustedNearbyReceiver declined transferFinds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.Saves received photos, videos, and Live Photos to your Photo Library.",
+var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one receiving device above firstChoose FilesMediaPaste & SendMediaFilesPasteDrop files or press ⌘V to sendSend photos, videos, files, or clipboardConnects automatically on the same Wi-Fi or HotspotIncoming transfers are pausedType text and press Return to send…Send text or link…SendDeleteClearShowCollapseRecentCopy text or screenshots to sync, or drop files to sendPick photos, videos, or files, or tap Paste to share nearbyCopyCopy ImageCopy FileCopied to clipboardImage copiedFile copiedSave PhotoSaved to PhotosShareShowOpenCancelReady to postCopy titleCopy bodyShareCloseDraft ready to postTransfer canceledJust nowSettingsTransfers & ClipboardCLI & AgentInstall CLI & SkillShow Skill FolderSystem & BackgroundDevice & NetworkSync clipboard automaticallyConfirm target before sendingAllow incoming contentSave received photos & videos to GallerySave clipboard images to DownloadsLaunch at loginKeep running in backgroundOpen DownloadsChange FolderResetCheck for Updates…This deviceLocal addressConnected devicesOpen AirSendOpen DownloadsQuit AirSendClipboard is emptyWaiting for a nearby deviceChoose a receiving device firstRunning in background · Ready on Wi-Fi or HotspotLocal Network access is offAllow notifications to keep background transfers activeAllow unrestricted battery use to stay active in backgroundEnableUnrestricted BatteryBattery UnrestrictedBackground & AutostartReceiver has paused incoming transfersNo nearby devices connectedTransfer canceledSend timed out, check your Wi-Fi connectionPreparing selected media…Send failed, please try againUndoItem removedHistory clearedOpen LinkExpandCollapseOpen FolderPreviewRetryTrustIgnoreRemoveTrusted devicesOnly receive from trusted devicesDirect send & clipboard sync with trusted devicesReceiver declined or only accepts trusted devicesSend to deviceDevice nameSaveDevice name updatedDirect ConnectEnter LAN IP (e.g. 192.168.1.20)ConnectEnter a valid IP addressDrag directly into any appDrop onto a device to sendNo trusted devices onlineClick to open in browserQuick LookOpen 10mLock nowRecent PhotosTap to sendSystem Right-Click MenuAdd “Send with AirSend” to Finder / ExplorerContext menu addedContext menu removedUSBP2PMeshPause Clip 15mResumeReconnectingAsleepWaitingClipboardCopy allFull textSearch recent transfers…Over auto-sync limit · Tap to sendType text, drop files, or ⌘V…AcceptTrust & AcceptDeclineTrustedNearbyReceiver declined transferShow Recent PhotosChoose FolderFolderTextType text (Enter to send, Shift+Enter for new line)…Save VideoSaved to PhotosWrite incoming text to clipboardRun at startupBackSearchNo matching transfersFinds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.Saves received photos, videos, and Live Photos to your Photo Library.",
 	[]uint16{
 		7, 29, 39, 12, 5, 12, 5, 5, 5, 32, 40, 51, 29, 37, 20, 4,
 		6, 5, 4, 8, 6, 55, 59, 4, 10, 9, 19, 12, 11, 10, 15, 5,
@@ -464,11 +492,12 @@ var textsEn = i18n.NewTexts("AirSendLooking for nearby devices…Choose one rece
 		17, 43, 27, 29, 4, 12, 15, 9, 6, 8, 11, 7, 5, 5, 6, 6,
 		15, 33, 49, 49, 14, 11, 4, 19, 14, 32, 7, 24, 26, 26, 25, 24,
 		10, 8, 8, 13, 11, 23, 48, 18, 20, 3, 3, 4, 14, 6, 12, 6,
-		7, 9, 8, 9, 26, 35, 33, 6, 14, 7, 7, 6, 26, 108, 100, 69,
+		7, 9, 8, 9, 26, 35, 33, 6, 14, 7, 7, 6, 26, 18, 13, 6,
+		4, 54, 10, 15, 32, 14, 4, 6, 21, 108, 100, 69,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备选文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板每次发送前确认目标允许接收内容收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录更改目录恢复默认检查更新…本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒允许忽略电池优化以保持后台持续运行去开启后台耗电无限制后台耗电已开启后台运行与自启动对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试撤销已移除记录已清空记录打开链接展开收起打开目录预览重试信任忽略移除已信任设备仅接收信任设备已信任设备直接收发与同步剪贴板对方拒绝或仅接收信任设备发送到哪台设备输入本机名称保存已更新本机名称手动连接输入局域网 IP（如 192.168.1.20）连接请输入有效的 IP 地址可直接拖到其他应用拖到设备上松手即发暂无在线的信任设备点击在浏览器打开快速预览临时开放 10 分钟立即关闭最近照片轻点直发系统右键菜单在访达 / 资源管理器右键菜单添加「用 AirSend 快传」已添加系统右键菜单已移除系统右键菜单USB直连异地暂停同步 15 分钟恢复重连中待唤醒待对方确认剪贴板复制全文全文内容搜索最近传输…超过自动同步上限 · 点右侧直发输入文字，或拖入文件 / ⌘V 直传…接收信任并接收拒绝已信任附近对方已拒绝接收用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。用于在快传内直接展示最近拍摄的照片缩略图，方便一点直发给附近设备。用于将收到的照片、视频和实况照片保存到系统相册。",
+var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上方选择接收设备选文件选媒体粘贴发送相册文件粘贴拖入文件，或按 ⌘V 粘贴发送发送照片、视频、文件或剪贴板同一 Wi-Fi 或热点下自动连接已暂停接收来自其他设备的内容输入文字，回车直接发送到对端剪贴板…发送文字或链接…发送删除清空展开收起最近传输复制文字或截图自动同步，拖入文件直接传送选择照片、视频或文件，或点「粘贴」直传附近设备复制复制图片复制文件已复制到剪贴板图片已复制文件已复制存相册已保存到相册分享定位打开取消待发布复制标题复制正文分享关闭草稿已就绪已取消传输刚刚设置传输与剪贴板命令行与 Agent安装命令行与 Skill显示 Skill 文件夹系统与后台本机与网络自动同步剪贴板每次发送前确认目标允许接收内容收到照片与视频自动存入相册收到图片同时存到下载目录开机自动启动保持后台运行打开下载目录更改目录恢复默认检查更新…本机名称局域网地址已连接设备打开快传打开下载目录退出快传剪贴板为空等待附近设备连接请先选择一台接收设备后台运行中 · 同一 Wi-Fi 或热点下随时收发本地网络权限未开启，无法发现附近设备开启通知权限以保持后台接收与进度提醒允许忽略电池优化以保持后台持续运行去开启后台耗电无限制后台耗电已开启后台运行与自启动对方已暂停接收未连接到任何设备传输已取消发送超时，请检查网络连接正在准备所选媒体…发送失败，请重试撤销已移除记录已清空记录打开链接展开收起打开目录预览重试信任忽略移除已信任设备仅接收信任设备已信任设备直接收发与同步剪贴板对方拒绝或仅接收信任设备发送到哪台设备输入本机名称保存已更新本机名称手动连接输入局域网 IP（如 192.168.1.20）连接请输入有效的 IP 地址可直接拖到其他应用拖到设备上松手即发暂无在线的信任设备点击在浏览器打开快速预览临时开放 10 分钟立即关闭最近照片轻点直发系统右键菜单在访达 / 资源管理器右键菜单添加「用 AirSend 快传」已添加系统右键菜单已移除系统右键菜单USB直连异地暂停同步 15 分钟恢复重连中待唤醒待对方确认剪贴板复制全文全文内容搜索最近传输…超过自动同步上限 · 点右侧直发输入文字，或拖入文件 / ⌘V 直传…接收信任并接收拒绝已信任附近对方已拒绝接收显示最近照片选文件夹文件夹文字输入文字（回车发送，Shift+回车换行）…存视频已保存到相册自动写入收到的剪贴板开机自动启动返回搜索没有匹配的记录用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。用于在快传内直接展示最近拍摄的照片缩略图，方便一点直发给附近设备。用于将收到的照片、视频和实况照片保存到系统相册。",
 	[]uint16{
 		6, 27, 33, 9, 9, 12, 6, 6, 6, 39, 42, 37, 42, 54, 24, 6,
 		6, 6, 6, 6, 12, 60, 69, 6, 12, 12, 21, 15, 15, 9, 18, 6,
@@ -478,7 +507,8 @@ var textsZhHans = i18n.NewTexts("快传正在寻找附近设备…请先在上�
 		15, 36, 27, 24, 6, 15, 15, 12, 6, 6, 12, 6, 6, 6, 6, 6,
 		15, 21, 45, 36, 21, 18, 6, 21, 12, 40, 6, 28, 27, 27, 27, 24,
 		12, 22, 12, 12, 12, 18, 69, 27, 27, 3, 6, 6, 22, 6, 9, 9,
-		15, 9, 12, 12, 21, 43, 47, 6, 15, 6, 9, 6, 21, 100, 99, 72,
+		15, 9, 12, 12, 21, 43, 47, 6, 15, 6, 9, 6, 21, 18, 12, 9,
+		6, 54, 9, 18, 30, 18, 6, 6, 21, 100, 99, 72,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -572,6 +602,7 @@ func init() {
 		i18n.MessageSpec{Key: "etaSeconds", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "etaMinutes", Params: []i18n.Param{{Name: "m", Kind: i18n.ParamString}, {Name: "s", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trustNewPeerTitle", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "trustManualPeerTitle", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shareSummaryFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "connectingToast", Params: []i18n.Param{{Name: "addr", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "receivingProgress", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "percent", Kind: i18n.ParamString}}},
@@ -592,6 +623,7 @@ func init() {
 		i18n.MessageSpec{Key: "incomingOfferFilesTitle", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}, {Name: "peer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "incomingOfferOneFileTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "peer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "waitingPeerAccept", Params: []i18n.Param{{Name: "peer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "desktopDeckHint", Params: []i18n.Param{{Name: "shortcut", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -688,6 +720,9 @@ func Supply(lang string, t Translation) {
 	if t.TrustNewPeerTitle != nil {
 		s.TrustNewPeerTitle = t.TrustNewPeerTitle
 	}
+	if t.TrustManualPeerTitle != nil {
+		s.TrustManualPeerTitle = t.TrustManualPeerTitle
+	}
 	if t.ShareSummaryFiles != nil {
 		s.ShareSummaryFiles = t.ShareSummaryFiles
 	}
@@ -747,6 +782,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.WaitingPeerAccept != nil {
 		s.WaitingPeerAccept = t.WaitingPeerAccept
+	}
+	if t.DesktopDeckHint != nil {
+		s.DesktopDeckHint = t.DesktopDeckHint
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -2355,6 +2393,51 @@ func (msgs Messages) TrustNewPeerTitle(peer string) string {
 	}
 }
 
+// TrustManualPeerTitle says "Trust {peer} for instant transfers"
+// in the language the app shows under cx.
+func TrustManualPeerTitle(cx *core.Scope, peer string) string {
+	return For(cx).TrustManualPeerTitle(peer)
+}
+
+// TrustManualPeerTitle is the package's TrustManualPeerTitle in the language of msgs.
+func (msgs Messages) TrustManualPeerTitle(peer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrustManualPeerTitle(peer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "trustManualPeerTitle", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TrustManualPeerTitle; f != nil {
+					return f(peer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "trustManualPeerTitle", peer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TrustManualPeerTitle; f != nil {
+					return f(peer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Trust " + msgs.arg(peer) + " for instant transfers"
+		case "zh-Hans":
+			return "信任 " + peer + " 后免确认收发"
+		}
+	}
+}
+
 // TrustedDevicesLabel says "Trusted devices"
 // in the language the app shows under cx.
 func TrustedDevicesLabel(cx *core.Scope) string { return textFor(cx, textTrustedDevicesLabel) }
@@ -3571,6 +3654,135 @@ func ErrPeerDeclined(cx *core.Scope) string { return textFor(cx, textErrPeerDecl
 
 // ErrPeerDeclined is the package's ErrPeerDeclined in the language of msgs.
 func (msgs Messages) ErrPeerDeclined() string { return msgs.text(textErrPeerDeclined) }
+
+// GrantRecentPhotosBtn says "Show Recent Photos"
+// in the language the app shows under cx.
+func GrantRecentPhotosBtn(cx *core.Scope) string { return textFor(cx, textGrantRecentPhotosBtn) }
+
+// GrantRecentPhotosBtn is the package's GrantRecentPhotosBtn in the language of msgs.
+func (msgs Messages) GrantRecentPhotosBtn() string { return msgs.text(textGrantRecentPhotosBtn) }
+
+// SendFolderBtn says "Choose Folder"
+// in the language the app shows under cx.
+func SendFolderBtn(cx *core.Scope) string { return textFor(cx, textSendFolderBtn) }
+
+// SendFolderBtn is the package's SendFolderBtn in the language of msgs.
+func (msgs Messages) SendFolderBtn() string { return msgs.text(textSendFolderBtn) }
+
+// MobileFolderBtn says "Folder"
+// in the language the app shows under cx.
+func MobileFolderBtn(cx *core.Scope) string { return textFor(cx, textMobileFolderBtn) }
+
+// MobileFolderBtn is the package's MobileFolderBtn in the language of msgs.
+func (msgs Messages) MobileFolderBtn() string { return msgs.text(textMobileFolderBtn) }
+
+// ComposeTextBtn says "Text"
+// in the language the app shows under cx.
+func ComposeTextBtn(cx *core.Scope) string { return textFor(cx, textComposeTextBtn) }
+
+// ComposeTextBtn is the package's ComposeTextBtn in the language of msgs.
+func (msgs Messages) ComposeTextBtn() string { return msgs.text(textComposeTextBtn) }
+
+// DesktopDeckHint says "Drop files or folders · {shortcut}"
+// in the language the app shows under cx.
+func DesktopDeckHint(cx *core.Scope, shortcut string) string {
+	return For(cx).DesktopDeckHint(shortcut)
+}
+
+// DesktopDeckHint is the package's DesktopDeckHint in the language of msgs.
+func (msgs Messages) DesktopDeckHint(shortcut string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DesktopDeckHint(shortcut))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "desktopDeckHint", shortcut); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DesktopDeckHint; f != nil {
+					return f(shortcut)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "desktopDeckHint", shortcut); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DesktopDeckHint; f != nil {
+					return f(shortcut)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Drop files or folders · " + msgs.arg(shortcut)
+		case "zh-Hans":
+			return "拖入文件或文件夹 · " + shortcut
+		}
+	}
+}
+
+// DesktopTextPlaceholder says "Type text (Enter to send, Shift+Enter for new line)…"
+// in the language the app shows under cx.
+func DesktopTextPlaceholder(cx *core.Scope) string { return textFor(cx, textDesktopTextPlaceholder) }
+
+// DesktopTextPlaceholder is the package's DesktopTextPlaceholder in the language of msgs.
+func (msgs Messages) DesktopTextPlaceholder() string { return msgs.text(textDesktopTextPlaceholder) }
+
+// SaveVideoBtn says "Save Video"
+// in the language the app shows under cx.
+func SaveVideoBtn(cx *core.Scope) string { return textFor(cx, textSaveVideoBtn) }
+
+// SaveVideoBtn is the package's SaveVideoBtn in the language of msgs.
+func (msgs Messages) SaveVideoBtn() string { return msgs.text(textSaveVideoBtn) }
+
+// SavedVideoToast says "Saved to Photos"
+// in the language the app shows under cx.
+func SavedVideoToast(cx *core.Scope) string { return textFor(cx, textSavedVideoToast) }
+
+// SavedVideoToast is the package's SavedVideoToast in the language of msgs.
+func (msgs Messages) SavedVideoToast() string { return msgs.text(textSavedVideoToast) }
+
+// ClipAutoWriteLabel says "Write incoming text to clipboard"
+// in the language the app shows under cx.
+func ClipAutoWriteLabel(cx *core.Scope) string { return textFor(cx, textClipAutoWriteLabel) }
+
+// ClipAutoWriteLabel is the package's ClipAutoWriteLabel in the language of msgs.
+func (msgs Messages) ClipAutoWriteLabel() string { return msgs.text(textClipAutoWriteLabel) }
+
+// RunAtStartupLabel says "Run at startup"
+// in the language the app shows under cx.
+func RunAtStartupLabel(cx *core.Scope) string { return textFor(cx, textRunAtStartupLabel) }
+
+// RunAtStartupLabel is the package's RunAtStartupLabel in the language of msgs.
+func (msgs Messages) RunAtStartupLabel() string { return msgs.text(textRunAtStartupLabel) }
+
+// BackBtn says "Back"
+// in the language the app shows under cx.
+func BackBtn(cx *core.Scope) string { return textFor(cx, textBackBtn) }
+
+// BackBtn is the package's BackBtn in the language of msgs.
+func (msgs Messages) BackBtn() string { return msgs.text(textBackBtn) }
+
+// SearchBtn says "Search"
+// in the language the app shows under cx.
+func SearchBtn(cx *core.Scope) string { return textFor(cx, textSearchBtn) }
+
+// SearchBtn is the package's SearchBtn in the language of msgs.
+func (msgs Messages) SearchBtn() string { return msgs.text(textSearchBtn) }
+
+// FeedSearchEmpty says "No matching transfers"
+// in the language the app shows under cx.
+func FeedSearchEmpty(cx *core.Scope) string { return textFor(cx, textFeedSearchEmpty) }
+
+// FeedSearchEmpty is the package's FeedSearchEmpty in the language of msgs.
+func (msgs Messages) FeedSearchEmpty() string { return msgs.text(textFeedSearchEmpty) }
 
 // NSLocalNetworkUsageDescription says "Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly."
 // in the language the app shows under cx.

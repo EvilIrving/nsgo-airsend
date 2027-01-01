@@ -13,13 +13,14 @@ import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.Toast;
 import java.lang.ref.WeakReference;
 import java.security.SecureRandom;
 
 /**
  * Zero-interruption 1x1 translucent overlay activity handling:
  * 1) Quick Settings clipboard push ("airsend://quick-clip") authenticated via an in-process token,
- *    acquiring foreground window focus just long enough (~140ms) for Android 10+ ClipboardManager access.
+ *    acquiring foreground window focus just long enough for Android 10+ ClipboardManager access.
  * 2) System-wide text selection toolbar action (Intent.ACTION_PROCESS_TEXT -> "airsend://send-text?text=...").
  */
 public final class QuickClipActivity extends Activity {
@@ -27,10 +28,11 @@ public final class QuickClipActivity extends Activity {
     static final String ACTION_QUICK_CLIP = "work.onecat.airsend.action.QUICK_CLIP";
     static final String EXTRA_TOKEN = "work.onecat.airsend.extra.QUICK_CLIP_TOKEN";
 
-    private static final long FOCUS_HOLD_WARM_MS = 420L;
-    private static final long FOCUS_HOLD_ATTACH_MS = 520L;
-    private static final long FOCUS_HOLD_COLD_MS = 650L;
-    private static final long SAFETY_TIMEOUT_MS = 1800L;
+    private static final long FOCUS_HOLD_WARM_MS = 520L;
+    private static final long FOCUS_HOLD_ATTACH_MS = 850L;
+    private static final long FOCUS_HOLD_COLD_MS = 1400L;
+    private static final long COLD_BOOT_DISCOVER_MS = 850L;
+    private static final long SAFETY_TIMEOUT_MS = 3200L;
 
     private static final String AUTH_TOKEN = generateProcessToken();
     private static volatile WeakReference<QuickClipActivity> activeTempOwner;
@@ -65,9 +67,6 @@ public final class QuickClipActivity extends Activity {
         return intent;
     }
 
-    /**
-     * Releases any temporary surface 0 owned by QuickClipActivity before MainActivity attaches.
-     */
     static void releaseTempSurfaceIfActive() {
         WeakReference<QuickClipActivity> ref = activeTempOwner;
         QuickClipActivity active = ref != null ? ref.get() : null;
@@ -112,55 +111,28 @@ public final class QuickClipActivity extends Activity {
                 finishSilent();
                 return;
             }
-            dispatchProcessText("airsend://send-text?text=" + Uri.encode(text));
+            armLinkOnFocus("airsend://send-text?text=" + Uri.encode(text));
             return;
         }
         if (ACTION_QUICK_CLIP.equals(action) && AUTH_TOKEN.equals(intent.getStringExtra(EXTRA_TOKEN))) {
-            armQuickClipOnFocus("airsend://quick-clip");
+            armLinkOnFocus("airsend://quick-clip");
             return;
         }
         finishSilent();
     }
 
-    private void dispatchProcessText(String link) {
+    private void armLinkOnFocus(String link) {
         try {
             NsgoEngine engine = currentEngine();
             if (engine == null) {
                 finishSilent();
                 return;
             }
-            NsgoView liveView = FillBridge.getView();
-            if (liveView != null && engine.isAlive()) {
-                liveView.openLink(link);
-                finishSilent();
-                return;
+            NsgoView target = FillBridge.getView();
+            if (target == null || !engine.isAlive()) {
+                target = ensureTempView(engine);
             }
-            forwardLinkToMainActivity(link);
-            finishSilent();
-        } catch (Throwable t) {
-            Log.w(TAG, "process-text dispatch failed", t);
-            finishSilent();
-        }
-    }
-
-    private void forwardLinkToMainActivity(String link) {
-        Intent main = new Intent(this, MainActivity.class);
-        main.setAction(Intent.ACTION_VIEW);
-        main.setData(Uri.parse(link));
-        main.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        startActivity(main);
-    }
-
-    private void armQuickClipOnFocus(String link) {
-        try {
-            NsgoEngine engine = currentEngine();
-            if (engine == null) {
-                finishSilent();
-                return;
-            }
-            NsgoView liveView = FillBridge.getView();
-            if (liveView == null || !engine.isAlive()) {
-                forwardLinkToMainActivity(link);
+            if (target == null) {
                 finishSilent();
                 return;
             }
@@ -168,7 +140,7 @@ public final class QuickClipActivity extends Activity {
             focusDispatched = false;
             scheduleFinish(SAFETY_TIMEOUT_MS);
             if (hasWindowFocus()) {
-                dispatchFocusedQuickClip();
+                dispatchFocusedLink();
             }
         } catch (Throwable t) {
             Log.w(TAG, "quick-clip setup failed", t);
@@ -180,31 +152,43 @@ public final class QuickClipActivity extends Activity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus && !focusDispatched && pendingFocusLink != null) {
-            dispatchFocusedQuickClip();
+            dispatchFocusedLink();
         }
     }
 
-    private void dispatchFocusedQuickClip() {
+    private void dispatchFocusedLink() {
         String link = pendingFocusLink;
         if (link == null || focusDispatched) return;
         focusDispatched = true;
         pendingFocusLink = null;
-        try {
-            NsgoView target = FillBridge.getView();
-            long holdMs = FOCUS_HOLD_WARM_MS;
-            if (target == null) {
-                target = tempView;
-                holdMs = coldEngine ? FOCUS_HOLD_COLD_MS : FOCUS_HOLD_ATTACH_MS;
-            }
-            if (target == null) {
+        Runnable runDispatch = () -> {
+            try {
+                NsgoView target = FillBridge.getView();
+                boolean headless = (MainActivity.currentActivity() == null);
+                long holdMs = FOCUS_HOLD_WARM_MS;
+                if (target == null) {
+                    target = tempView;
+                    holdMs = coldEngine ? FOCUS_HOLD_COLD_MS : FOCUS_HOLD_ATTACH_MS;
+                    headless = true;
+                }
+                if (target == null) {
+                    finishSilent();
+                    return;
+                }
+                target.openLink(link);
+                if (headless) {
+                    Toast.makeText(getApplicationContext(), getString(R.string.quick_clip_sent_toast), Toast.LENGTH_SHORT).show();
+                }
+                scheduleFinish(holdMs);
+            } catch (Throwable t) {
+                Log.w(TAG, "quick-clip dispatch failed", t);
                 finishSilent();
-                return;
             }
-            target.openLink(link);
-            scheduleFinish(holdMs);
-        } catch (Throwable t) {
-            Log.w(TAG, "quick-clip dispatch failed", t);
-            finishSilent();
+        };
+        if (coldEngine) {
+            handler.postDelayed(runDispatch, COLD_BOOT_DISCOVER_MS);
+        } else {
+            runDispatch.run();
         }
     }
 
@@ -216,17 +200,16 @@ public final class QuickClipActivity extends Activity {
     private NsgoView ensureTempView(NsgoEngine engine) {
         if (tempView != null) return tempView;
         if (engine.hasSurface(0)) {
-            return FillBridge.getView();
+            NsgoView existing = FillBridge.getView();
+            if (existing != null) return existing;
         }
         coldEngine = !engine.isAlive();
+        AirSendApp airApp = (AirSendApp) getApplication();
+        airApp.setMulticastLockHeld(true);
         NsgoView view = new NsgoView(this);
         view.setAlpha(0f);
         view.setErrorListener(msg -> Log.w(TAG, "view failure: " + msg));
-        MediaHost mediaHost = new MediaHost(getApplicationContext());
-        view.handle("media.save", mediaHost.saveHandler());
-        view.handle("media.recent", mediaHost.recentHandler());
-        view.handle("media.export_uri", mediaHost.exportUriHandler());
-        view.handle("share.targets", new ShareTargetsHost(getApplicationContext()));
+        AirSendApp.attachHostHandlers(view, airApp, MainActivity.ensureMediaHost(airApp));
         view.attachToEngine(engine);
         tempView = view;
         activeTempOwner = new WeakReference<>(this);

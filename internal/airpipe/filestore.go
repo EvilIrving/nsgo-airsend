@@ -337,7 +337,17 @@ func CommitSmallBatch(baseDir string, entries []SmallBatchEntry) ([]PreparedBatc
 		return set, nil
 	}
 
-	// 1. Plan all relative paths in pure memory after 1 ReadDir per unique parent directory
+	// 1. Plan all relative paths in pure memory after 1 ReadDir per unique parent directory,
+	// keeping paired Live Photo stems (same GroupID or same directory+stem across distinct extensions,
+	// e.g. IMG_1234.HEIC + IMG_1234.MOV) synchronized on collision suffixes.
+	type plannedRef struct {
+		parent   string
+		stem     string
+		ext      string
+		pairKey  string
+	}
+	refs := make([]plannedRef, len(entries))
+	pairExts := make(map[string][]string, len(entries))
 	for i, e := range entries {
 		rel, rerr := SafeRelativePath(e.Name)
 		if rerr != nil {
@@ -348,24 +358,82 @@ func CommitSmallBatch(baseDir string, entries []SmallBatchEntry) ([]PreparedBatc
 			return nil, errors.New("airpipe: path escapes receive directory")
 		}
 		parent := filepath.Dir(full)
-		existingNames, err := loadDirSet(parent)
+		baseName := filepath.Base(full)
+		ext := filepath.Ext(baseName)
+		stem := strings.TrimSuffix(baseName, ext)
+		pkey := ""
+		if e.GroupID != "" {
+			pkey = parent + "\x00gid:" + e.GroupID
+		} else if ext != "" && (IsImageOrRAWExtension(ext) || IsVideoExtension(ext)) {
+			pkey = parent + "\x00stem:" + strings.ToLower(stem)
+		}
+		refs[i] = plannedRef{parent: parent, stem: stem, ext: ext, pairKey: pkey}
+		if pkey != "" {
+			hasExt := false
+			for _, ex := range pairExts[pkey] {
+				if strings.EqualFold(ex, ext) {
+					hasExt = true
+					break
+				}
+			}
+			if !hasExt {
+				pairExts[pkey] = append(pairExts[pkey], ext)
+			}
+		}
+	}
+
+	pairAssignedStem := make(map[string]string)
+	for i, e := range entries {
+		r := refs[i]
+		existingNames, err := loadDirSet(r.parent)
 		if err != nil {
 			return nil, err
 		}
 
-		baseName := filepath.Base(full)
-		ext := filepath.Ext(baseName)
-		stem := strings.TrimSuffix(baseName, ext)
 		chosen := ""
-		for dup := 0; dup < 10000; dup++ {
-			candBase := baseName
-			if dup > 0 {
-				candBase = fmt.Sprintf("%s (%d)%s", stem, dup, ext)
+		if r.pairKey != "" && len(pairExts[r.pairKey]) > 1 {
+			if lockedStem, ok := pairAssignedStem[r.pairKey]; ok {
+				candBase := lockedStem + r.ext
+				if !existingNames[candBase] {
+					existingNames[candBase] = true
+					chosen = filepath.Join(r.parent, candBase)
+				}
+			} else {
+				exts := pairExts[r.pairKey]
+				for dup := 0; dup < 10000; dup++ {
+					candStem := r.stem
+					if dup > 0 {
+						candStem = fmt.Sprintf("%s (%d)", r.stem, dup)
+					}
+					allFree := true
+					for _, ex := range exts {
+						if existingNames[candStem+ex] {
+							allFree = false
+							break
+						}
+					}
+					if allFree {
+						pairAssignedStem[r.pairKey] = candStem
+						candBase := candStem + r.ext
+						existingNames[candBase] = true
+						chosen = filepath.Join(r.parent, candBase)
+						break
+					}
+				}
 			}
-			if !existingNames[candBase] {
-				existingNames[candBase] = true
-				chosen = filepath.Join(parent, candBase)
-				break
+		}
+		if chosen == "" {
+			baseName := r.stem + r.ext
+			for dup := 0; dup < 10000; dup++ {
+				candBase := baseName
+				if dup > 0 {
+					candBase = fmt.Sprintf("%s (%d)%s", r.stem, dup, r.ext)
+				}
+				if !existingNames[candBase] {
+					existingNames[candBase] = true
+					chosen = filepath.Join(r.parent, candBase)
+					break
+				}
 			}
 		}
 		if chosen == "" {

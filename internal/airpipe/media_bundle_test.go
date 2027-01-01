@@ -34,14 +34,6 @@ func buildFakeISOBMFFVideo(size int) []byte {
 	return b
 }
 
-func makeISOBox(typ string, payload []byte) []byte {
-	out := make([]byte, 8+len(payload))
-	binary.BigEndian.PutUint32(out[0:4], uint32(len(out)))
-	copy(out[4:8], typ)
-	copy(out[8:], payload)
-	return out
-}
-
 func buildTrakBox(handlerType string, chunkOffset uint32) []byte {
 	// hdlr FullBox: version/flags(4) + pre_defined("mhlr", 4) + handler_type(4) + reserved(12) + name("Track\x00")
 	hdlrPayload := make([]byte, 30)
@@ -621,5 +613,92 @@ func TestAirPipeV2200MixedPhotosOverSimulatedWiFiRTT(t *testing.T) {
 		dStream, dMediaBatch, float64(dStream)/float64(dMediaBatch))
 	if dMediaBatch >= dStream {
 		t.Fatalf("expected FrameMediaBatch (%v) to beat per-photo stream (%v)", dMediaBatch, dStream)
+	}
+}
+
+func TestQuickTimeStillImageTimeInjectionAndHEV1ToHVC1AndPairedStemCollision(t *testing.T) {
+	// 1. Build a synthetic MP4 with moov before mdat and an hev1 video sample entry
+	mvhd := makeISOBox("mvhd", make([]byte, 100))
+	vTrak := buildTrakBox("vide", 0)
+	moov := makeISOBox("moov", append(mvhd, vTrak...))
+	ftyp := makeISOBox("ftyp", []byte("mp42\x00\x00\x00\x00mp42isom"))
+	mdatPayload := []byte("video-sample-payload-1234567890")
+	// Patch stco offset inside moov so we can verify InjectQuickTimeStillImageTimeTrack shifts it accurately
+	origVideoOffset := uint32(len(ftyp) + len(moov) + 8)
+	vTrakPatched := buildTrakBox("vide", origVideoOffset)
+	// Inject a real ISO BMFF VisualSampleEntry ("hev1", 78B header + "hvcC" child box) inside stsd
+	hev1Entry := makeISOBox("hev1", append(make([]byte, 78), makeISOBox("hvcC", make([]byte, 23))...))
+	var stsdHdr [8]byte
+	binary.BigEndian.PutUint32(stsdHdr[4:8], 1)
+	stblWithHev1 := makeISOBox("stbl", makeISOBox("stsd", append(stsdHdr[:], hev1Entry...)))
+	rawMP4 := append([]byte(nil), ftyp...)
+	rawMP4 = append(rawMP4, makeISOBox("moov", append(append(mvhd, vTrakPatched...), makeISOBox("trak", makeISOBox("mdia", makeISOBox("minf", stblWithHev1)))...))...)
+	// Recompute exact video offset after adding the second trak
+	origVideoOffset = uint32(len(rawMP4) + 8)
+	rawMP4 = append(ftyp[:0:0], ftyp...)
+	moovBody := append([]byte(nil), mvhd...)
+	moovBody = append(moovBody, buildTrakBox("vide", origVideoOffset)...)
+	moovBody = append(moovBody, makeISOBox("trak", makeISOBox("mdia", makeISOBox("minf", stblWithHev1)))...)
+	rawMP4 = append(rawMP4, makeISOBox("moov", moovBody)...)
+	// Fix offset one final time now that moov size is fixed
+	origVideoOffset = uint32(len(rawMP4) + 8)
+	moovBody = append([]byte(nil), mvhd...)
+	moovBody = append(moovBody, buildTrakBox("vide", origVideoOffset)...)
+	moovBody = append(moovBody, makeISOBox("trak", makeISOBox("mdia", makeISOBox("minf", stblWithHev1)))...)
+	rawMP4 = append(append([]byte(nil), ftyp...), makeISOBox("moov", moovBody)...)
+	rawMP4 = append(rawMP4, makeISOBox("mdat", mdatPayload)...)
+
+	rewritten := RewriteHEV1ToHVC1InPlace(append([]byte(nil), rawMP4...))
+	if !bytes.Contains(rewritten, []byte("hvc1")) || bytes.Contains(rewritten, []byte("hev1")) {
+		t.Fatal("expected hev1 replaced with hvc1 in stsd")
+	}
+
+	injected, ok := InjectQuickTimeStillImageTimeTrack(rewritten)
+	if !ok {
+		t.Fatal("InjectQuickTimeStillImageTimeTrack returned ok=false")
+	}
+	if !bytes.Contains(injected, []byte("mdtacom.apple.quicktime.still-image-time")) {
+		t.Fatal("injected MOV missing Apple still-image-time timed metadata key")
+	}
+	if !bytes.Contains(injected, []byte("mebx")) || !bytes.Contains(injected, []byte("dtyp")) {
+		t.Fatal("injected MOV missing mebx / dtyp boxes")
+	}
+	// Idempotency: calling InjectQuickTimeStillImageTimeTrack again leaves bytes unchanged
+	again, ok := InjectQuickTimeStillImageTimeTrack(injected)
+	if !ok || !bytes.Equal(again, injected) {
+		t.Fatal("expected InjectQuickTimeStillImageTimeTrack to be idempotent when track already exists")
+	}
+
+	// 2. Dual Google MicroVideoOffset + Samsung SEF MotionPhoto_Data compatibility
+	jpegBase := []byte{0xFF, 0xD8, 0xFF, 0xDB, 0x00, 0x04, 0x00, 0x10, 0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22, 0xFF, 0xD9}
+	composed, ok := ComposeGoogleMotionPhotoJPEG(jpegBase, rawMP4, "video/mp4")
+	if !ok {
+		t.Fatal("ComposeGoogleMotionPhotoJPEG returned ok=false")
+	}
+	if !bytes.Contains(composed, []byte("MotionPhoto_Data")) || !bytes.Contains(composed, []byte("SEFT")) {
+		t.Fatal("expected Samsung SEF MotionPhoto_Data directory embedded alongside Google XMP")
+	}
+	extOff, extSz, ok := ExtractMotionPhotoVideo(bytes.NewReader(composed), int64(len(composed)))
+	if !ok || extSz <= 0 || !bytes.HasPrefix(composed[extOff:extOff+extSz], ftyp) {
+		t.Fatal("expected ExtractMotionPhotoVideo to extract clean ISO BMFF video starting at ftyp")
+	}
+
+	// 3. Paired Live Photo stem collision synchronization in CommitSmallBatch
+	recvDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(recvDir, "IMG_1234.HEIC"), []byte("existing"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := CommitSmallBatch(recvDir, []SmallBatchEntry{
+		{Name: "IMG_1234.HEIC", Data: []byte("new-still"), GroupID: "live:1234"},
+		{Name: "IMG_1234.MOV", Data: []byte("new-video"), GroupID: "live:1234", SubRole: MediaRoleLiveVideo},
+	})
+	if err != nil {
+		t.Fatalf("CommitSmallBatch failed: %v", err)
+	}
+	if len(prepared) != 2 {
+		t.Fatalf("expected 2 prepared items, got %d", len(prepared))
+	}
+	if filepath.Base(prepared[0].FullPath) != "IMG_1234 (1).HEIC" || filepath.Base(prepared[1].FullPath) != "IMG_1234 (1).MOV" {
+		t.Fatalf("expected synchronized Live Photo collision stems, got %q and %q", prepared[0].FullPath, prepared[1].FullPath)
 	}
 }

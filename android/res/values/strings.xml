@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">快传</string>
+    <string name="quick_clip_tile">快传剪贴板</string>
+    <string name="quick_clip_sent_toast">已通过快传发送</string>
     <string name="a11y_desc">把快传收到的标题和正文填入发布页，停在发布按钮前，不自动发布。</string>
     <string name="process_text_send">快传</string>
 </resources>

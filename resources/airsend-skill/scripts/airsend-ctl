@@ -1,27 +1,103 @@
 #!/usr/bin/env python3
-"""Minimal local CLI client for AirSend's Unix-socket control interface (ctl.sock)."""
+"""Local CLI client for AirSend's desktop control interface (ctl.sock / ctl.endpoint.json)."""
 
 import argparse
 import json
 import os
 import socket
+import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
-DEFAULT_SOCK = Path.home() / "Library" / "Application Support" / "work.onecat.airsend" / "ctl.sock"
+
+def default_data_dir() -> Path:
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "work.onecat.airsend"
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            return Path(appdata) / "work.onecat.airsend"
+        return Path.home() / "AppData" / "Roaming" / "work.onecat.airsend"
+    xdg = os.environ.get("XDG_DATA_HOME")
+    if xdg:
+        return Path(xdg) / "work.onecat.airsend"
+    return Path.home() / ".local" / "share" / "work.onecat.airsend"
+
+
+DEFAULT_SOCK = default_data_dir() / "ctl.sock"
+
+ADB_TARGET_LAUNCH = {
+    "xhs": ("action_view", "xhsdiscover://post"),
+    "douyin": ("component", "com.ss.android.ugc.aweme/com.ss.android.ugc.aweme.splash.SplashActivity"),
+    "wechat_timeline": ("component", "com.tencent.mm/com.tencent.mm.ui.LauncherUI"),
+    "ig": ("component", "com.instagram.android/com.instagram.mainactivity.InstagramMainActivity"),
+    "jike": ("component", "com.ruguoapp.jike/com.ruguoapp.jike.business.main.ui.MainActivity"),
+    "reddit": ("component", "com.reddit.frontpage/com.reddit.launch.main.MainActivity"),
+}
+
+
+def build_safe_adb_argv(target: str, user_id: int, title: str = "", body: str = "", url: str = "") -> list[str] | None:
+    if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id < 0 or user_id > 9999:
+        return None
+    text = "\n\n".join(part for part in (title.strip(), body.strip(), url.strip()) if part)
+    if target == "threads":
+        intent_url = "https://www.threads.net/intent/post?text=" + quote(text, safe="")
+        return ["adb", "shell", "am", "start", "--user", str(user_id), "-a", "android.intent.action.VIEW", "-d", intent_url]
+    if target == "x":
+        intent_url = "https://x.com/intent/post?text=" + quote(text, safe="")
+        return ["adb", "shell", "am", "start", "--user", str(user_id), "-a", "android.intent.action.VIEW", "-d", intent_url]
+    spec = ADB_TARGET_LAUNCH.get(target)
+    if not spec:
+        return None
+    kind, val = spec
+    if kind == "action_view":
+        return ["adb", "shell", "am", "start", "--user", str(user_id), "-a", "android.intent.action.VIEW", "-d", val]
+    return ["adb", "shell", "am", "start", "--user", str(user_id), "-n", val]
+
+
+def resolve_endpoint(sock_path: Path) -> tuple[str, str, str]:
+    endpoint_file = sock_path.parent / "ctl.endpoint.json"
+    if sock_path.exists() and hasattr(socket, "AF_UNIX") and sys.platform != "win32":
+        return ("unix", str(sock_path), "")
+    if endpoint_file.exists():
+        try:
+            meta = json.loads(endpoint_file.read_text(encoding="utf-8"))
+            net = str(meta.get("network") or "")
+            addr = str(meta.get("addr") or "")
+            tok = str(meta.get("token") or "")
+            if net == "tcp" and addr:
+                return ("tcp", addr, tok)
+            if net == "unix" and addr and hasattr(socket, "AF_UNIX"):
+                return ("unix", addr, tok)
+        except Exception:
+            pass
+    if sock_path.exists() and hasattr(socket, "AF_UNIX"):
+        return ("unix", str(sock_path), "")
+    raise SystemExit(f"AirSend control endpoint not found at {sock_path}. Is AirSend running?")
 
 
 def rpc(req: dict, sock_path: Path, timeout: float) -> dict:
-    if not sock_path.exists():
-        raise SystemExit(f"AirSend control socket not found at {sock_path}. Is AirSend.app running?")
-    payload = (json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8")
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(timeout)
-        s.connect(str(sock_path))
-        s.sendall(payload)
+    net_kind, addr, token = resolve_endpoint(sock_path)
+    req_to_send = dict(req)
+    if token and "token" not in req_to_send:
+        req_to_send["token"] = token
+    payload = (json.dumps(req_to_send, ensure_ascii=False) + "\n").encode("utf-8")
+
+    if net_kind == "tcp":
+        host, port_str = addr.rsplit(":", 1)
+        conn = socket.create_connection((host, int(port_str)), timeout=timeout)
+    else:
+        conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        conn.settimeout(timeout)
+        conn.connect(addr)
+
+    with conn:
+        conn.settimeout(timeout)
+        conn.sendall(payload)
         chunks = []
         while True:
-            buf = s.recv(65536)
+            buf = conn.recv(65536)
             if not buf:
                 break
             chunks.append(buf)
@@ -34,7 +110,7 @@ def rpc(req: dict, sock_path: Path, timeout: float) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Control a running AirSend desktop instance over ctl.sock")
+    ap = argparse.ArgumentParser(description="Control a running AirSend desktop instance")
     ap.add_argument("--sock", default=os.environ.get("AIRSEND_SOCK", str(DEFAULT_SOCK)))
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -68,7 +144,7 @@ def main() -> int:
     p_pub.add_argument("--mode", default="", choices=["", "auto", "scheme", "share", "clipboard"], help="Delivery mode")
     p_pub.add_argument("--user-id", type=int, default=0, help="Android user id (999 for cloned apps)")
     p_pub.add_argument("--copy-field", default="", choices=["", "both", "title", "body"], help="Clipboard field")
-    p_pub.add_argument("--adb", action="store_true", help="Run the returned adb hint when the peer asks for it")
+    p_pub.add_argument("--adb", action="store_true", help="Launch cloned Android target app via local safe adb arguments when needed")
 
     args = ap.parse_args()
     sock_path = Path(args.sock)
@@ -98,16 +174,15 @@ def main() -> int:
                 "quiet": not args.notify,
             },
             sock_path,
-            timeout=max(45.0, len(abs_paths) * 20.0),
+            timeout=max(70.0, len(abs_paths) * 20.0),
         )
     elif args.cmd == "files":
         abs_paths = [str(Path(p).expanduser().resolve()) for p in args.paths]
         res = rpc(
             {"op": "send_files", "peer": args.peer, "paths": abs_paths, "quiet": not args.notify},
             sock_path,
-            timeout=max(60.0, len(abs_paths) * 30.0),
+            timeout=max(70.0, len(abs_paths) * 30.0),
         )
-
     elif args.cmd == "publish":
         abs_media = [str(Path(p).expanduser().resolve()) for p in args.media]
         res = rpc(
@@ -127,13 +202,15 @@ def main() -> int:
                 },
             },
             sock_path,
-            timeout=max(60.0, len(abs_media) * 30.0),
+            timeout=max(75.0, len(abs_media) * 30.0),
         )
         pub = res.get("publish") or {}
-        if args.adb and pub.get("adbHint"):
-            import subprocess
-            print(pub["adbHint"])
-            rc = subprocess.call(pub["adbHint"], shell=True)
+        if args.adb and pub.get("status") == "need_adb_user":
+            argv = build_safe_adb_argv(args.target, args.user_id, args.title, args.body, args.url)
+            if argv is None:
+                print(f"Refusing unsafe adb target/user-id: target={args.target!r} user_id={args.user_id!r}", file=sys.stderr)
+                return 2
+            rc = subprocess.call(argv)
             if rc != 0:
                 return rc
 

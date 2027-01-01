@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -14,10 +17,13 @@ import (
 	"work.onecat.airsend/locales"
 )
 
-const peerReconnectGraceDuration = 2500 * time.Millisecond
+const (
+	peerReconnectGraceDuration = 2500 * time.Millisecond
+	outboxStorageKey           = "outbox_v1"
+)
 
 // sleepingPeer represents an explicitly trusted device that is currently offline
-// or suspended (e.g. backgrounded iPhone Air or locked Android phone) yet remains
+// or suspended (e.g. backgrounded iPhone or locked Android phone) yet remains
 // selectable so the user can drop items into the local outbox without dead buttons.
 type sleepingPeer struct {
 	HexID string
@@ -34,6 +40,8 @@ type outboxItem struct {
 	Kind        string   `json:"kind"` // "text" | "files"
 	Text        string   `json:"text,omitempty"`
 	Paths       []string `json:"paths,omitempty"`
+	Names       []string `json:"names,omitempty"` // optional logical relative names matching Paths
+	StageDir    string   `json:"stageDir,omitempty"`
 	Title       string   `json:"title"`
 	Size        int64    `json:"size,omitempty"`
 	At          int64    `json:"at"`
@@ -45,6 +53,88 @@ type failedTransferState struct {
 	Title  string
 	Reason string
 	Retry  func()
+}
+
+func (a *airApp) outboxStagingBaseDir() string {
+	base := a.cx.DataDir()
+	if base == "" {
+		base = a.tempDir
+	}
+	if base == "" {
+		return ""
+	}
+	return filepath.Join(base, "outbox-staging")
+}
+
+func (a *airApp) loadPersistedOutbox() {
+	raw, ok := a.cx.Storage().GetItem(outboxStorageKey)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return
+	}
+	var saved []outboxItem
+	if err := json.Unmarshal([]byte(raw), &saved); err != nil || len(saved) == 0 {
+		return
+	}
+	valid := make([]outboxItem, 0, len(saved))
+	for _, it := range saved {
+		if it.TargetHex == "" {
+			continue
+		}
+		switch it.Kind {
+		case "text":
+			if strings.TrimSpace(it.Text) != "" {
+				valid = append(valid, it)
+			}
+		case "files":
+			var keptPaths, keptNames []string
+			var size int64
+			for idx, p := range it.Paths {
+				st, err := os.Stat(p)
+				if err != nil {
+					continue
+				}
+				keptPaths = append(keptPaths, p)
+				if idx < len(it.Names) {
+					keptNames = append(keptNames, it.Names[idx])
+				}
+				if st.Mode().IsRegular() {
+					size += st.Size()
+				}
+			}
+			if len(keptPaths) > 0 {
+				it.Paths = keptPaths
+				if len(keptNames) == len(keptPaths) {
+					it.Names = keptNames
+				} else {
+					it.Names = nil
+				}
+				if size > 0 {
+					it.Size = size
+				}
+				valid = append(valid, it)
+			} else if it.StageDir != "" {
+				_ = os.RemoveAll(it.StageDir)
+			}
+		}
+	}
+	if len(valid) > 0 {
+		a.outbox.Set(valid)
+	}
+	if len(valid) != len(saved) {
+		a.persistOutbox(valid)
+	}
+}
+
+func (a *airApp) persistOutbox(items []outboxItem) {
+	if len(items) == 0 {
+		a.cx.Storage().RemoveItem(outboxStorageKey)
+		return
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		return
+	}
+	_ = a.cx.Storage().SetItem(outboxStorageKey, string(b))
 }
 
 func (a *airApp) reconnectingPeersTracked() []airpipe.PeerInfo {
@@ -81,7 +171,7 @@ func (a *airApp) isPeerReconnectingUntracked(hexID string) bool {
 	return ok
 }
 
-// visibleTrustedPeersTracked returns online trusted peers followed by peers inside
+// visibleTrustedPeersTracked returns online peers followed by trusted peers inside
 // the 2.5s reconnect grace window so top-bar pills never flicker on brief network hops.
 func (a *airApp) visibleTrustedPeersTracked() []airpipe.PeerInfo {
 	online := a.trustedPeersTracked()
@@ -175,7 +265,6 @@ func (a *airApp) resolveDormantTargetUntracked() (hexID, alias string, ok bool) 
 	}
 	sel := a.selectedHex.GetUntracked()
 	if sel != "" {
-		// Ensure it is not already online.
 		for _, p := range a.trustedPeersUntracked() {
 			if p.ID.Hex() == sel {
 				return "", "", false
@@ -225,6 +314,24 @@ func (a *airApp) hasDormantTargetTracked() bool {
 	return len(pr.TrustedPeers) == 1
 }
 
+func (a *airApp) bumpPeerGraceGen(hexID string) uint64 {
+	a.graceMu.Lock()
+	if a.peerGraceGen == nil {
+		a.peerGraceGen = make(map[string]uint64)
+	}
+	gen := a.graceGen.Add(1)
+	a.peerGraceGen[hexID] = gen
+	a.graceMu.Unlock()
+	return gen
+}
+
+func (a *airApp) isCurrentPeerGraceGen(hexID string, gen uint64) bool {
+	a.graceMu.Lock()
+	cur := a.peerGraceGen[hexID]
+	a.graceMu.Unlock()
+	return cur == gen
+}
+
 func (a *airApp) updateReconnectGrace(prevList, nextList []airpipe.PeerInfo) {
 	if a.offline {
 		return
@@ -241,6 +348,7 @@ func (a *airApp) updateReconnectGrace(prevList, nextList []airpipe.PeerInfo) {
 		nextGrace := make(map[string]airpipe.PeerInfo, len(curGrace))
 		for id, p := range curGrace {
 			if nextSet[id] {
+				a.bumpPeerGraceGen(id)
 				changed = true
 				continue
 			}
@@ -262,6 +370,7 @@ func (a *airApp) updateReconnectGrace(prevList, nextList []airpipe.PeerInfo) {
 			continue
 		}
 		dropped := p
+		gen := a.bumpPeerGraceGen(hexID)
 		a.reconnectingPeers.Update(func(m map[string]airpipe.PeerInfo) map[string]airpipe.PeerInfo {
 			next := make(map[string]airpipe.PeerInfo, len(m)+1)
 			for k, v := range m {
@@ -270,12 +379,10 @@ func (a *airApp) updateReconnectGrace(prevList, nextList []airpipe.PeerInfo) {
 			next[hexID] = dropped
 			return next
 		})
-		gen := a.graceGen.Add(1)
 		a.afterRoot(peerReconnectGraceDuration, func() {
-			if a.shuttingDown.Load() {
+			if a.shuttingDown.Load() || !a.isCurrentPeerGraceGen(hexID, gen) {
 				return
 			}
-			_ = gen
 			a.reconnectingPeers.Update(func(m map[string]airpipe.PeerInfo) map[string]airpipe.PeerInfo {
 				if _, exists := m[hexID]; !exists {
 					return m
@@ -292,6 +399,15 @@ func (a *airApp) updateReconnectGrace(prevList, nextList []airpipe.PeerInfo) {
 	}
 }
 
+func (a *airApp) appendAndPersistOutbox(item outboxItem) {
+	var snapshot []outboxItem
+	a.outbox.Update(func(cur []outboxItem) []outboxItem {
+		snapshot = append([]outboxItem{item}, cur...)
+		return snapshot
+	})
+	a.persistOutbox(snapshot)
+}
+
 func (a *airApp) enqueueOutboxText(targetHex, targetAlias, text string) {
 	item := outboxItem{
 		ID:          "ob-" + airpipe.RandomHex(6),
@@ -302,51 +418,223 @@ func (a *airApp) enqueueOutboxText(targetHex, targetAlias, text string) {
 		Title:       singleLinePreview(text, 48),
 		At:          time.Now().Unix(),
 	}
-	a.outbox.Update(func(cur []outboxItem) []outboxItem {
-		return append([]outboxItem{item}, cur...)
-	})
+	a.appendAndPersistOutbox(item)
 	a.haptic(core.HapticSuccess)
 	a.flashComposerSent()
+}
+
+func isEphemeralShareOrTempPath(p, tempDir string) bool {
+	sl := filepath.ToSlash(p)
+	if strings.Contains(sl, "/nsgo-shares/") || strings.Contains(sl, "/airsend-picked/") || strings.Contains(sl, "/Library/Caches/") || strings.Contains(sl, "/cache/") {
+		return true
+	}
+	if tempDir != "" && strings.HasPrefix(filepath.Clean(p), filepath.Clean(tempDir)) {
+		return true
+	}
+	return false
 }
 
 func (a *airApp) enqueueOutboxFiles(targetHex, targetAlias string, paths []string, totalSize int64) {
 	if len(paths) == 0 {
 		return
 	}
+	itemID := "ob-" + airpipe.RandomHex(6)
+	baseStage := a.outboxStagingBaseDir()
+	var stageDir string
+	stagedPaths := make([]string, 0, len(paths))
+	for idx, src := range paths {
+		if isEphemeralShareOrTempPath(src, a.tempDir) && baseStage != "" {
+			if stageDir == "" {
+				stageDir = filepath.Join(baseStage, itemID)
+				_ = os.MkdirAll(stageDir, 0o700)
+			}
+			dst := filepath.Join(stageDir, fmt.Sprintf("%03d_%s", idx, filepath.Base(src)))
+			if err := copyFileContents(src, dst); err == nil {
+				stagedPaths = append(stagedPaths, dst)
+				continue
+			}
+		}
+		stagedPaths = append(stagedPaths, src)
+	}
 	title := filepath.Base(paths[0])
 	if len(paths) > 1 {
 		title = locales.BatchFilesTitle(a.cx, title, fmt.Sprintf("%d", len(paths)))
 	}
 	item := outboxItem{
-		ID:          "ob-" + airpipe.RandomHex(6),
+		ID:          itemID,
 		TargetHex:   targetHex,
 		TargetAlias: targetAlias,
 		Kind:        "files",
-		Paths:       slices.Clone(paths),
+		Paths:       stagedPaths,
+		StageDir:    stageDir,
 		Title:       title,
 		Size:        totalSize,
 		At:          time.Now().Unix(),
 	}
-	a.outbox.Update(func(cur []outboxItem) []outboxItem {
-		return append([]outboxItem{item}, cur...)
-	})
+	a.appendAndPersistOutbox(item)
 	a.haptic(core.HapticSuccess)
 	a.flashComposerSent()
+}
+
+// enqueueOutboxOutgoingFiles stages arbitrary OutgoingFiles (from PickFiles, PickDirectories,
+// clipboard image/files, or mobile Share sheets) into durable outbox storage for a sleeping peer.
+func (a *airApp) enqueueOutboxOutgoingFiles(targetHex, targetAlias string, files []airpipe.OutgoingFile, localPaths []string, onStaged func()) {
+	if len(files) == 0 {
+		if onStaged != nil {
+			onStaged()
+		}
+		return
+	}
+	// Fast path when all files are already backed by non-ephemeral local disk paths with flat names.
+	if len(localPaths) == len(files) {
+		allStable := true
+		var total int64
+		for i, p := range localPaths {
+			if p == "" || isEphemeralShareOrTempPath(p, a.tempDir) || strings.Contains(filepath.ToSlash(files[i].Name), "/") {
+				allStable = false
+				break
+			}
+			total += max(files[i].Size, 0)
+		}
+		if allStable {
+			a.enqueueOutboxFiles(targetHex, targetAlias, localPaths, total)
+			if onStaged != nil {
+				onStaged()
+			}
+			return
+		}
+	}
+
+	go func() {
+		itemID := "ob-" + airpipe.RandomHex(6)
+		baseStage := a.outboxStagingBaseDir()
+		if baseStage == "" {
+			baseStage = filepath.Join(os.TempDir(), "airsend-outbox")
+		}
+		stageDir := filepath.Join(baseStage, itemID)
+		if err := os.MkdirAll(stageDir, 0o700); err != nil {
+			if onStaged != nil {
+				a.cx.Post(onStaged)
+			}
+			return
+		}
+		var stagedPaths, logicalNames []string
+		var totalSize int64
+		for idx, f := range files {
+			if f.Open == nil {
+				continue
+			}
+			rel, err := airpipe.SafeRelativePath(f.Name)
+			if err != nil || rel == "" {
+				rel = fmt.Sprintf("file_%03d", idx)
+			}
+			dst := filepath.Join(stageDir, fmt.Sprintf("%03d", idx), filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+				continue
+			}
+			rc, err := f.Open()
+			if err != nil {
+				continue
+			}
+			wf, werr := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+			if werr != nil {
+				_ = rc.Close()
+				continue
+			}
+			n, cerr := io.Copy(wf, rc)
+			_ = wf.Close()
+			_ = rc.Close()
+			if f.OnAck != nil {
+				// Release picker/share temporary copy once safely staged in outbox
+				f.OnAck()
+			}
+			if cerr != nil {
+				_ = os.Remove(dst)
+				continue
+			}
+			if f.ModUnix > 0 {
+				mt := time.Unix(f.ModUnix, 0)
+				_ = os.Chtimes(dst, mt, mt)
+			}
+			stagedPaths = append(stagedPaths, dst)
+			logicalNames = append(logicalNames, rel)
+			totalSize += n
+		}
+		a.cx.Post(func() {
+			if len(stagedPaths) == 0 {
+				_ = os.RemoveAll(stageDir)
+				if onStaged != nil {
+					onStaged()
+				}
+				return
+			}
+			title := filepath.Base(logicalNames[0])
+			if len(logicalNames) > 1 {
+				title = locales.BatchFilesTitle(a.cx, title, fmt.Sprintf("%d", len(logicalNames)))
+			}
+			a.appendAndPersistOutbox(outboxItem{
+				ID:          itemID,
+				TargetHex:   targetHex,
+				TargetAlias: targetAlias,
+				Kind:        "files",
+				Paths:       stagedPaths,
+				Names:       logicalNames,
+				StageDir:    stageDir,
+				Title:       title,
+				Size:        totalSize,
+				At:          time.Now().Unix(),
+			})
+			a.haptic(core.HapticSuccess)
+			a.flashComposerSent()
+			if onStaged != nil {
+				onStaged()
+			}
+		})
+	}()
+}
+
+func copyFileContents(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, cerr := io.Copy(out, in)
+	if closeErr := out.Close(); cerr == nil {
+		cerr = closeErr
+	}
+	if cerr != nil {
+		_ = os.Remove(dst)
+	}
+	return cerr
 }
 
 func (a *airApp) cancelOutboxItem(id string) {
 	if id == "" {
 		return
 	}
+	var removedStage string
+	var snapshot []outboxItem
 	a.outbox.Update(func(cur []outboxItem) []outboxItem {
 		next := make([]outboxItem, 0, len(cur))
 		for _, it := range cur {
-			if it.ID != id {
-				next = append(next, it)
+			if it.ID == id {
+				removedStage = it.StageDir
+				continue
 			}
+			next = append(next, it)
 		}
+		snapshot = next
 		return next
 	})
+	a.persistOutbox(snapshot)
+	if removedStage != "" {
+		go func(dir string) { _ = os.RemoveAll(dir) }(removedStage)
+	}
 	a.haptic(core.HapticSelection)
 }
 
@@ -360,8 +648,10 @@ func (a *airApp) flushOutboxForOnlinePeers(list []airpipe.PeerInfo) {
 	}
 	onlineByHex := make(map[string]airpipe.PeerInfo, len(list))
 	for _, p := range list {
-		// Wait until peer either doesn't advertise trust info (legacy) or explicitly trusts us.
-		if p.HasTrustInfo && !p.TrustsMe {
+		// Hold in outbox only when the remote receiver explicitly paused incoming transfers;
+		// if the peer hasn't trusted us back yet (!p.TrustsMe), delivering via explicit targetID
+		// cleanly negotiates a 1-tap FrameTransferOffer instead of deadlocking forever.
+		if !p.AutoAccept {
 			continue
 		}
 		onlineByHex[p.ID.Hex()] = p
@@ -382,6 +672,8 @@ func (a *airApp) flushOutboxForOnlinePeers(list []airpipe.PeerInfo) {
 		return
 	}
 	a.outbox.Set(remaining)
+	a.persistOutbox(remaining)
+
 	// Deliver in chronological FIFO order (oldest first).
 	for i := len(ready) - 1; i >= 0; i-- {
 		it := ready[i]
@@ -390,7 +682,43 @@ func (a *airApp) flushOutboxForOnlinePeers(list []airpipe.PeerInfo) {
 		case "text":
 			a.pushTextToTarget(peer.ID, peer.Alias, it.Text, true, false)
 		case "files":
-			a.sendLocalPathsToTarget(peer.ID, peer.Alias, it.Paths)
+			if len(it.Names) == len(it.Paths) && len(it.Paths) > 0 {
+				stageDir := it.StageDir
+				out := make([]airpipe.OutgoingFile, 0, len(it.Paths))
+				validPaths := make([]string, 0, len(it.Paths))
+				for idx, p := range it.Paths {
+					st, err := os.Stat(p)
+					if err != nil || !st.Mode().IsRegular() {
+						continue
+					}
+					fp := p
+					logical := it.Names[idx]
+					validPaths = append(validPaths, fp)
+					out = append(out, airpipe.OutgoingFile{
+						Name:    logical,
+						Size:    st.Size(),
+						ModUnix: st.ModTime().Unix(),
+						MIME:    airpipe.GuessMIME(logical),
+						Open:    func() (io.ReadCloser, error) { return os.Open(fp) },
+					})
+				}
+				if len(out) > 0 {
+					a.sendOutgoingFilesToTarget(peer.ID, peer.Alias, out, slices.Clone(validPaths), func() {
+						if stageDir != "" {
+							go func(dir string) { _ = os.RemoveAll(dir) }(stageDir)
+						}
+					})
+				} else if stageDir != "" {
+					go func(dir string) { _ = os.RemoveAll(dir) }(stageDir)
+				}
+			} else {
+				stageDir := it.StageDir
+				a.sendLocalPathsToTargetWithDone(peer.ID, peer.Alias, it.Paths, false, false, func() {
+					if stageDir != "" {
+						go func(dir string) { _ = os.RemoveAll(dir) }(stageDir)
+					}
+				})
+			}
 		}
 	}
 }

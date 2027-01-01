@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/color"
@@ -29,13 +30,15 @@ import (
 
 const (
 	thumbMaxEdge       = 240
-	maxThumbSourceSize = 32 << 20
-	maxThumbCacheFiles = 60
+	maxThumbSourceSize = 48 << 20
+	maxThumbCacheFiles = 160
 )
 
 type feedChild struct {
 	Title     string `json:"title"`
 	Path      string `json:"path,omitempty"`
+	URI       string `json:"uri,omitempty"`
+	AssetID   string `json:"assetId,omitempty"`
 	ThumbPath string `json:"thumbPath,omitempty"`
 	Kind      string `json:"kind"`
 	Size      int64  `json:"size,omitempty"`
@@ -101,34 +104,58 @@ func (a *airApp) thumbCacheDir() string {
 	return dir
 }
 
-// generateImageThumbnail decodes standard image bytes (JPEG/PNG/GIF) and writes
-// a lightweight JPEG preview into cacheDir so recent feed thumbnails survive
-// mobile sandbox cleanup after Gallery import.
+// decodeImageNativeOrStd decodes HEIC, ProRAW/DNG, WebP, AVIF, JPEG, PNG, and GIF
+// using NSGo's OS-native decoder first (Apple ImageIO with EXIF orientation, Windows WIC,
+// Linux glycin/gdk), falling back to Go's standard image.Decode.
+func decodeImageNativeOrStd(srcPath string, raw []byte) (image.Image, error) {
+	return decodeImageNativeOrStdWithMaxEdge(srcPath, raw, 0)
+}
+
+func decodeImageNativeOrStdWithMaxEdge(srcPath string, raw []byte, maxEdge int) (image.Image, error) {
+	opts := core.DecodeImageOptions{MaxEdge: maxEdge}
+	if len(raw) > 0 {
+		if dec, err := core.DecodeImage(context.Background(), raw, opts); err == nil && dec.Image != nil {
+			return dec.Image, nil
+		}
+		if img, _, err := image.Decode(bytes.NewReader(raw)); err == nil && img != nil {
+			return img, nil
+		}
+	}
+	if srcPath != "" {
+		st, err := os.Stat(srcPath)
+		if err != nil || !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > maxThumbSourceSize {
+			return nil, fmt.Errorf("invalid image source")
+		}
+		if dec, err := core.DecodeImageFile(context.Background(), srcPath, opts); err == nil && dec.Image != nil {
+			return dec.Image, nil
+		}
+		b, err := os.ReadFile(srcPath)
+		if err != nil || len(b) == 0 {
+			return nil, err
+		}
+		if dec, err := core.DecodeImage(context.Background(), b, opts); err == nil && dec.Image != nil {
+			return dec.Image, nil
+		}
+		img, _, err := image.Decode(bytes.NewReader(b))
+		return img, err
+	}
+	return nil, fmt.Errorf("empty image data")
+}
+
+// generateImageThumbnail decodes any OS-supported image (including HEIC, RAW/DNG, WebP, JPEG, PNG)
+// and writes a compact JPEG preview into cacheDir so recent feed thumbnails and multi-photo
+// collages survive mobile sandbox cleanup after Gallery/SAF import.
 func generateImageThumbnail(cacheDir, srcPath string, raw []byte) string {
 	if cacheDir == "" {
 		return ""
 	}
-	if len(raw) == 0 && srcPath != "" {
-		st, err := os.Stat(srcPath)
-		if err != nil || !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > maxThumbSourceSize {
-			return ""
-		}
-		b, err := os.ReadFile(srcPath)
-		if err != nil || len(b) == 0 {
-			return ""
-		}
-		raw = b
-	}
-	if len(raw) == 0 {
-		return ""
-	}
-	img, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
+	img, err := decodeImageNativeOrStdWithMaxEdge(srcPath, raw, thumbMaxEdge)
+	if err != nil || img == nil {
 		return ""
 	}
 	scaled := scaleImageMaxEdge(img, thumbMaxEdge)
 	var out bytes.Buffer
-	if err := jpeg.Encode(&out, scaled, &jpeg.Options{Quality: 78}); err != nil {
+	if err := jpeg.Encode(&out, scaled, &jpeg.Options{Quality: 80}); err != nil {
 		return ""
 	}
 	_ = os.MkdirAll(cacheDir, 0o755)
@@ -208,17 +235,97 @@ func (a *airApp) attachThumbnailAsync(feedID, srcPath string, raw []byte) {
 			return
 		}
 		a.cx.Post(func() {
-			cur := a.feed.GetUntracked()
-			for i, it := range cur {
-				if it.ID == feedID {
-					next := slices.Clone(cur)
-					next[i].ThumbPath = thumb
-					a.feed.Set(next)
-					return
+			a.updateFeedThumb(feedID, srcPath, thumb)
+		})
+	}()
+}
+
+// attachBatchThumbnailsAsync generates up to 4 persistent collage thumbnails for a multi-file
+// batch before mobile Gallery/SAF cleanup removes sandbox files.
+func (a *airApp) attachBatchThumbnailsAsync(feedID string, imagePaths []string, onReady func()) {
+	if feedID == "" || len(imagePaths) == 0 {
+		if onReady != nil {
+			onReady()
+		}
+		return
+	}
+	cacheDir := a.thumbCacheDir()
+	limit := min(len(imagePaths), 4)
+	targets := slices.Clone(imagePaths[:limit])
+	go func() {
+		generated := make(map[string]string, len(targets))
+		var firstThumb string
+		for _, p := range targets {
+			if p == "" {
+				continue
+			}
+			if th := generateImageThumbnail(cacheDir, p, nil); th != "" {
+				generated[p] = th
+				if firstThumb == "" {
+					firstThumb = th
 				}
+			}
+		}
+		a.cx.Post(func() {
+			if len(generated) > 0 {
+				cur := a.feed.GetUntracked()
+				changed := false
+				next := slices.Clone(cur)
+				for i := range next {
+					if next[i].ID != feedID {
+						continue
+					}
+					if next[i].ThumbPath == "" && firstThumb != "" {
+						next[i].ThumbPath = firstThumb
+						changed = true
+					}
+					if len(next[i].BatchChildren) > 0 {
+						chCopy := slices.Clone(next[i].BatchChildren)
+						for j := range chCopy {
+							if th, ok := generated[chCopy[j].Path]; ok && chCopy[j].ThumbPath == "" {
+								chCopy[j].ThumbPath = th
+								changed = true
+							}
+						}
+						next[i].BatchChildren = chCopy
+					}
+					break
+				}
+				if changed {
+					a.feed.Set(next)
+					a.persistFeed()
+				}
+			}
+			if onReady != nil {
+				onReady()
 			}
 		})
 	}()
+}
+
+func (a *airApp) updateFeedThumb(feedID, matchPath, thumb string) {
+	cur := a.feed.GetUntracked()
+	for i, it := range cur {
+		if it.ID != feedID {
+			continue
+		}
+		next := slices.Clone(cur)
+		if next[i].ThumbPath == "" {
+			next[i].ThumbPath = thumb
+		}
+		if matchPath != "" && len(next[i].BatchChildren) > 0 {
+			ch := slices.Clone(next[i].BatchChildren)
+			for j := range ch {
+				if ch[j].Path == matchPath && ch[j].ThumbPath == "" {
+					ch[j].ThumbPath = thumb
+				}
+			}
+			next[i].BatchChildren = ch
+		}
+		a.feed.Set(next)
+		a.persistFeed()
+		return
+	}
 }
 
 func commonParentDir(paths []string) string {
@@ -253,13 +360,15 @@ func (a *airApp) openFeedURL(u string) {
 }
 
 // isExecutableOrInstallerPath identifies installers, scripts, and executables
-// that must never be auto-launched on click; on desktop they are revealed in
-// Finder / Explorer instead.
+// that must never be auto-launched on desktop click; on desktop they are revealed
+// in Finder / Explorer / File Manager instead.
 func isExecutableOrInstallerPath(path string) bool {
 	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(path)))
 	switch ext {
-	case ".dmg", ".pkg", ".app", ".apk", ".exe", ".msi", ".msix",
-		".bat", ".cmd", ".sh", ".command", ".ps1", ".vbs", ".scr", ".jar":
+	case ".dmg", ".pkg", ".app", ".apk", ".exe", ".msi", ".msix", ".appx", ".appxbundle", ".msixbundle",
+		".bat", ".cmd", ".com", ".pif", ".hta", ".js", ".jse", ".wsf", ".wsh", ".reg", ".cpl", ".lnk", ".url",
+		".sh", ".bash", ".zsh", ".command", ".ps1", ".psm1", ".vbs", ".vbe", ".scr", ".jar",
+		".appimage", ".deb", ".rpm", ".flatpakref", ".run", ".bin", ".desktop":
 		return true
 	default:
 		return false
@@ -319,7 +428,6 @@ func resolveFeedThumbPath(item feedItem) string {
 		if hasLocalFile(item.ThumbPath) {
 			return item.ThumbPath
 		}
-		return ""
 	}
 	if isImageFeedItem(item) && item.Path != "" && hasLocalFile(item.Path) {
 		return item.Path
@@ -336,6 +444,8 @@ func feedItemEqual(a, b feedItem) bool {
 		a.Text == b.Text &&
 		a.URL == b.URL &&
 		a.Path == b.Path &&
+		a.URI == b.URI &&
+		a.AssetID == b.AssetID &&
 		a.ThumbPath == b.ThumbPath &&
 		a.Size == b.Size &&
 		a.At == b.At &&
@@ -348,36 +458,122 @@ func feedItemEqual(a, b feedItem) bool {
 // canManualSaveToGallery reports whether an incoming media item still has a local
 // file on disk and has not already been auto-saved into the system gallery.
 func (a *airApp) canManualSaveToGallery(item feedItem) bool {
-	if item.Direction != "in" || !hasLocalFile(item.Path) {
+	if item.Direction != "in" || item.AssetID != "" || strings.HasPrefix(item.URI, "content://media/") {
+		return false
+	}
+	if !hasLocalFile(item.Path) {
 		return false
 	}
 	return !a.prefs.Get().saveMediaToGalleryEnabled()
 }
 
+func hasAccessibleFeedFile(path, uri, assetID string) bool {
+	return hasLocalFile(path) || uri != "" || assetID != ""
+}
+
 func (a *airApp) openLocalFileOrDir(path string) {
-	if path == "" {
+	a.openFeedFileRef(path, "", "", filepath.Base(path))
+}
+
+func (a *airApp) openFeedFileRef(path, uri, assetID, title string) {
+	if path == "" && uri == "" && assetID == "" {
 		return
 	}
 	a.haptic(core.HapticSelection)
-	if desktop.IsAvailable(a.cx) && isExecutableOrInstallerPath(path) {
-		desktop.RevealFile(a.cx, path, nil)
-		a.toaster.Show(ui.ToastContent{
-			Type:  ui.ToastInfo,
-			Title: locales.ExecRevealOnlyToast(a.cx, filepath.Base(path)),
-		})
-		return
-	}
-	if st, err := os.Stat(path); err == nil && st.IsDir() {
-		if desktop.IsAvailable(a.cx) {
+
+	if desktop.IsAvailable(a.cx) && path != "" {
+		if isExecutableOrInstallerPath(path) {
 			desktop.RevealFile(a.cx, path, nil)
+			a.toaster.Show(ui.ToastContent{
+				Type:  ui.ToastInfo,
+				Title: locales.ExecRevealOnlyToast(a.cx, filepath.Base(path)),
+			})
+			return
+		}
+		if st, err := os.Stat(path); err == nil && st.IsDir() {
+			a.cx.OpenFile(core.SharedFile{Path: path}, nil)
 			return
 		}
 	}
-	a.cx.OpenFile(core.SharedFile{Path: path}, func(opened bool, err error) {
-		if (!opened || err != nil) && !desktop.IsAvailable(a.cx) {
-			if st, serr := os.Stat(path); serr == nil && st.Mode().IsRegular() {
-				a.cx.Share(core.ShareOptions{Files: []core.SharedFile{{Path: path, Name: filepath.Base(path)}}}, nil)
+
+	// Android APK package installation support
+	nameForExt := title
+	if nameForExt == "" {
+		nameForExt = path
+	}
+	if a.cx.Env().OS() == core.OSAndroid && strings.EqualFold(filepath.Ext(strings.TrimSpace(nameForExt)), ".apk") {
+		sf := core.SharedFile{Path: path, URI: uri, Name: filepath.Base(nameForExt), MIME: "application/vnd.android.package-archive"}
+		if hasLocalFile(sf.Path) {
+			a.cx.InstallPackage(sf.Path, func(started bool, err error) {
+				if !started || err != nil {
+					a.cx.OpenFile(sf, nil)
+				}
+			})
+			return
+		}
+		sf.Path = ""
+		if sf.URI != "" && a.cx.HasHost() {
+			a.cx.CallHost("media.export_uri", map[string]any{"uri": sf.URI, "name": sf.Name}, func(resp any, err error) {
+				a.cx.Post(func() {
+					var expPath string
+					if err == nil {
+						if m, ok := resp.(map[string]any); ok {
+							expPath, _ = m["path"].(string)
+						}
+					}
+					if expPath != "" {
+						a.cx.InstallPackage(expPath, func(started bool, ierr error) {
+							if !started || ierr != nil {
+								a.cx.OpenFile(sf, nil)
+							}
+						})
+						return
+					}
+					a.cx.OpenFile(sf, nil)
+				})
+			})
+			return
+		}
+		a.cx.OpenFile(sf, nil)
+		return
+	}
+
+	// iOS PhotoKit asset fallback when sandbox original was reclaimed after gallery import
+	if !hasLocalFile(path) && uri == "" && assetID != "" && a.cx.Env().OS() == core.OSIOS {
+		go func() {
+			exported := exportRecentPhotoByID(assetID, a.tempDir)
+			if len(exported) == 0 {
+				return
 			}
+			expPath := exported[0].Path
+			a.cx.Post(func() {
+				a.cx.OpenFile(core.SharedFile{Path: expPath, Name: exported[0].Name, MIME: exported[0].MIME}, nil)
+			})
+		}()
+		return
+	}
+
+	sf := core.SharedFile{
+		Name: title,
+		MIME: airpipe.GuessMIME(nameForExt),
+	}
+	if hasLocalFile(path) {
+		sf.Path = path
+		if sf.Name == "" {
+			sf.Name = filepath.Base(path)
+		}
+	} else if uri != "" {
+		sf.URI = uri
+	} else if path != "" {
+		if st, err := os.Stat(path); err == nil && st.IsDir() {
+			sf.Path = path
+		} else {
+			return
+		}
+	}
+	a.cx.OpenFile(sf, func(opened bool, err error) {
+		if (!opened || err != nil) && !desktop.IsAvailable(a.cx) && (sf.Path != "" || sf.URI != "") {
+			a.cx.Share(core.ShareOptions{Files: []core.SharedFile{sf}}, nil)
 		}
 	})
 }
@@ -406,20 +602,31 @@ func (a *airApp) activateFeedItem(item feedItem) {
 		}
 		a.copyFeedItem(item)
 	case isImageFeedItem(item):
-		if item.Path != "" || item.ThumbPath != "" {
+		if desktop.IsAvailable(a.cx) {
+			if desktop.CanQuickLook(a.cx) && hasLocalFile(item.Path) {
+				a.haptic(core.HapticSelection)
+				desktop.QuickLook(a.cx, []string{item.Path}, 0)
+				return
+			}
+			if hasLocalFile(item.Path) {
+				a.openLocalFileOrDir(item.Path)
+				return
+			}
+			if hasLocalFile(item.ThumbPath) {
+				a.openLocalFileOrDir(item.ThumbPath)
+				return
+			}
+		}
+		if hasLocalFile(item.Path) || hasLocalFile(item.ThumbPath) || item.URI != "" || item.AssetID != "" {
 			a.haptic(core.HapticSelection)
 			copied := item
 			a.previewItem.Set(&copied)
 			return
 		}
 	case isVideoFeedItem(item):
-		if item.Path != "" {
-			a.openLocalFileOrDir(item.Path)
-		}
-	case item.Path != "":
-		if desktop.IsAvailable(a.cx) {
-			a.openLocalFileOrDir(item.Path)
-		}
+		a.openFeedFileRef(item.Path, item.URI, item.AssetID, item.Title)
+	case item.Path != "" || item.URI != "" || item.AssetID != "":
+		a.openFeedFileRef(item.Path, item.URI, item.AssetID, item.Title)
 	}
 }
 
@@ -460,6 +667,11 @@ func (a *airApp) saveDeviceAlias() {
 }
 
 func (a *airApp) connectManualAddress() {
+	if a.offline || a.currentBus() == nil {
+		a.haptic(core.HapticWarning)
+		a.toaster.Show(ui.ToastContent{Type: ui.ToastWarning, Title: locales.ErrFailed(a.cx)})
+		return
+	}
 	raw := strings.TrimSpace(a.manualAddrDraft.GetUntracked())
 	host, port, ok := parseManualEndpoint(raw)
 	if !ok {

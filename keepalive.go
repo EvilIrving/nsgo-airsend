@@ -75,14 +75,22 @@ func (a *airApp) setupBackgroundAndPermissions() {
 		switch life {
 		case core.LifecycleActive:
 			a.keepAlive.iosLease.Release()
+			a.setAndroidMulticastLock(true)
 			if wasBackground {
 				a.refreshPermissionStates()
+				a.refreshRecentPhotos()
 				if b := a.currentBus(); b != nil {
 					b.RoamNow()
 				}
 			}
 			a.syncAndroidResidentService()
-		case core.LifecycleInactive, core.LifecycleBackground:
+		case core.LifecycleInactive:
+			// Transient UI interruptions (Control Center, Notification Center, permission dialogs,
+			// iPad Split View resize) must NEVER suspend active foreground sockets!
+		case core.LifecycleBackground:
+			if !a.prefs.GetUntracked().KeepRunning {
+				a.setAndroidMulticastLock(false)
+			}
 			if cx.Env().OS() == core.OSIOS {
 				a.keepAlive.iosLease.Acquire(func() {
 					if b := a.currentBus(); b != nil {
@@ -256,7 +264,29 @@ func (a *airApp) syncAndroidResidentService() {
 	}()
 }
 
+func (a *airApp) setAndroidMulticastLock(hold bool) {
+	if a.offline || !isAndroidRuntime(a.cx) || !a.cx.HasHost() {
+		return
+	}
+	a.cx.CallHost("multicast.lock", map[string]any{"hold": hold}, nil)
+}
+
+func (a *airApp) openAndroidNotificationSettings() {
+	if a.offline || !isAndroidRuntime(a.cx) {
+		return
+	}
+	a.haptic(core.HapticSelection)
+	if a.cx.HasHost() {
+		a.cx.CallHost("bg.permissions", map[string]any{"action": "open_notifications"}, func(_ any, _ error) {
+			a.refreshPermissionStates()
+		})
+		return
+	}
+	a.cx.OpenPermissionSettings(core.PermissionNotifications, nil)
+}
+
 func (a *airApp) stopAndroidResidentService() {
+	a.setAndroidMulticastLock(core.Untracked(a.cx, a.cx.Env().Lifecycle) == core.LifecycleActive)
 	a.keepAlive.mu.Lock()
 	cur := a.keepAlive.androidSync
 	a.keepAlive.androidSync = nil
@@ -268,9 +298,13 @@ func (a *airApp) stopAndroidResidentService() {
 
 func (a *airApp) buildAndroidForegroundNote() mobile.DataSyncNotification {
 	if tr := a.transferring.GetUntracked(); tr != nil {
+		body := locales.ReceivingProgress(a.cx, tr.Name, fmt.Sprintf("%d", tr.Percent))
+		if tr.Outgoing {
+			body = locales.SendingProgress(a.cx, tr.Name, fmt.Sprintf("%d", tr.Percent))
+		}
 		return mobile.DataSyncNotification{
 			Title:   locales.AppName(a.cx),
-			Body:    locales.SendingProgress(a.cx, tr.Name, fmt.Sprintf("%d", tr.Percent)),
+			Body:    body,
 			Current: int64(tr.Percent),
 			Total:   100,
 		}

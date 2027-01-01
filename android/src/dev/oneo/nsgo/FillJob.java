@@ -2,6 +2,7 @@ package dev.oneo.nsgo;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** One pending auto-fill job shared between the host handler and the accessibility service. */
@@ -16,6 +17,7 @@ final class FillJob {
     final List<String> bodyHints;
     final List<String> titleIds;
     final List<String> bodyIds;
+    final List<String> stopBefore;
     final long deadline;
     boolean titleFilled;
     boolean bodyFilled;
@@ -32,11 +34,11 @@ final class FillJob {
         this.bodyHints = strings(rules, "bodyHints");
         this.titleIds = strings(rules, "titleIds");
         this.bodyIds = strings(rules, "bodyIds");
+        this.stopBefore = strings(rules, "stopBefore");
         this.deadline = System.currentTimeMillis() + 20_000;
     }
 
     String bodyForFill() {
-        if ("xhs".equals(target)) return body == null ? "" : body.trim();
         return bodyWithTags();
     }
 
@@ -64,7 +66,7 @@ final class FillJob {
         Object v = rules.get(key);
         if (v instanceof List<?> list) {
             for (Object item : list) {
-                if (item != null) out.add(item.toString().toLowerCase());
+                if (item != null) out.add(item.toString().toLowerCase(Locale.ROOT));
             }
         }
         return out;

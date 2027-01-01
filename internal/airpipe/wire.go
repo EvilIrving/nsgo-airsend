@@ -209,6 +209,7 @@ type HelloPayload struct {
 	Platform   string   `json:"platform"`
 	ListenPort int      `json:"port"`
 	Endpoints  []string `json:"endpoints,omitempty"`  // v3: self physical LAN + overlay/Tailnet/ULA "host:port" addresses
+	AutoAccept *bool    `json:"autoAccept,omitempty"` // v3.1: whether receiver is currently accepting incoming items
 	TrustsPeer *bool    `json:"trustsPeer,omitempty"` // v3.1: whether sender currently trusts receiver (enables single-side trust request)
 }
 

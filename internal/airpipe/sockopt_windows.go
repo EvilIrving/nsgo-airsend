@@ -5,16 +5,12 @@ package airpipe
 import "syscall"
 
 func udpSocketControl(_, _ string, c syscall.RawConn) error {
-	var out error
-	if err := c.Control(func(fd uintptr) {
+	// Do NOT set SO_REUSEADDR on Windows UDP discovery sockets: on WinSock,
+	// SO_REUSEADDR permits another local process to bind the same UDP port
+	// and intercept discovery beacons. radar.Start() already falls back to :0
+	// cleanly when :53319 is occupied.
+	return c.Control(func(fd uintptr) {
 		h := syscall.Handle(fd)
-		if err := syscall.SetsockoptInt(h, syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1); err != nil {
-			out = err
-			return
-		}
 		_ = syscall.SetsockoptInt(h, syscall.SOL_SOCKET, syscall.SO_BROADCAST, 1)
-	}); err != nil {
-		return err
-	}
-	return out
+	})
 }

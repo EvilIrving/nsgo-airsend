@@ -36,8 +36,9 @@ func ExtractMotionPhotoVideo(r io.ReaderAt, totalSize int64) (videoOffset int64,
 		return 0, 0, false
 	}
 
-	// 1. Read up to the first 128 KiB to inspect XMP metadata packets (`<x:xmpmeta ... </x:xmpmeta>`)
-	headLen := int64(128 << 10)
+	// 1. Read up to the first 512 KiB to inspect XMP metadata packets (`<x:xmpmeta ... </x:xmpmeta>`),
+	// covering UltraHDR GainMap headers as well as standard JPEG APP1 / HEIF meta boxes.
+	headLen := int64(512 << 10)
 	if totalSize < headLen {
 		headLen = totalSize
 	}
@@ -45,29 +46,36 @@ func ExtractMotionPhotoVideo(r io.ReaderAt, totalSize int64) (videoOffset int64,
 	n, _ := r.ReadAt(head, 0)
 	head = head[:n]
 
-	if tailBytes := parseXMPMotionTailLength(head); tailBytes > 32 && tailBytes < totalSize-64 {
-		candOff := totalSize - tailBytes
-		if candOff >= 0 && hasISOBMFFHeaderAt(r, candOff) {
-			cleanLen := measureCleanISOBMFFSpan(r, candOff, totalSize)
-			if cleanLen <= 0 {
-				cleanLen = totalSize - candOff
+	tryXMP := func(buf []byte) (int64, int64, bool) {
+		if tailBytes := parseXMPMotionTailLength(buf); tailBytes > 32 && tailBytes < totalSize-64 {
+			candOff := totalSize - tailBytes
+			if candOff >= 0 && hasISOBMFFHeaderAt(r, candOff) {
+				cleanLen := measureCleanISOBMFFSpan(r, candOff, totalSize)
+				if cleanLen <= 0 {
+					cleanLen = totalSize - candOff
+				}
+				if cleanLen > 32 {
+					return candOff, cleanLen, true
+				}
 			}
-			if cleanLen > 32 {
-				return candOff, cleanLen, true
-			}
-		}
-		// Small alignment probe around candOff to tolerate minor vendor XMP padding discrepancies
-		for delta := int64(-128); delta <= 128; delta++ {
-			probe := candOff + delta
-			if probe > 32 && probe+32 < totalSize && hasISOBMFFHeaderAt(r, probe) {
-				if span := measureCleanISOBMFFSpan(r, probe, totalSize); span > 32 {
-					return probe, span, true
+			// Small alignment probe around candOff to tolerate minor vendor XMP padding discrepancies
+			for delta := int64(-128); delta <= 128; delta++ {
+				probe := candOff + delta
+				if probe > 32 && probe+32 < totalSize && hasISOBMFFHeaderAt(r, probe) {
+					if span := measureCleanISOBMFFSpan(r, probe, totalSize); span > 32 {
+						return probe, span, true
+					}
 				}
 			}
 		}
+		return 0, 0, false
 	}
 
-	// 2. Check Samsung One UI SEF `MotionPhoto_Data` marker inside the last 16 MiB (or file size if smaller)
+	if off, sz, ok := tryXMP(head); ok {
+		return off, sz, true
+	}
+
+	// 2. Check Samsung One UI SEF `MotionPhoto_Data` marker AND trailing HEIF XMP boxes inside the last 16 MiB
 	scanWin := int64(16 << 20)
 	if totalSize < scanWin {
 		scanWin = totalSize
@@ -76,6 +84,12 @@ func ExtractMotionPhotoVideo(r io.ReaderAt, totalSize int64) (videoOffset int64,
 	tail := make([]byte, scanWin)
 	tn, _ := r.ReadAt(tail, scanStart)
 	tail = tail[:tn]
+
+	if scanStart > 0 {
+		if off, sz, ok := tryXMP(tail); ok {
+			return off, sz, true
+		}
+	}
 
 	const sefMarker = "MotionPhoto_Data"
 	if idx := bytes.Index(tail, []byte(sefMarker)); idx >= 0 {
@@ -184,6 +198,7 @@ var (
 	reContainerItemElem = regexp.MustCompile(`(?s)<Container:Item\b[^>]*?(?:/>|>.*?</Container:Item>)|<rdf:li\b[^>]*?>.*?</rdf:li>`)
 	reItemSemantic      = regexp.MustCompile(`(?s)Item:Semantic\s*=\s*["']([^"']+)["']|<Item:Semantic>\s*([^<\s]+)\s*</Item:Semantic>`)
 	reItemLength        = regexp.MustCompile(`(?s)Item:Length\s*=\s*["'](\d+)["']|<Item:Length>\s*(\d+)\s*</Item:Length>`)
+	reItemPadding       = regexp.MustCompile(`(?s)Item:Padding\s*=\s*["'](\d+)["']|<Item:Padding>\s*(\d+)\s*</Item:Padding>`)
 )
 
 func parseXMPMotionTailLength(head []byte) int64 {
@@ -218,9 +233,13 @@ func parseXMPMotionTailLength(head []byte) int64 {
 
 func extractMotionLengthFromXMPRegion(region []byte) int64 {
 	// Prefer Android 14+ / Google Container:Directory MotionPhoto item length when present,
-	// supporting arbitrary attribute order, single or double quotes, and child-element syntax,
-	// even when preceded by Primary + GainMap items (UltraHDR 3-item directory).
-	for _, item := range reContainerItemElem.FindAll(region, -1) {
+	// supporting arbitrary attribute order, single or double quotes, child-element syntax,
+	// Primary + GainMap + MotionPhoto (UltraHDR 3-item directory), and trailing Item:Padding
+	// (such as Samsung One UI's 32-byte SEFH..SEFT trailer after the MP4 payload).
+	items := reContainerItemElem.FindAll(region, -1)
+	foundIdx := -1
+	var motionLen int64
+	for idx, item := range items {
 		semMatch := reItemSemantic.FindSubmatch(item)
 		if len(semMatch) < 3 {
 			continue
@@ -241,8 +260,43 @@ func extractMotionLengthFromXMPRegion(region []byte) int64 {
 			lenStr = string(lenMatch[2])
 		}
 		if v, err := strconv.ParseInt(lenStr, 10, 64); err == nil && v > 0 {
-			return v
+			foundIdx = idx
+			motionLen = v
+			break
 		}
+	}
+	if foundIdx >= 0 {
+		tailFromEOF := motionLen
+		if padMatch := reItemPadding.FindSubmatch(items[foundIdx]); len(padMatch) >= 3 {
+			ps := string(padMatch[1])
+			if ps == "" {
+				ps = string(padMatch[2])
+			}
+			if pv, err := strconv.ParseInt(ps, 10, 64); err == nil && pv > 0 {
+				tailFromEOF += pv
+			}
+		}
+		for _, trailingItem := range items[foundIdx+1:] {
+			if lm := reItemLength.FindSubmatch(trailingItem); len(lm) >= 3 {
+				ls := string(lm[1])
+				if ls == "" {
+					ls = string(lm[2])
+				}
+				if lv, err := strconv.ParseInt(ls, 10, 64); err == nil && lv > 0 {
+					tailFromEOF += lv
+				}
+			}
+			if pm := reItemPadding.FindSubmatch(trailingItem); len(pm) >= 3 {
+				ps := string(pm[1])
+				if ps == "" {
+					ps = string(pm[2])
+				}
+				if pv, err := strconv.ParseInt(ps, 10, 64); err == nil && pv > 0 {
+					tailFromEOF += pv
+				}
+			}
+		}
+		return tailFromEOF
 	}
 
 	if m := reMicroVideoOffset.FindSubmatch(region); len(m) >= 3 {
@@ -618,18 +672,399 @@ func SplitMotionPhotoToTempFile(motionPhotoPath, dstVideoPath string) (string, b
 	return dstVideoPath, true
 }
 
+// stripPrimaryXMPFromJPEG removes any pre-existing standard XMP APP1 (`http://ns.adobe.com/xap/1.0/\x00`)
+// segment from a JPEG byte stream while keeping SOI (`FF D8`), EXIF APP1, ICC APP2, GainMap MPF, and scan data
+// untouched, ensuring the composed Motion Photo contains a single valid primary XMP directory.
+func stripPrimaryXMPFromJPEG(jpegBytes []byte) []byte {
+	if len(jpegBytes) < 4 || jpegBytes[0] != 0xFF || jpegBytes[1] != 0xD8 {
+		return jpegBytes
+	}
+	const xmpSig = "http://ns.adobe.com/xap/1.0/\x00"
+	var out []byte
+	pos := 2
+	copiedUpTo := 0
+	for pos+4 <= len(jpegBytes) {
+		if jpegBytes[pos] != 0xFF {
+			break
+		}
+		marker := jpegBytes[pos+1]
+		if marker == 0xFF {
+			pos++
+			continue
+		}
+		// SOS (Start of Scan) or EOI: entropy-coded image stream begins; stop marker scanning.
+		if marker == 0xDA || marker == 0xD9 {
+			break
+		}
+		// Standalone markers without length
+		if marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01 {
+			pos += 2
+			continue
+		}
+		segLen := int(binary.BigEndian.Uint16(jpegBytes[pos+2 : pos+4]))
+		if segLen < 2 || pos+2+segLen > len(jpegBytes) {
+			break
+		}
+		segEnd := pos + 2 + segLen
+		if marker == 0xE1 && segLen >= 2+len(xmpSig) && string(jpegBytes[pos+4:pos+4+len(xmpSig)]) == xmpSig {
+			if out == nil {
+				out = make([]byte, 0, len(jpegBytes))
+			}
+			out = append(out, jpegBytes[copiedUpTo:pos]...)
+			copiedUpTo = segEnd
+		}
+		pos = segEnd
+	}
+	if out == nil {
+		return jpegBytes
+	}
+	out = append(out, jpegBytes[copiedUpTo:]...)
+	return out
+}
+
+// RewriteHEV1ToHVC1InPlace rewrites any ISO BMFF `hev1` video sample entry FourCC inside
+// `moov -> trak -> mdia -> minf -> stbl -> stsd` to `hvc1` when an `hvcC` configuration box is present.
+// Many Android cameras (Samsung, Xiaomi, OPPO, vivo) tag Motion Photo HEVC clips as `hev1`, whereas
+// Apple AVFoundation / PhotoKit Live Photo validation requires `hvc1`. Rewriting the 4-byte sample entry
+// tag preserves exact box sizes and `mdat` chunk offsets without re-encoding.
+func RewriteHEV1ToHVC1InPlace(mp4 []byte) []byte {
+	top, ok := parseISOBoxes(mp4)
+	if !ok {
+		return mp4
+	}
+	out := append([]byte(nil), mp4...)
+	for _, b := range top {
+		if b.typ == "moov" {
+			rewriteHEV1Walk(out[b.offset:b.offset+b.size], b.headerSize)
+		}
+	}
+	return out
+}
+
+func rewriteHEV1Walk(box []byte, hdrSize int) {
+	children, ok := parseISOBoxes(box[hdrSize:])
+	if !ok {
+		return
+	}
+	base := hdrSize
+	for _, ch := range children {
+		slice := box[base+ch.offset : base+ch.offset+ch.size]
+		switch ch.typ {
+		case "trak", "mdia", "minf", "stbl":
+			rewriteHEV1Walk(slice, ch.headerSize)
+		case "stsd":
+			// FullBox: 4B version/flags + 4B entry_count = 8 bytes before sample entries
+			if ch.headerSize+8 >= len(slice) {
+				continue
+			}
+			entries, ok := parseISOBoxes(slice[ch.headerSize+8:])
+			if !ok {
+				continue
+			}
+			ebase := ch.headerSize + 8
+			for _, ent := range entries {
+				if ent.typ != "hev1" || ent.headerSize != 8 || ent.size < 86 {
+					continue
+				}
+				entSlice := slice[ebase+ent.offset : ebase+ent.offset+ent.size]
+				// VisualSampleEntry has a 78-byte fixed payload after its 8-byte box header (total 86 bytes)
+				if bytes.Contains(entSlice[86:], []byte("hvcC")) {
+					copy(entSlice[4:8], "hvc1")
+				}
+			}
+		}
+	}
+}
+
+// InjectQuickTimeStillImageTimeTrack losslessly appends Apple's mandatory Live Photo timed metadata track
+// (`mdta/com.apple.quicktime.still-image-time`, `SInt8 = 0` at `t = 0`) to a QuickTime `.mov` container
+// when absent, eliminating PhotoKit Live Photo pairing error 3302 on remuxed Android Motion Photo videos.
+func InjectQuickTimeStillImageTimeTrack(mov []byte) ([]byte, bool) {
+	if len(mov) < 32 {
+		return nil, false
+	}
+	if bytes.Contains(mov, []byte("com.apple.quicktime.still-image-time")) {
+		return mov, true
+	}
+	top, ok := parseISOBoxes(mov)
+	if !ok {
+		return nil, false
+	}
+	moovIdx := -1
+	for i, b := range top {
+		if b.typ == "moov" && b.headerSize == 8 {
+			moovIdx = i
+			break
+		}
+	}
+	if moovIdx < 0 {
+		return nil, false
+	}
+	moovBox := top[moovIdx]
+	moovPayload := mov[moovBox.offset+8 : moovBox.offset+moovBox.size]
+	moovChildren, ok := parseISOBoxes(moovPayload)
+	if !ok {
+		return nil, false
+	}
+
+	var maxTrackID uint32 = 1
+	for _, ch := range moovChildren {
+		chRaw := moovPayload[ch.offset : ch.offset+ch.size]
+		switch ch.typ {
+		case "mvhd":
+			p := chRaw[ch.headerSize:]
+			if len(p) >= 100 && p[0] == 0 {
+				if nxt := binary.BigEndian.Uint32(p[96:100]); nxt > maxTrackID {
+					maxTrackID = nxt - 1
+				}
+			} else if len(p) >= 112 && p[0] == 1 {
+				if nxt := binary.BigEndian.Uint32(p[108:112]); nxt > maxTrackID {
+					maxTrackID = nxt - 1
+				}
+			}
+		case "trak":
+			tChildren, tok := parseISOBoxes(chRaw[ch.headerSize:])
+			if !tok {
+				continue
+			}
+			for _, tc := range tChildren {
+				if tc.typ == "tkhd" {
+					tp := chRaw[ch.headerSize+tc.offset+tc.headerSize : ch.headerSize+tc.offset+tc.size]
+					if len(tp) >= 16 && tp[0] == 0 {
+						if tid := binary.BigEndian.Uint32(tp[12:16]); tid > maxTrackID {
+							maxTrackID = tid
+						}
+					} else if len(tp) >= 24 && tp[0] == 1 {
+						if tid := binary.BigEndian.Uint32(tp[20:24]); tid > maxTrackID {
+							maxTrackID = tid
+						}
+					}
+				}
+			}
+		}
+	}
+	newTrackID := maxTrackID + 1
+
+	// Build a placeholder still-image-time `trak` first to know its exact byte size (572 bytes for 32-bit stco).
+	placeholderTrak := buildStillImageTimeTrak(newTrackID, 0)
+	trakDelta := len(placeholderTrak)
+
+	// Any existing `mdat` positioned AFTER `moov` shifts forward by `trakDelta` bytes when `moov` grows.
+	hasMdatAfterMoov := false
+	for i := moovIdx + 1; i < len(top); i++ {
+		if top[i].typ == "mdat" {
+			hasMdatAfterMoov = true
+			break
+		}
+	}
+
+	// Trailing 17-byte `mdat` box carrying the 9-byte boxed timed-metadata sample `[00 00 00 09][00 00 00 01][00]`.
+	trailingMdat := []byte{
+		0x00, 0x00, 0x00, 0x11, 'm', 'd', 'a', 't',
+		0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x01, 0x00,
+	}
+	finalBeforeTrailingMdat := len(mov) + trakDelta
+	sampleOffset := int64(finalBeforeTrailingMdat + 8)
+	if sampleOffset > 0x7FFFFFFF {
+		return nil, false
+	}
+	finalTrak := buildStillImageTimeTrak(newTrackID, uint32(sampleOffset))
+
+	// Rebuild `moov` with updated `mvhd.next_track_ID`, shifted `stco/co64` (if `moov` precedes `mdat`), and `finalTrak`.
+	updatedChildren := make([][]byte, 0, len(moovChildren)+1)
+	for _, ch := range moovChildren {
+		chCopy := append([]byte(nil), moovPayload[ch.offset:ch.offset+ch.size]...)
+		if ch.typ == "mvhd" {
+			p := chCopy[ch.headerSize:]
+			if len(p) >= 100 && p[0] == 0 {
+				binary.BigEndian.PutUint32(p[96:100], newTrackID+1)
+			} else if len(p) >= 112 && p[0] == 1 {
+				binary.BigEndian.PutUint32(p[108:112], newTrackID+1)
+			}
+		} else if ch.typ == "trak" && hasMdatAfterMoov {
+			if !shiftTrakChunkOffsets(chCopy, ch.headerSize, trakDelta) {
+				return nil, false
+			}
+		}
+		updatedChildren = append(updatedChildren, chCopy)
+	}
+	updatedChildren = append(updatedChildren, finalTrak)
+
+	newMoovSize := 8
+	for _, c := range updatedChildren {
+		newMoovSize += len(c)
+	}
+	out := make([]byte, 0, finalBeforeTrailingMdat+len(trailingMdat))
+	out = append(out, mov[:moovBox.offset]...)
+	var moovHdr [8]byte
+	binary.BigEndian.PutUint32(moovHdr[0:4], uint32(newMoovSize))
+	copy(moovHdr[4:8], "moov")
+	out = append(out, moovHdr[:]...)
+	for _, c := range updatedChildren {
+		out = append(out, c...)
+	}
+	out = append(out, mov[moovBox.offset+moovBox.size:]...)
+	out = append(out, trailingMdat...)
+	return out, true
+}
+
+func makeISOBox(typ string, payload ...[]byte) []byte {
+	sz := 8
+	for _, p := range payload {
+		sz += len(p)
+	}
+	b := make([]byte, 8, sz)
+	binary.BigEndian.PutUint32(b[0:4], uint32(sz))
+	copy(b[4:8], typ)
+	for _, p := range payload {
+		b = append(b, p...)
+	}
+	return b
+}
+
+// buildStillImageTimeTrak constructs the exact QuickTime `mebx` timed metadata `trak`
+// emitted by Apple CoreMedia / AVAssetWriter for `mdta/com.apple.quicktime.still-image-time` (`SInt8`).
+func buildStillImageTimeTrak(trackID uint32, sampleChunkOffset uint32) []byte {
+	var tkhdPayload [84]byte
+	tkhdPayload[3] = 0x0f // enabled | inMovie | inPreview | inPoster
+	binary.BigEndian.PutUint32(tkhdPayload[12:16], trackID)
+	binary.BigEndian.PutUint32(tkhdPayload[20:24], 1) // duration = 1 tick
+	binary.BigEndian.PutUint32(tkhdPayload[36:40], 0x00010000)
+	binary.BigEndian.PutUint32(tkhdPayload[52:56], 0x00010000)
+	binary.BigEndian.PutUint32(tkhdPayload[68:72], 0x40000000)
+	tkhd := makeISOBox("tkhd", tkhdPayload[:])
+
+	elstPayload := []byte{
+		0x00, 0x00, 0x00, 0x00, // version/flags
+		0x00, 0x00, 0x00, 0x01, // entry_count = 1
+		0x00, 0x00, 0x00, 0x01, // segment_duration = 1
+		0x00, 0x00, 0x00, 0x00, // media_time = 0
+		0x00, 0x01, 0x00, 0x00, // media_rate = 1.0
+	}
+	edts := makeISOBox("edts", makeISOBox("elst", elstPayload))
+
+	var mdhdPayload [24]byte
+	binary.BigEndian.PutUint32(mdhdPayload[12:16], 600) // timescale = 600
+	binary.BigEndian.PutUint32(mdhdPayload[16:20], 1)   // duration = 1
+	binary.BigEndian.PutUint16(mdhdPayload[20:22], 0x55c4)
+	mdhd := makeISOBox("mdhd", mdhdPayload[:])
+
+	mhlrName := "\x13Core Media Metadata"
+	mhlrPayload := make([]byte, 24+len(mhlrName))
+	copy(mhlrPayload[4:8], "mhlr")
+	copy(mhlrPayload[8:12], "meta")
+	copy(mhlrPayload[12:16], "appl")
+	copy(mhlrPayload[24:], mhlrName)
+	hdlrMedia := makeISOBox("hdlr", mhlrPayload)
+
+	gminPayload := []byte{
+		0x00, 0x00, 0x00, 0x00,
+		0x00, 0x40,
+		0x80, 0x00, 0x80, 0x00, 0x80, 0x00,
+		0x00, 0x00, 0x00, 0x00,
+	}
+	gmhd := makeISOBox("gmhd", makeISOBox("gmin", gminPayload))
+
+	dhlrName := "\x17Core Media Data Handler"
+	dhlrPayload := make([]byte, 24+len(dhlrName))
+	copy(dhlrPayload[4:8], "dhlr")
+	copy(dhlrPayload[8:12], "alis")
+	copy(dhlrPayload[12:16], "appl")
+	copy(dhlrPayload[24:], dhlrName)
+	hdlrData := makeISOBox("hdlr", dhlrPayload)
+
+	alisBox := makeISOBox("alis", []byte{0x00, 0x00, 0x00, 0x01})
+	drefPayload := make([]byte, 8, 8+len(alisBox))
+	binary.BigEndian.PutUint32(drefPayload[4:8], 1)
+	drefPayload = append(drefPayload, alisBox...)
+	dinf := makeISOBox("dinf", makeISOBox("dref", drefPayload))
+
+	keyd := makeISOBox("keyd", []byte("mdtacom.apple.quicktime.still-image-time"))
+	dtyp := makeISOBox("dtyp", []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41}) // SInt8 (65)
+	keyEntryLen := 8 + len(keyd) + len(dtyp)
+	keyEntry := make([]byte, 8, keyEntryLen)
+	binary.BigEndian.PutUint32(keyEntry[0:4], uint32(keyEntryLen))
+	binary.BigEndian.PutUint32(keyEntry[4:8], 1) // local_key_id = 1
+	keyEntry = append(keyEntry, keyd...)
+	keyEntry = append(keyEntry, dtyp...)
+	keysBox := makeISOBox("keys", keyEntry)
+
+	mebxPayload := make([]byte, 8, 8+len(keysBox))
+	binary.BigEndian.PutUint16(mebxPayload[6:8], 1) // data_reference_index = 1
+	mebxPayload = append(mebxPayload, keysBox...)
+	mebx := makeISOBox("mebx", mebxPayload)
+
+	stsdPayload := make([]byte, 8, 8+len(mebx))
+	binary.BigEndian.PutUint32(stsdPayload[4:8], 1)
+	stsdPayload = append(stsdPayload, mebx...)
+	stsd := makeISOBox("stsd", stsdPayload)
+
+	stts := makeISOBox("stts", []byte{
+		0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x01,
+		0x00, 0x00, 0x00, 0x01,
+		0x00, 0x00, 0x00, 0x01,
+	})
+	stsc := makeISOBox("stsc", []byte{
+		0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x01,
+		0x00, 0x00, 0x00, 0x01,
+		0x00, 0x00, 0x00, 0x01,
+		0x00, 0x00, 0x00, 0x01,
+	})
+	stsz := makeISOBox("stsz", []byte{
+		0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x09, // constant sample_size = 9 bytes
+		0x00, 0x00, 0x00, 0x01, // sample_count = 1
+	})
+	var stcoPayload [12]byte
+	binary.BigEndian.PutUint32(stcoPayload[4:8], 1)
+	binary.BigEndian.PutUint32(stcoPayload[8:12], sampleChunkOffset)
+	stco := makeISOBox("stco", stcoPayload[:])
+
+	stbl := makeISOBox("stbl", stsd, stts, stsc, stsz, stco)
+	minf := makeISOBox("minf", gmhd, hdlrData, dinf, stbl)
+	mdia := makeISOBox("mdia", mdhd, hdlrMedia, minf)
+	return makeISOBox("trak", tkhd, edts, mdia)
+}
+
 // ComposeGoogleMotionPhotoJPEG losslessly muxes a JPEG still image and a short MP4/MOV Live Photo clip
 // into a single Google/Samsung/Android-standard Motion Photo JPEG (`GCamera:MicroVideo="1"` + `Container:Directory` XMP
-// injected as JPEG APP1 right after SOI `FF D8`, with QuickTime `.mov` sanitized to standard MP4 boxes at EOF).
+// injected as the sole primary XMP APP1 right after SOI `FF D8`, plus a Samsung SEF `MotionPhoto_Data` prefix
+// immediately preceding the sanitized MP4 `ftyp` at EOF so Google Photos, Xiaomi, OPPO, vivo, AND Samsung Gallery play it).
 func ComposeGoogleMotionPhotoJPEG(jpegBytes, videoBytes []byte, videoMIME string) ([]byte, bool) {
 	if len(jpegBytes) < 4 || jpegBytes[0] != 0xFF || jpegBytes[1] != 0xD8 || len(videoBytes) < 32 {
 		return nil, false
 	}
+	cleanJPEG := stripPrimaryXMPFromJPEG(jpegBytes)
 	cleanedVideo := CleanQuickTimeMOVForMotionPhoto(videoBytes)
-	// Android Motion Photo 1.0 / Google Camera Container spec requires Item:Mime="video/mp4"
 	_ = videoMIME
 	normMIME := "video/mp4"
 
+	// Samsung SEF v1.07 `MotionPhoto_Data` item header (24 bytes LE) sits right after JPEG EOI (FF D9)
+	// and right before MP4 `ftyp`, paired with a 32-byte `SEFH..SEFT` directory trailer after `mdat`.
+	// Advertising `Item:Padding="24"` on Primary, `Item:Padding="32"` on MotionPhoto, and
+	// `GCamera:MicroVideoOffset = len(cleanedVideo) + 32` ensures `EOF - MicroVideoOffset` and
+	// `Container:Directory` both land on byte 0 of `ftyp` while Samsung Gallery parses `SEFT` -> `SEFH` -> `MotionPhoto_Data`.
+	var sefPrefix [24]byte
+	binary.LittleEndian.PutUint16(sefPrefix[0:2], 0x0000) // sub_data = 0
+	binary.LittleEndian.PutUint16(sefPrefix[2:4], 0x0a30) // data_type = 0x0A30 (MotionPhoto_Data)
+	binary.LittleEndian.PutUint32(sefPrefix[4:8], 16)     // key_length = 16
+	copy(sefPrefix[8:24], "MotionPhoto_Data")
+
+	sefItemSpan := uint32(len(sefPrefix) + len(cleanedVideo))
+	var sefTrailer [32]byte
+	copy(sefTrailer[0:4], "SEFH")
+	binary.LittleEndian.PutUint32(sefTrailer[4:8], 107)          // SEF version 1.07
+	binary.LittleEndian.PutUint32(sefTrailer[8:12], 1)           // 1 directory entry
+	binary.LittleEndian.PutUint16(sefTrailer[12:14], 0x0000)     // entry.sub_data = 0
+	binary.LittleEndian.PutUint16(sefTrailer[14:16], 0x0a30)     // entry.data_type = 0x0A30
+	binary.LittleEndian.PutUint32(sefTrailer[16:20], sefItemSpan) // backwards offset from SEFH to MotionPhoto_Data item
+	binary.LittleEndian.PutUint32(sefTrailer[20:24], sefItemSpan) // total byte length of MotionPhoto_Data item
+	binary.LittleEndian.PutUint32(sefTrailer[24:28], 24)         // distance backwards from seh_len to SEFH
+	copy(sefTrailer[28:32], "SEFT")
+
+	microVideoOffset := len(cleanedVideo) + len(sefTrailer)
 	xmpXML := fmt.Sprintf(
 		`<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">`+
 			`<rdf:Description rdf:about="" xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" `+
@@ -638,10 +1073,10 @@ func ComposeGoogleMotionPhotoJPEG(jpegBytes, videoBytes []byte, videoMIME string
 			`GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1" GCamera:MotionPhotoPresentationTimestampUs="-1" `+
 			`GCamera:MicroVideo="1" GCamera:MicroVideoVersion="1" GCamera:MicroVideoOffset="%d" GCamera:MicroVideoPresentationTimestampUs="-1">`+
 			`<Container:Directory><rdf:Seq>`+
-			`<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary" Item:Length="0" Item:Padding="0"/></rdf:li>`+
-			`<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="%s" Item:Semantic="MotionPhoto" Item:Length="%d" Item:Padding="0"/></rdf:li>`+
+			`<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary" Item:Length="0" Item:Padding="%d"/></rdf:li>`+
+			`<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="%s" Item:Semantic="MotionPhoto" Item:Length="%d" Item:Padding="%d"/></rdf:li>`+
 			`</rdf:Seq></Container:Directory></rdf:Description></rdf:RDF></x:xmpmeta>`,
-		len(cleanedVideo), normMIME, len(cleanedVideo),
+		microVideoOffset, len(sefPrefix), normMIME, len(cleanedVideo), len(sefTrailer),
 	)
 	const xmpHeader = "http://ns.adobe.com/xap/1.0/\x00"
 	app1PayloadLen := len(xmpHeader) + len(xmpXML)
@@ -650,12 +1085,14 @@ func ComposeGoogleMotionPhotoJPEG(jpegBytes, videoBytes []byte, videoMIME string
 	}
 	segLen := uint16(app1PayloadLen + 2)
 
-	out := make([]byte, 0, len(jpegBytes)+4+app1PayloadLen+len(cleanedVideo))
+	out := make([]byte, 0, len(cleanJPEG)+4+app1PayloadLen+len(sefPrefix)+len(cleanedVideo)+len(sefTrailer))
 	out = append(out, 0xFF, 0xD8, 0xFF, 0xE1, byte(segLen>>8), byte(segLen))
 	out = append(out, xmpHeader...)
 	out = append(out, xmpXML...)
-	out = append(out, jpegBytes[2:]...)
+	out = append(out, cleanJPEG[2:]...)
+	out = append(out, sefPrefix[:]...)
 	out = append(out, cleanedVideo...)
+	out = append(out, sefTrailer[:]...)
 	return out, true
 }
 

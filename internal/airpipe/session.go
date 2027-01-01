@@ -38,6 +38,7 @@ type PeerInfo struct {
 	Proto        int
 	RTT          time.Duration
 	Connected    time.Time
+	AutoAccept   bool
 	HasTrustInfo bool
 	TrustsMe     bool
 }
@@ -77,6 +78,7 @@ type sessionCallbacks struct {
 	publishDir       func() string
 	autoAccept       func() bool
 	canAcceptPeer    func(PeerInfo) bool
+	isTrustedPeer    func(PeerInfo) bool
 	batchThreshold   func() int
 	lowPower         func() bool
 	onFilesRelocated func(map[string]string)
@@ -289,6 +291,7 @@ func (s *PeerSession) Info() PeerInfo {
 	}
 	hasTrust := h.TrustsPeer != nil
 	trustsMe := hasTrust && *h.TrustsPeer
+	autoAccept := h.AutoAccept == nil || *h.AutoAccept
 	return PeerInfo{
 		ID:           s.id,
 		Alias:        h.Alias,
@@ -299,6 +302,7 @@ func (s *PeerSession) Info() PeerInfo {
 		Proto:        proto,
 		RTT:          time.Duration(s.rttMicros.Load()) * time.Microsecond,
 		Connected:    s.connected,
+		AutoAccept:   autoAccept,
 		HasTrustInfo: hasTrust,
 		TrustsMe:     trustsMe,
 	}
@@ -645,6 +649,13 @@ func (s *PeerSession) dispatchFrame(f Frame) {
 			if len(upd.Endpoints) > 0 {
 				s.hello.Endpoints = upd.Endpoints
 			}
+			if upd.AutoAccept != nil {
+				v := *upd.AutoAccept
+				if s.hello.AutoAccept == nil || *s.hello.AutoAccept != v {
+					s.hello.AutoAccept = &v
+					changed = true
+				}
+			}
 			if upd.TrustsPeer != nil {
 				v := *upd.TrustsPeer
 				if s.hello.TrustsPeer == nil || *s.hello.TrustsPeer != v {
@@ -959,7 +970,11 @@ func (s *PeerSession) handleTransferOffer(f Frame) {
 		return
 	}
 	if s.cb.canAcceptPeer == nil || s.cb.canAcceptPeer(s.Info()) {
-		s.replyTransferOffer(TransferReplyPayload{OfferID: offer.OfferID, Accept: true, Trust: true})
+		permTrusted := s.cb.isTrustedPeer == nil || s.cb.isTrustedPeer(s.Info())
+		if !permTrusted {
+			s.GrantTransferWindow(2 * time.Minute)
+		}
+		s.replyTransferOffer(TransferReplyPayload{OfferID: offer.OfferID, Accept: true, Trust: permTrusted})
 		return
 	}
 	if s.cb.onTransferOffer == nil {
@@ -1528,6 +1543,39 @@ func (s *PeerSession) handleStreamAbort(streamID uint32) {
 	if st != nil && st.part != nil {
 		st.part.Abort()
 	}
+}
+
+// AbortInboundStreams terminates any active inbound streams on this session,
+// discards partial `.part` files, and notifies the remote sender via ctrlCh so
+// user-initiated receive cancellation stops incoming network traffic immediately.
+func (s *PeerSession) AbortInboundStreams() int {
+	s.mu.Lock()
+	if len(s.inStreams) == 0 {
+		s.mu.Unlock()
+		return 0
+	}
+	ids := make([]uint32, 0, len(s.inStreams))
+	streams := make([]*inboundStream, 0, len(s.inStreams))
+	for sid, st := range s.inStreams {
+		ids = append(ids, sid)
+		streams = append(streams, st)
+		delete(s.inStreams, sid)
+	}
+	s.mu.Unlock()
+
+	for _, st := range streams {
+		if st != nil && st.part != nil {
+			st.part.Abort()
+		}
+	}
+	for _, sid := range ids {
+		s.replyAck(sid, StreamAck{OK: false, Error: "transfer cancelled by receiver"})
+		select {
+		case s.ctrlCh <- Frame{Type: FrameStreamAbort, StreamID: sid}:
+		default:
+		}
+	}
+	return len(ids)
 }
 
 func (s *PeerSession) handlePublishDraft(f Frame) {

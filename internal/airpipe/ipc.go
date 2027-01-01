@@ -5,6 +5,7 @@ package airpipe
 import (
 	"bufio"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,13 +13,15 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 )
 
 type IPCRequest struct {
-	Op      string        `json:"op"` // "peers", "send_text", "send_files", "send_photos"
+	Token   string        `json:"token,omitempty"`
+	Op      string        `json:"op"` // "peers", "send_text", "send_files", "send_photos", "publish"
 	Peer    string        `json:"peer,omitempty"`
 	Text    string        `json:"text,omitempty"`
 	Paths   []string      `json:"paths,omitempty"`
@@ -28,14 +31,16 @@ type IPCRequest struct {
 }
 
 type IPCPeer struct {
-	ID       string  `json:"id"`
-	Alias    string  `json:"alias"`
-	Model    string  `json:"model,omitempty"`
-	Platform string  `json:"platform,omitempty"`
-	IP       string  `json:"ip"`
-	Port     int     `json:"port"`
-	RTTMs    float64 `json:"rttMs"`
-	Trusted  bool    `json:"trusted"`
+	ID         string  `json:"id"`
+	Alias      string  `json:"alias"`
+	Model      string  `json:"model,omitempty"`
+	Platform   string  `json:"platform,omitempty"`
+	IP         string  `json:"ip"`
+	Port       int     `json:"port"`
+	RTTMs      float64 `json:"rttMs"`
+	Trusted    bool    `json:"trusted"`
+	TrustsMe   bool    `json:"trustsMe"`
+	AutoAccept bool    `json:"autoAccept"`
 }
 
 type IPCResponse struct {
@@ -49,29 +54,77 @@ type IPCResponse struct {
 	Publish   *PublishAck `json:"publish,omitempty"`
 }
 
-type IPCServer struct {
-	path string
-	ln   net.Listener
-	bus  *Bus
+type ipcEndpointMeta struct {
+	Network string `json:"network"`
+	Addr    string `json:"addr"`
+	Token   string `json:"token,omitempty"`
 }
 
-// StartIPCServer exposes a local-only (0600) Unix domain socket so CLI scripts
-// (such as mobile community posting automation) can push clipboard text, files,
-// and ordered gallery photos over AirSend's already-connected TLS 1.3 tunnels.
+type IPCServer struct {
+	path         string
+	endpointFile string
+	token        string
+	requireToken bool
+	ln           net.Listener
+	bus          *Bus
+}
+
+// StartIPCServer exposes a local-only control endpoint (`0600` Unix domain socket on macOS/Linux,
+// falling back to a `127.0.0.1:0` loopback socket protected by a 256-bit `0600` secret token on Windows)
+// and writes `<DataDir>/ctl.endpoint.json` (`0600`) so `airsend-ctl` works identically across macOS, Linux, and Windows.
 func (b *Bus) StartIPCServer(sockPath string) (*IPCServer, error) {
 	if sockPath == "" {
 		return nil, errors.New("airpipe: empty ipc socket path")
 	}
-	if err := os.MkdirAll(filepath.Dir(sockPath), 0o700); err != nil {
+	baseDir := filepath.Dir(sockPath)
+	if err := os.MkdirAll(baseDir, 0o700); err != nil {
 		return nil, err
 	}
-	_ = os.Remove(sockPath)
-	ln, err := net.Listen("unix", sockPath)
-	if err != nil {
-		return nil, fmt.Errorf("airpipe: listen ipc socket: %w", err)
+	endpointFile := filepath.Join(baseDir, "ctl.endpoint.json")
+	token := RandomHex(32)
+
+	var (
+		ln           net.Listener
+		err          error
+		netKind      string
+		addr         string
+		requireToken bool
+	)
+	if runtime.GOOS != "windows" {
+		_ = os.Remove(sockPath)
+		ln, err = net.Listen("unix", sockPath)
+		if err == nil {
+			_ = os.Chmod(sockPath, 0o600)
+			netKind = "unix"
+			addr = sockPath
+		}
 	}
-	_ = os.Chmod(sockPath, 0o600)
-	s := &IPCServer{path: sockPath, ln: ln, bus: b}
+	if ln == nil {
+		ln, err = net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return nil, fmt.Errorf("airpipe: listen ipc endpoint: %w", err)
+		}
+		netKind = "tcp"
+		addr = ln.Addr().String()
+		requireToken = true
+	}
+
+	metaBytes, _ := json.Marshal(ipcEndpointMeta{
+		Network: netKind,
+		Addr:    addr,
+		Token:   token,
+	})
+	_ = os.WriteFile(endpointFile, metaBytes, 0o600)
+	_ = os.Chmod(endpointFile, 0o600)
+
+	s := &IPCServer{
+		path:         sockPath,
+		endpointFile: endpointFile,
+		token:        token,
+		requireToken: requireToken,
+		ln:           ln,
+		bus:          b,
+	}
 	go s.serve()
 	return s, nil
 }
@@ -84,6 +137,9 @@ func (s *IPCServer) Close() {
 	}
 	_ = s.ln.Close()
 	_ = os.Remove(s.path)
+	if s.endpointFile != "" {
+		_ = os.Remove(s.endpointFile)
+	}
 }
 
 func (s *IPCServer) serve() {
@@ -112,6 +168,12 @@ func (s *IPCServer) handleConn(conn net.Conn) {
 		s.writeResp(conn, IPCResponse{Error: "invalid json request: " + err.Error()})
 		return
 	}
+	if s.requireToken || req.Token != "" {
+		if subtle.ConstantTimeCompare([]byte(req.Token), []byte(s.token)) != 1 {
+			s.writeResp(conn, IPCResponse{Error: "unauthorized ipc token"})
+			return
+		}
+	}
 	start := time.Now()
 	resp := s.dispatch(req)
 	resp.ElapsedMs = float64(time.Since(start).Microseconds()) / 1000.0
@@ -135,14 +197,16 @@ func (s *IPCServer) dispatch(req IPCRequest) IPCResponse {
 		out := make([]IPCPeer, 0, len(list))
 		for _, p := range list {
 			out = append(out, IPCPeer{
-				ID:       p.ID.Hex(),
-				Alias:    p.Alias,
-				Model:    p.Model,
-				Platform: p.Platform,
-				IP:       p.IP,
-				Port:     p.ListenPort,
-				RTTMs:    float64(p.RTT.Microseconds()) / 1000.0,
-				Trusted:  s.bus.IsPeerTrusted(p),
+				ID:         p.ID.Hex(),
+				Alias:      p.Alias,
+				Model:      p.Model,
+				Platform:   p.Platform,
+				IP:         p.IP,
+				Port:       p.ListenPort,
+				RTTMs:      float64(p.RTT.Microseconds()) / 1000.0,
+				Trusted:    s.bus.IsPeerTrusted(p),
+				TrustsMe:   p.TrustsMe,
+				AutoAccept: p.AutoAccept,
 			})
 		}
 		return IPCResponse{OK: true, Peers: out}
@@ -159,7 +223,7 @@ func (s *IPCServer) dispatch(req IPCRequest) IPCResponse {
 		if req.Quiet != nil {
 			quiet = *req.Quiet
 		}
-		timeout := 8 * time.Second
+		timeout := 12 * time.Second
 		if !peer.TrustsMe {
 			timeout = 65 * time.Second
 		}
@@ -255,7 +319,7 @@ func (s *IPCServer) dispatch(req IPCRequest) IPCResponse {
 }
 
 // transferBudgetForFiles scales IPC timeout with total byte volume (assuming conservative >= 1.5 MiB/s
-// worst-case hotspot speed plus per-file overhead) so 4K/ProRes long videos never hit an artificial 45s cap.
+// worst-case hotspot speed plus per-file overhead and 65s untrusted-peer confirmation headroom).
 func transferBudgetForFiles(files []OutgoingFile) time.Duration {
 	var totalBytes int64
 	for _, f := range files {
@@ -265,7 +329,7 @@ func transferBudgetForFiles(files []OutgoingFile) time.Duration {
 	}
 	const minBytesPerSec = 1536 << 10 // 1.5 MiB/s conservative floor
 	byteSeconds := time.Duration(totalBytes/minBytesPerSec) * time.Second
-	budget := 45*time.Second + time.Duration(len(files))*10*time.Second + byteSeconds
+	budget := 70*time.Second + time.Duration(len(files))*10*time.Second + byteSeconds
 	if budget > 6*time.Hour {
 		return 6 * time.Hour
 	}
@@ -292,21 +356,46 @@ func outgoingFiles(paths []string) ([]OutgoingFile, error) {
 	return files, nil
 }
 
+func (s *IPCServer) eligiblePeers() []PeerInfo {
+	all := s.bus.Peers()
+	if s.bus.cfg.RequireExplicitTrust != nil && s.bus.cfg.RequireExplicitTrust() {
+		out := make([]PeerInfo, 0, len(all))
+		for _, p := range all {
+			if s.bus.IsPeerTrusted(p) {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	return all
+}
+
 func (s *IPCServer) resolvePeer(query string) (PeerInfo, error) {
-	list := s.bus.Peers()
+	list := s.eligiblePeers()
 	if len(list) == 0 {
+		if len(s.bus.Peers()) > 0 {
+			return PeerInfo{}, errors.New("no trusted peers connected (strict trust mode active)")
+		}
 		return PeerInfo{}, errors.New("no connected peers")
 	}
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
-		if len(list) == 1 {
-			return list[0], nil
+		if s.bus.cfg.RequireTargetConfirm != nil && s.bus.cfg.RequireTargetConfirm() {
+			return PeerInfo{}, fmt.Errorf("target confirmation required; pass --peer (%s)", formatPeerNames(list))
 		}
-		trusted := s.bus.TrustedPeers()
+		var trusted []PeerInfo
+		for _, p := range list {
+			if s.bus.IsPeerTrusted(p) {
+				trusted = append(trusted, p)
+			}
+		}
 		if len(trusted) == 1 {
 			return trusted[0], nil
 		}
-		return PeerInfo{}, fmt.Errorf("multiple peers connected (%s); specify peer", formatPeerNames(list))
+		if len(list) == 1 {
+			return list[0], nil
+		}
+		return PeerInfo{}, fmt.Errorf("multiple peers connected (%s); specify --peer", formatPeerNames(list))
 	}
 	var exact, plat, sub []PeerInfo
 	for _, p := range list {

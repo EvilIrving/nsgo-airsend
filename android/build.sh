@@ -7,6 +7,7 @@ SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 BT="$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)"
 PLAT="$(ls -d "$SDK"/platforms/android-* | sort -V | tail -1)/android.jar"
 VER="$(awk '/^version:/ {print $2}' nsgo.yaml)"
+VER_CODE="$(echo "$VER" | awk -F. '{printf "%d", $1*10000 + $2*100 + $3}')"
 OUT=android/build
 rm -rf "$OUT"
 mkdir -p "$OUT/aar" "$OUT/gen" "$OUT/classes" "$OUT/dex" "$OUT/stage/lib/arm64-v8a"
@@ -17,6 +18,7 @@ AAR="dist/AirSend-$VER-android_arm64/AirSend.aar"
 
 "$BT/aapt2" compile --dir android/res -o "$OUT/res.zip"
 "$BT/aapt2" link -o "$OUT/base.apk" --manifest android/AndroidManifest.xml -I "$PLAT" \
+  --version-code "$VER_CODE" --version-name "$VER" \
   --java "$OUT/gen" --extra-packages dev.oneo.nsgo "$OUT/res.zip"
 
 javac -encoding UTF-8 -classpath "$PLAT:$OUT/aar/classes.jar" -d "$OUT/classes" \

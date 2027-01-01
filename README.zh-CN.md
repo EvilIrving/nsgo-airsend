@@ -61,7 +61,6 @@ irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.
 - Linux x64（`airsend-1.0.0-linux-x64.deb`、`airsend-1.0.0-linux-x64.AppImage`、`airsend-1.0.0-linux-x64.pkg.tar.gz`）
 - Android arm64（`airsend-1.0.0-android-arm64.apk`）
 - iOS（`airsend-1.0.0-ios.ipa`，未签名，需用个人开发证书和描述文件签名后侧载）
-- Web（`airsend-1.0.0-web.zip`）
 
 ## AirPipe v3 协议
 
@@ -103,8 +102,8 @@ airsend-ctl publish --peer android --target xhs \
 ```sh
 go tool nsgo i18n
 go tool nsgo test -v . ./internal/airpipe
-go tool nsgo check -target macos_arm64,ios,android_arm64,windows_x64,linux_x64,web
-go tool nsgo build -target macos_arm64,android_arm64,ios,web -installers=false
+go tool nsgo check -target macos_arm64,ios,android_arm64,windows_x64,linux_x64
+go tool nsgo build -target macos_arm64,android_arm64,ios -installers=false
 ```
 
 构建含无障碍服务的 Android 宿主 APK（需要 Android SDK、build-tools 和 JDK）：

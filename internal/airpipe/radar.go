@@ -648,8 +648,17 @@ func isVirtualInterface(ifi net.Interface, ip4 net.IP) bool {
 		return true
 	}
 	low := strings.ToLower(ifi.Name)
-	for _, p := range []string{"utun", "tun", "tap", "ppp", "ipsec", "wg", "tailscale", "zerotier", "zt", "gif", "stf", "anpi", "awdl", "llw", "rmnet", "ccmni", "pdp_ip", "clat", "v4-", "dummy", "sit", "docker", "br-", "veth", "virbr"} {
+	for _, p := range []string{
+		"utun", "tun", "tap", "ppp", "ipsec", "wg", "wireguard", "tailscale", "zerotier", "zt",
+		"gif", "stf", "anpi", "awdl", "llw", "rmnet", "ccmni", "pdp_ip", "clat", "v4-",
+		"dummy", "sit", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "vethernet", "npcap",
+	} {
 		if strings.HasPrefix(low, p) {
+			return true
+		}
+	}
+	for _, sub := range []string{"hyper-v", "wsl", "vmware", "virtualbox", "docker", "loopback"} {
+		if strings.Contains(low, sub) {
 			return true
 		}
 	}
@@ -759,6 +768,26 @@ func PhysicalLANNetworks() []InterfaceNetwork {
 			})
 		}
 	}
+	if len(out) > 1 {
+		gws := systemDefaultGateways()
+		if len(gws) > 0 {
+			hasGW := func(n InterfaceNetwork) bool {
+				if n.IPNet == nil {
+					return false
+				}
+				for _, gw := range gws {
+					if gw4 := gw.To4(); gw4 != nil && n.IPNet.Contains(gw4) {
+						return true
+					}
+				}
+				return false
+			}
+			sort.SliceStable(out, func(i, j int) bool {
+				gi, gj := hasGW(out[i]), hasGW(out[j])
+				return gi && !gj
+			})
+		}
+	}
 	return out
 }
 
@@ -794,8 +823,8 @@ func OverlayAddresses() []string {
 			continue
 		}
 		isOverlayIface := ifi.Flags&net.FlagPointToPoint != 0
-		for _, p := range []string{"utun", "tun", "tap", "wg", "tailscale", "zerotier", "zt"} {
-			if strings.HasPrefix(low, p) {
+		for _, p := range []string{"utun", "tun", "tap", "wg", "wireguard", "tailscale", "zerotier", "zt"} {
+			if strings.HasPrefix(low, p) || strings.Contains(low, "wireguard") || strings.Contains(low, "tailscale") {
 				isOverlayIface = true
 				break
 			}
@@ -880,6 +909,24 @@ func IsDirectP2PZoneHost(rawHost string) bool {
 	return strings.HasPrefix(zone, "awdl") || strings.HasPrefix(zone, "llw")
 }
 
+func isNWInfrastructureZoneHost(rawHost string) bool {
+	i := strings.IndexByte(rawHost, '%')
+	if i < 0 {
+		return false
+	}
+	zone := strings.ToLower(strings.TrimSpace(rawHost[i+1:]))
+	return strings.HasPrefix(zone, "nwlan-")
+}
+
+func isSyntheticP2PHost(rawHost string) bool {
+	low := strings.ToLower(strings.TrimSpace(rawHost))
+	return strings.HasPrefix(low, "fe80::a170:") || strings.HasPrefix(low, "fe80::2%")
+}
+
+func formatSyntheticP2PIP(seq uint32, zone string) string {
+	return "fe80::a170:" + strconv.FormatUint(uint64(seq), 16) + "%" + zone
+}
+
 func endpointTierWithNets(peerIP string, nets []InterfaceNetwork) int {
 	trimmed := strings.TrimSpace(peerIP)
 	host := trimmed
@@ -896,6 +943,9 @@ func endpointTierWithNets(peerIP string, nets []InterfaceNetwork) int {
 	if parsed.IsLinkLocalUnicast() || parsed.IsLinkLocalMulticast() {
 		if parsed.To4() == nil && IsDirectP2PZoneHost(trimmed) {
 			return 4
+		}
+		if parsed.To4() == nil && isNWInfrastructureZoneHost(trimmed) {
+			return 3
 		}
 		return 0
 	}

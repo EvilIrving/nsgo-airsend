@@ -2,20 +2,29 @@ package dev.oneo.nsgo;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
-import dev.oneo.nsgo.NsgoView;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** Host handler for "publish.fill": opens the target app and arms the accessibility fill. */
 final class FillHost implements NsgoView.HostHandler {
-    private final Activity activity;
+    private final Supplier<Activity> activitySupplier;
+    private final Context appContext;
 
-    FillHost(Activity activity) {
-        this.activity = activity;
+    FillHost(Supplier<Activity> activitySupplier, Context context) {
+        this.activitySupplier = activitySupplier;
+        this.appContext = context.getApplicationContext();
+    }
+
+    private Context starterContext() {
+        Activity act = activitySupplier != null ? activitySupplier.get() : null;
+        return act != null ? act : appContext;
     }
 
     @Override
@@ -44,6 +53,10 @@ final class FillHost implements NsgoView.HostHandler {
                 if (p != null) files.add(new File(p.toString()));
             }
         }
+        if (files.isEmpty() && ("douyin".equals(target) || "wechat_timeline".equals(target) || "ig".equals(target))) {
+            reply.resolve(Map.of("accepted", false, "reason", "media_required_for_direct_fill"));
+            return;
+        }
 
         FillJob job = new FillJob(draftId, target, pkg, title, body, tags, rules);
         FillJobStore.set(job);
@@ -64,7 +77,7 @@ final class FillHost implements NsgoView.HostHandler {
             boolean multiple = files.size() > 1;
             intent = new Intent(multiple ? Intent.ACTION_SEND_MULTIPLE : Intent.ACTION_SEND);
             intent.setPackage(pkg);
-            intent.setType(mimeOf(files.get(0)));
+            intent.setType(combinedMimeOf(files));
             ClipData clip = null;
             if (multiple) {
                 for (File f : files) uris.add(contentUri(f));
@@ -82,43 +95,53 @@ final class FillHost implements NsgoView.HostHandler {
             }
             if (clip != null) intent.setClipData(clip);
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            // Explicit grants survive vivo's dual-app resolver rebuilding the intent.
-            if (multiple) {
-                for (Uri u : uris) activity.grantUriPermission(pkg, u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } else {
-                activity.grantUriPermission(pkg, uris.get(0), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            for (Uri u : uris) {
+                appContext.grantUriPermission(pkg, u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             }
-        } else if ("xhs".equals(job.target) || "douyin".equals(job.target) || "wechat_timeline".equals(job.target)) {
-            intent = activity.getPackageManager().getLaunchIntentForPackage(pkg);
-            if (intent == null) throw new IllegalStateException("app not installed");
+        } else if ("xhs".equals(job.target)) {
+            intent = new Intent(Intent.ACTION_VIEW, Uri.parse("xhsdiscover://post"));
+            intent.setPackage(pkg);
         } else {
             intent = new Intent(Intent.ACTION_SEND);
             intent.setPackage(pkg);
             intent.setType("text/plain");
         }
-        if ("xhs".equals(job.target)) {
-            // Explicit component bypasses vivo's dual-app resolver and targets the main app.
-            intent.setComponent(new android.content.ComponentName(pkg, "com.xingin.xhs.routers.RouterPageActivity"));
-        }
-        // 小红书 prefills from EXTRA_TEXT and then the accessibility fill duplicates it.
+        // Only omit EXTRA_TEXT on xhs where accessibility fills both title & body cleanly without duplicating EXTRA_TEXT.
         if (!"xhs".equals(job.target)) {
             if (!text.isEmpty()) intent.putExtra(Intent.EXTRA_TEXT, text);
             if (!title.isEmpty()) intent.putExtra(Intent.EXTRA_SUBJECT, title);
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        activity.startActivity(intent);
+        starterContext().startActivity(intent);
     }
 
     private Uri contentUri(File f) throws java.io.IOException {
-        return FileProvider.uri(activity, f, f.getName(), mimeOf(f));
+        return FileProvider.uri(appContext, f, f.getName(), mimeOf(f));
+    }
+
+    private static String combinedMimeOf(List<File> files) {
+        boolean hasImg = false;
+        boolean hasVid = false;
+        for (File f : files) {
+            String m = mimeOf(f);
+            if (m.startsWith("image/")) hasImg = true;
+            else if (m.startsWith("video/")) hasVid = true;
+            else return "*/*";
+        }
+        if (hasImg && hasVid) return "*/*";
+        if (files.size() == 1) return mimeOf(files.get(0));
+        if (hasVid) return "video/*";
+        if (hasImg) return "image/*";
+        return "*/*";
     }
 
     private static String mimeOf(File f) {
-        String n = f.getName().toLowerCase();
+        String n = f.getName().toLowerCase(Locale.ROOT);
         if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
         if (n.endsWith(".png")) return "image/png";
         if (n.endsWith(".webp")) return "image/webp";
         if (n.endsWith(".gif")) return "image/gif";
+        if (n.endsWith(".heic") || n.endsWith(".heif")) return "image/heic";
         if (n.endsWith(".mp4")) return "video/mp4";
         if (n.endsWith(".mov")) return "video/quicktime";
         return "application/octet-stream";

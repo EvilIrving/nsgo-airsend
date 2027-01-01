@@ -27,10 +27,31 @@ var defaultPublishRules = map[string]publishRule{
 		BodyHints:  []string{"添加作品描述", "添加正文", "输入描述"},
 		StopBefore: []string{"发布"},
 	},
+	"jike": {
+		BodyHints:  []string{"分享你的想法", "说点什么", "输入动态"},
+		StopBefore: []string{"发布"},
+	},
+	"ig": {
+		BodyHints:  []string{"撰写说明", "添加说明", "write a caption", "caption"},
+		StopBefore: []string{"分享", "share"},
+	},
+	"reddit": {
+		TitleHints: []string{"标题", "title"},
+		BodyHints:  []string{"正文", "body text", "text (optional)"},
+		StopBefore: []string{"发布", "post"},
+	},
+	"wechat_timeline": {
+		BodyHints:  []string{"这一刻的想法", "说点什么"},
+		StopBefore: []string{"发表"},
+	},
 }
 
 func (a *airApp) publishRulesPath() string {
-	return filepath.Join(a.cx.DataDir(), "publish-rules.json")
+	dir := a.cx.DataDir()
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "publish-rules.json")
 }
 
 // loadPublishRules reads the rule file, writing the defaults when it is absent
@@ -40,6 +61,11 @@ func (a *airApp) loadPublishRules() map[string]publishRule {
 	if path := a.publishRulesPath(); path != "" {
 		if raw, err := os.ReadFile(path); err == nil {
 			if json.Unmarshal(raw, &rules) == nil && len(rules) > 0 {
+				for k, def := range defaultPublishRules {
+					if _, exists := rules[k]; !exists {
+						rules[k] = def
+					}
+				}
 				return rules
 			}
 		}
@@ -64,7 +90,7 @@ func (a *airApp) publishRuleFor(target string) publishRule {
 	return defaultPublishRules[target]
 }
 
-// initPublishRules loads rules from disk, creating the default file.
+// initPublishRules loads rules from disk, creating the default file when DataDir exists.
 func (a *airApp) initPublishRules() {
 	a.publishRules = a.loadPublishRules()
 }

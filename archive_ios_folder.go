@@ -16,10 +16,55 @@ type iosArchiveEntry struct {
 	zipName  string
 }
 
+// packIOSFolderOnDemand creates a temporary `.zip` archive of an intact received folder
+// inside tempDir when the user explicitly shares a folder batch from iOS, keeping the
+// live folder hierarchy intact in `<Sandbox>/Documents` for direct browsing in the iOS Files app.
+func packIOSFolderOnDemand(folderDir, tempDir string) (string, error) {
+	if folderDir == "" {
+		return "", fmt.Errorf("empty folder path")
+	}
+	absFolder, err := filepath.Abs(folderDir)
+	if err != nil {
+		return "", err
+	}
+	parentDir := filepath.Dir(absFolder)
+	var entries []iosArchiveEntry
+	err = filepath.WalkDir(absFolder, func(cur string, d os.DirEntry, werr error) error {
+		if werr != nil || d == nil || d.IsDir() {
+			return nil
+		}
+		info, ierr := d.Info()
+		if ierr != nil || !info.Mode().IsRegular() {
+			return nil
+		}
+		rel, rerr := filepath.Rel(parentDir, cur)
+		if rerr != nil {
+			return nil
+		}
+		entries = append(entries, iosArchiveEntry{
+			diskPath: cur,
+			zipName:  filepath.ToSlash(rel),
+		})
+		return nil
+	})
+	if err != nil || len(entries) == 0 {
+		return "", fmt.Errorf("no regular files in folder")
+	}
+	if tempDir == "" {
+		tempDir = os.TempDir()
+	}
+	_ = os.MkdirAll(tempDir, 0o755)
+	dstZip := filepath.Join(tempDir, filepath.Base(absFolder)+".zip")
+	_ = os.Remove(dstZip)
+	if err := writeIOSFolderZip(dstZip, entries); err != nil {
+		return "", err
+	}
+	return dstZip, nil
+}
+
 // packIOSReceivedFolders packs nested folder items inside rfs into a single `.zip` archive
-// in baseDir and removes the unpacked nested files/empty folders, so tapping Share on iOS
-// exports the entire folder cleanly in one step. Non-nested files (and any items already
-// imported into Photos) remain untouched.
+// in baseDir and removes the unpacked nested files/empty folders. Retained for unit tests
+// and explicit single-archive export helpers.
 func packIOSReceivedFolders(baseDir string, rfs []airpipe.ReceivedFile) (zipPath string, zipSize int64, packedRelSet map[string]bool) {
 	if baseDir == "" || len(rfs) == 0 {
 		return "", 0, nil

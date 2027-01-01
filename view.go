@@ -26,6 +26,7 @@ type uiMetrics struct {
 	pillPadV  core.Points
 	pillPadH  core.Points
 	iconBtnSz core.Points
+	btnHeight core.Points
 }
 
 func isForcedTouch(cx *core.Scope) bool {
@@ -47,15 +48,17 @@ func isIOSSurface(cx *core.Scope) bool {
 func metricsFor(cx *core.Scope, compactPanel bool) uiMetrics {
 	touch := isMobileSurface(cx)
 	if touch {
+		minTouch := minTouchTargetPoints(cx)
 		return uiMetrics{
 			touch:     true,
 			pad:       16,
 			titleSize: 17,
 			bodySize:  15,
 			subSize:   13,
-			pillPadV:  8,
-			pillPadH:  12,
-			iconBtnSz: 32,
+			pillPadV:  10,
+			pillPadH:  14,
+			iconBtnSz: minTouch,
+			btnHeight: minTouch,
 		}
 	}
 	pad := core.Points(16)
@@ -71,6 +74,7 @@ func metricsFor(cx *core.Scope, compactPanel bool) uiMetrics {
 		pillPadV:  6,
 		pillPadH:  12,
 		iconBtnSz: 28,
+		btnHeight: 32,
 	}
 }
 
@@ -81,9 +85,52 @@ func (a *airApp) renderSurface(cx *core.Scope, compactPanel bool) core.Node {
 
 	prof := surfaceProfileOf(cx)
 	if prof.IsDesktop {
+		// Desktop windows and menubar popovers use native desktop dialogs/in-panel views (never mobile bottom sheets),
+		// preserving curAdapt.System and curAdapt.Touch so headless simulation tests measure vector controls cleanly.
+		curAdapt := ui.AdaptOf(cx)
+		if curAdapt.Compact != ui.CompactOff {
+			ui.SetAdapt(cx, ui.Adapt{Touch: curAdapt.Touch, Compact: ui.CompactOff, System: curAdapt.System})
+		}
 		// Allow Cmd+V / Ctrl+V anywhere outside focused text inputs to paste & send files, images, or text.
 		cx.OnKey("mod+v", a.manualPushClipboard)
-		cx.OnKeyWith("mod+q", core.KeyOptions{When: core.KeyAlways, OverModals: true}, a.quitApp)
+		cx.OnKey("mod+q", a.quitApp)
+		cx.OnKey("escape", func() {
+			switch {
+			case a.settingsOpen.GetUntracked():
+				a.settingsOpen.Set(false)
+			case a.composerOpen.GetUntracked():
+				a.setDraftText("")
+				a.composerOpen.Set(false)
+			case a.feedSearchOpen.GetUntracked() || a.feedSearch.GetUntracked() != "":
+				a.feedSearch.Set("")
+				a.feedSearchOpen.Set(false)
+			}
+		})
+		if desktop.CanQuickLook(cx) {
+			cx.OnKey("space", func() {
+				if a.settingsOpen.GetUntracked() || a.composerOpen.GetUntracked() || a.feedSearchOpen.GetUntracked() {
+					return
+				}
+				for _, it := range a.feed.GetUntracked() {
+					if hasLocalFile(it.Path) {
+						desktop.QuickLook(cx, []string{it.Path}, 0)
+						return
+					}
+					if len(it.BatchChildren) > 0 && hasLocalFile(it.BatchChildren[0].Path) {
+						var paths []string
+						for _, ch := range it.BatchChildren {
+							if hasLocalFile(ch.Path) {
+								paths = append(paths, ch.Path)
+							}
+						}
+						if len(paths) > 0 {
+							desktop.QuickLook(cx, paths, 0)
+							return
+						}
+					}
+				}
+			})
+		}
 	}
 
 	var bodyChildren []core.Node
@@ -107,24 +154,39 @@ func (a *airApp) renderSurface(cx *core.Scope, compactPanel bool) core.Node {
 		}
 	} else {
 		bodyChildren = []core.Node{
-			a.renderPermissionBanner(cx, m),
-			a.renderTopBar(cx, m),
-			a.renderIncomingOffersBanner(cx, m),
-			a.renderUntrustedBanner(cx, m),
-			a.renderPausedBanner(cx, m),
-			a.renderClipPausedBanner(cx, m),
-			a.renderDesktopComposerBar(cx, m, dragOver),
-			a.renderFailedTransferBanner(cx, m),
-			a.renderDesktopLiveProgress(cx, m),
-			a.renderOutboxSection(cx, m),
-			a.renderRecentFeed(cx, m),
-			a.renderUndoBanner(cx, m),
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if a.settingsOpen.Get() {
+					return a.renderDesktopSettingsPanel(cx, m)
+				}
+				return core.View{
+					Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Gap: 10},
+					Children: []core.Node{
+						a.renderPermissionBanner(cx, m),
+						a.renderTopBar(cx, m),
+						a.renderIncomingOffersBanner(cx, m),
+						a.renderUntrustedBanner(cx, m),
+						a.renderPausedBanner(cx, m),
+						a.renderClipPausedBanner(cx, m),
+						a.renderDesktopComposerBar(cx, m, dragOver),
+						a.renderFailedTransferBanner(cx, m),
+						a.renderDesktopLiveProgress(cx, m),
+						a.renderOutboxSection(cx, m),
+						a.renderRecentFeed(cx, m),
+						a.renderUndoBanner(cx, m),
+					},
+				}
+			}),
 			a.renderImagePreviewSheet(cx, m),
 			a.renderFullTextSheet(cx, m),
 			a.renderShareTargetSheet(cx, m),
-			a.renderSettingsSheet(cx, m),
 			ui.Toasts{Toaster: a.toaster, Placement: ui.ToastBottom},
 		}
+	}
+
+	padEnv := core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea}
+	if m.touch {
+		// Mobile bottom dock handles Bottom safeArea vs KeyboardHeight dynamically without double-counting.
+		padEnv = core.EnvEdges{Top: core.EnvSafeArea, Left: core.EnvSafeArea, Right: core.EnvSafeArea}
 	}
 
 	rootView := core.View{
@@ -132,7 +194,7 @@ func (a *airApp) renderSurface(cx *core.Scope, compactPanel bool) core.Node {
 		Style: core.Style{
 			FlexGrow:   1,
 			Padding:    core.All(m.pad),
-			PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea},
+			PaddingEnv: padEnv,
 			Gap:        10,
 		},
 		StyleFunc: func() core.Style {
@@ -191,7 +253,9 @@ func (a *airApp) renderPermissionBanner(cx *core.Scope, m uiMetrics) core.Node {
 				},
 			}
 		}
-		if surfaceProfileOf(cx).SupportsAndroidResidentService && a.prefs.Get().KeepRunning && a.notifDenied.Get() {
+		prof := surfaceProfileOf(cx)
+		showNotifBanner := a.notifDenied.Get() && (!prof.SupportsAndroidResidentService || a.prefs.Get().KeepRunning)
+		if showNotifBanner {
 			return core.View{
 				TestID: "banner-notif",
 				Style: core.Style{
@@ -215,6 +279,10 @@ func (a *airApp) renderPermissionBanner(cx *core.Scope, m uiMetrics) core.Node {
 						Size:     ui.SizeSmall,
 						TextFunc: func() string { return locales.PermOpenSettingsBtn(cx) },
 						OnPress: func() {
+							if prof.IsAndroid && cx.HasHost() {
+								a.openAndroidNotificationSettings()
+								return
+							}
 							cx.OpenPermissionSettings(core.PermissionNotifications, nil)
 						},
 					},
@@ -259,15 +327,19 @@ func (a *airApp) renderMobileLiveProgressPill(cx *core.Scope, pr *activeProgress
 	islandText := core.RGB(0xf5f5f7)
 	islandAccent := core.RGB(0xff3b00)
 	targetName := pr.Name
-	if sel := a.selectedHex.Get(); sel != "" {
-		for _, p := range a.trustedPeersTracked() {
-			if p.ID.Hex() == sel {
-				targetName = p.Alias
-				break
+	if pr.Outgoing {
+		if sel := a.selectedHex.Get(); sel != "" {
+			for _, p := range a.trustedPeersTracked() {
+				if p.ID.Hex() == sel {
+					targetName = p.Alias
+					break
+				}
 			}
+		} else if list := a.trustedPeersTracked(); len(list) == 1 {
+			targetName = list[0].Alias
+		} else if list := a.explicitTrustedPeersTracked(); len(list) > 1 {
+			targetName = locales.AllPeersChip(cx, fmt.Sprintf("%d", len(list)))
 		}
-	} else if list := a.trustedPeersTracked(); len(list) == 1 {
-		targetName = list[0].Alias
 	}
 	title := targetName
 	if pr.Waiting {
@@ -281,6 +353,12 @@ func (a *airApp) renderMobileLiveProgressPill(cx *core.Scope, pr *activeProgress
 	pctLabel := fmt.Sprintf("%d%%", pct)
 	if pr.Preparing || pr.Waiting {
 		pctLabel = ""
+	}
+	dirIcon := func() *core.SVG {
+		if pr.Outgoing {
+			return lucide.ArrowUp()
+		}
+		return lucide.ArrowDown()
 	}
 
 	var leading core.Node
@@ -296,7 +374,7 @@ func (a *airApp) renderMobileLiveProgressPill(cx *core.Scope, pr *activeProgress
 				Background:     islandAccent,
 			},
 			Children: []core.Node{
-				ui.IconOf(lucide.ArrowUp, 14, func() core.Color { return core.RGB(0xffffff) }),
+				ui.IconOf(dirIcon, 14, func() core.Color { return core.RGB(0xffffff) }),
 			},
 		}
 	} else {
@@ -311,7 +389,7 @@ func (a *airApp) renderMobileLiveProgressPill(cx *core.Scope, pr *activeProgress
 				Background:     core.RGBA(0xffffff, 0.14),
 			},
 			Children: []core.Node{
-				ui.IconOf(lucide.ArrowUp, 13, func() core.Color { return islandAccent }),
+				ui.IconOf(dirIcon, 13, func() core.Color { return islandAccent }),
 			},
 		}
 	}
@@ -408,8 +486,8 @@ func (a *airApp) renderMobileLiveProgressPill(cx *core.Scope, pr *activeProgress
 					a.cancelTransfer()
 				},
 				Style: core.Style{
-					Width:          core.Pt(44),
-					Height:         core.Pt(44),
+					Width:          core.Pt(minTouchTargetPoints(cx)),
+					Height:         core.Pt(minTouchTargetPoints(cx)),
 					CornerRadius:   999,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifyCenter,
@@ -442,6 +520,57 @@ func (a *airApp) renderMobileLiveProgressPill(cx *core.Scope, pr *activeProgress
 	}
 }
 
+func tactileIconButton(cx *core.Scope, m uiMetrics, testID string, icon func() *core.SVG, labelFn func() string, onPress func()) core.Node {
+	if !m.touch {
+		return ui.IconButton{
+			TestID:    testID,
+			Icon:      icon,
+			Size:      m.iconBtnSz,
+			LabelFunc: labelFn,
+			OnPress:   onPress,
+		}
+	}
+	colors := ui.ColorsOf(cx)
+	return base.Button{
+		TestID:    testID,
+		LabelFunc: labelFn,
+		OnPress:   func(core.PressEvent) { onPress() },
+		Style: core.Style{
+			Width:          core.Pt(m.iconBtnSz),
+			Height:         core.Pt(m.iconBtnSz),
+			CornerRadius:   999,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifyCenter,
+			FlexShrink:     core.NoShrink,
+			Transition:     tactileTransition(cx),
+		},
+		StyleFunc: func() core.Style {
+			return core.Style{
+				Active: &core.Style{Transform: tactilePressTransform(cx)},
+			}
+		},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{
+					Width:          core.Pt(34),
+					Height:         core.Pt(34),
+					CornerRadius:   999,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+				},
+				StyleFunc: func() core.Style {
+					return core.Style{
+						Background: colors.Text().Faded(0.06),
+					}
+				},
+				Children: []core.Node{
+					ui.IconOf(icon, 15, colors.Muted),
+				},
+			},
+		},
+	}
+}
+
 func (a *airApp) renderTopBar(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
 	if m.touch {
@@ -454,8 +583,8 @@ func (a *airApp) renderTopBar(cx *core.Scope, m uiMetrics) core.Node {
 				a.settingsOpen.Set(true)
 			},
 			Style: core.Style{
-				Width:          core.Pt(38),
-				Height:         core.Pt(38),
+				Width:          core.Pt(m.iconBtnSz),
+				Height:         core.Pt(m.iconBtnSz),
 				CornerRadius:   999,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
@@ -470,8 +599,8 @@ func (a *airApp) renderTopBar(cx *core.Scope, m uiMetrics) core.Node {
 			Children: []core.Node{
 				core.View{
 					Style: core.Style{
-						Width:            core.Pt(34),
-						Height:           core.Pt(34),
+						Width:            core.Pt(36),
+						Height:           core.Pt(36),
 						CornerRadius:     999,
 						AlignItems:       core.AlignCenter,
 						JustifyContent:   core.JustifyCenter,
@@ -654,11 +783,15 @@ func (a *airApp) renderClipPausedBanner(cx *core.Scope, m uiMetrics) core.Node {
 	}
 	colors := ui.ColorsOf(cx)
 	return core.Dynamic(func(cx *core.Scope) core.Node {
+		now := a.liveNowTick.Get()
+		if cur := time.Now().Unix(); cur > now {
+			now = cur
+		}
 		until := a.clipPauseUntil.Get()
-		if until <= 0 || time.Now().Unix() >= until {
+		if until <= 0 || now >= until {
 			return nil
 		}
-		rem := max(1, int((until-time.Now().Unix()+59)/60))
+		rem := max(1, int((until-now+59)/60))
 		return core.View{
 			TestID: "banner-clip-paused",
 			Style: core.Style{
@@ -816,14 +949,45 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 				return core.Style{Color: colors.Muted()}
 			},
 		})
-		if peer != nil && !m.touch {
+		if peer != nil {
 			if badge := renderPeerLinkBadge(cx, *peer); badge != nil {
 				children = append(children, badge)
 			}
+			hexID := peer.ID.Hex()
+			if !a.isExplicitlyTrustedTracked(hexID) {
+				children = append(children, core.View{
+					Style: core.Style{
+						Padding:      core.Symmetric(1, 5),
+						CornerRadius: 999,
+						FlexShrink:   core.NoShrink,
+					},
+					StyleFunc: func() core.Style {
+						if activeFn() && m.touch {
+							return core.Style{Background: core.RGBA(0xffffff, 0.18)}
+						}
+						return core.Style{Background: colors.Text().Faded(0.08)}
+					},
+					Children: []core.Node{
+						core.Text{
+							ContentFunc: func() string { return locales.PeerNearbyBadge(cx) },
+							MaxLines:    1,
+							Style:       core.Style{FontSize: 10, FontWeight: core.FontWeightMedium},
+							StyleFunc: func() core.Style {
+								if activeFn() && m.touch {
+									return core.Style{Color: core.RGBA(0xffffff, 0.85)}
+								}
+								return core.Style{Color: colors.Muted()}
+							},
+						},
+					},
+				})
+			}
 		}
 		padV, padH := m.pillPadV, m.pillPadH-2
+		minH := core.Points(0)
 		if m.touch {
 			padV, padH = 9, 13
+			minH = m.btnHeight
 		}
 		btn := base.Button{
 			TestID:    testID,
@@ -833,6 +997,7 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 				Direction:    core.Row,
 				AlignItems:   core.AlignCenter,
 				Gap:          6,
+				MinHeight:    core.Pt(minH),
 				Padding:      core.Symmetric(padV, padH),
 				CornerRadius: 999,
 				BorderWidth:  1,
@@ -871,8 +1036,13 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 			},
 			Children: children,
 		}
+		var node core.Node = btn
+		if peer != nil && !m.touch {
+			pCopy := *peer
+			node = a.wrapPeerTrustContextMenu(cx, pCopy, btn)
+		}
 		if !surfaceProfileOf(cx).CanDragFiles {
-			return btn
+			return node
 		}
 		return core.View{
 			Style:           core.Style{FlexShrink: core.NoShrink},
@@ -882,7 +1052,7 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 				dragHover.Set(false)
 				a.dropURIsToPeer(uris, dropTargetHex)
 			},
-			Children: []core.Node{btn},
+			Children: []core.Node{node},
 		}
 	}
 
@@ -897,7 +1067,7 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 				list := core.Untracked(cx, a.visibleTrustedPeersTracked)
 				sleepList := core.Untracked(cx, a.sleepingTrustedPeersUntracked)
 				pills := make([]core.Node, 0, len(list)+len(sleepList)+1)
-				if !m.touch && !a.prefs.Get().ManualSingleTarget && a.prefs.Get().trustedDirectSendEnabled() && len(a.explicitTrustedPeersTracked()) > 1 {
+				if !a.prefs.Get().ManualSingleTarget && a.prefs.Get().trustedDirectSendEnabled() && len(a.explicitTrustedPeersTracked()) > 1 {
 					pills = append(pills, pill(
 						"peer-all",
 						"",
@@ -908,10 +1078,9 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 						func() { a.selectPeer("") },
 					))
 				}
-				for idx, p := range list {
+				for _, p := range list {
 					peer := p
 					hexID := peer.ID.Hex()
-					isFirst := idx == 0
 					reconn := a.isPeerReconnectingUntracked(hexID)
 					labelFn := func() string {
 						if reconn {
@@ -926,10 +1095,7 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 						labelFn,
 						func() bool {
 							sel := a.selectedHex.Get()
-							if sel == "" && !a.prefs.Get().ManualSingleTarget && a.isExplicitlyTrustedTracked(hexID) {
-								if m.touch {
-									return isFirst
-								}
+							if sel == "" && !a.prefs.Get().ManualSingleTarget && a.prefs.Get().trustedDirectSendEnabled() && a.isExplicitlyTrustedTracked(hexID) {
 								return len(a.explicitTrustedPeersTracked()) == 1
 							}
 							return sel == hexID
@@ -941,7 +1107,11 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 				for _, sp := range sleepList {
 					sleep := sp
 					hexID := sleep.HexID
-					isOnly := len(list) == 0 && len(sleepList) == 1
+					isOnly := len(list) == 0 && len(sleepList) == 1 && !a.prefs.Get().ManualSingleTarget
+					minSleepH := core.Points(0)
+					if m.touch {
+						minSleepH = m.btnHeight
+					}
 					pills = append(pills, base.Button{
 						TestID: "peer-sleep-" + hexID,
 						LabelFunc: func() string {
@@ -952,6 +1122,7 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 							Direction:    core.Row,
 							AlignItems:   core.AlignCenter,
 							Gap:          6,
+							MinHeight:    core.Pt(minSleepH),
 							Padding:      core.Symmetric(8, 12),
 							CornerRadius: 999,
 							BorderWidth:  1,
@@ -1067,10 +1238,10 @@ func (a *airApp) renderSinglePeerPill(cx *core.Scope, m uiMetrics) core.Node {
 				return core.Style{Color: colors.Text()}
 			},
 		})
+		if badge := renderPeerLinkBadge(cx, peer); badge != nil {
+			children = append(children, badge)
+		}
 		if !m.touch {
-			if badge := renderPeerLinkBadge(cx, peer); badge != nil {
-				children = append(children, badge)
-			}
 			children = append(children, core.Show{
 				When: func() bool { return a.peerRTTLabel(hexID) != "" },
 				Then: func(cx *core.Scope) core.Node {
@@ -1084,13 +1255,16 @@ func (a *airApp) renderSinglePeerPill(cx *core.Scope, m uiMetrics) core.Node {
 			})
 		}
 		padV, padH := m.pillPadV, m.pillPadH
+		minH := core.Points(0)
 		if m.touch {
 			padV, padH = 9, 14
+			minH = m.btnHeight
 		}
 		pillStyle := core.Style{
 			Direction:    core.Row,
 			AlignItems:   core.AlignCenter,
 			Gap:          6,
+			MinHeight:    core.Pt(minH),
 			Padding:      core.Symmetric(padV, padH),
 			CornerRadius: 999,
 			BorderWidth:  1,
@@ -1098,7 +1272,8 @@ func (a *airApp) renderSinglePeerPill(cx *core.Scope, m uiMetrics) core.Node {
 			MinWidth:     core.Pt(0),
 			Transition:   tactileTransition(cx),
 		}
-		return core.View{
+		dragHover := core.NewSignal(cx, false)
+		singleView := core.View{
 			TestID: "peer-" + hexID,
 			Style:  pillStyle,
 			StyleFunc: func() core.Style {
@@ -1115,7 +1290,46 @@ func (a *airApp) renderSinglePeerPill(cx *core.Scope, m uiMetrics) core.Node {
 			},
 			Children: children,
 		}
+		if surfaceProfileOf(cx).CanDragFiles {
+			singleView.OnFileDragEnter = func() { dragHover.Set(true) }
+			singleView.OnFileDragLeave = func() { dragHover.Set(false) }
+			singleView.OnFileDrop = func(uris []string) {
+				dragHover.Set(false)
+				a.dropURIsToPeer(uris, hexID)
+			}
+		}
+		if !m.touch {
+			return a.wrapPeerTrustContextMenu(cx, peer, singleView)
+		}
+		return singleView
 	})
+}
+
+func (a *airApp) wrapPeerTrustContextMenu(cx *core.Scope, peer airpipe.PeerInfo, trigger core.Node) core.Node {
+	hexID := peer.ID.Hex()
+	alias := peer.Alias
+	if a.isExplicitlyTrustedTracked(hexID) {
+		return ui.ContextMenu{
+			Trigger: trigger,
+			Children: []core.Node{
+				ui.MenuItem{
+					Icon:     lucide.Trash,
+					TextFunc: func() string { return locales.UntrustBtn(cx) },
+					OnSelect: func() { a.untrustPeer(hexID) },
+				},
+			},
+		}
+	}
+	return ui.ContextMenu{
+		Trigger: trigger,
+		Children: []core.Node{
+			ui.MenuItem{
+				Icon:     lucide.ShieldCheck,
+				TextFunc: func() string { return locales.TrustBtn(cx) },
+				OnSelect: func() { a.trustPeer(hexID, alias) },
+			},
+		},
+	}
 }
 
 func (a *airApp) peerRTTLabel(hexID string) string {
@@ -1171,8 +1385,15 @@ func (a *airApp) renderMobileBottomDock(cx *core.Scope, m uiMetrics) core.Node {
 	isAndroid := surfaceProfileOf(cx).IsAndroid
 	noTarget := func() bool { return !a.hasReadyTargetTracked() }
 	hasDraft := func() bool { return strings.TrimSpace(a.draftText.Get()) != "" }
+	isWriting := func() bool { return a.composerOpen.Get() || hasDraft() }
 
-	dockActionBtn := func(testID string, icon func() *core.SVG, labelFn func() string, onPress func()) core.Node {
+	actionHeight := max(core.Points(46), m.btnHeight)
+	btnRadius := core.Points(16)
+	if !isAndroid {
+		btnRadius = 999
+	}
+
+	dockPillBtn := func(testID string, primary bool, icon func() *core.SVG, labelFn func() string, onPress func()) core.Node {
 		return base.Button{
 			TestID:    testID,
 			LabelFunc: labelFn,
@@ -1185,192 +1406,68 @@ func (a *airApp) renderMobileBottomDock(cx *core.Scope, m uiMetrics) core.Node {
 				onPress()
 			},
 			Style: core.Style{
-				Width:          core.Pt(36),
-				Height:         core.Pt(36),
-				CornerRadius:   999,
+				Direction:      core.Row,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
-				FlexShrink:     core.NoShrink,
+				Gap:            5,
+				MinHeight:      core.Pt(actionHeight),
+				Padding:        core.Symmetric(0, 8),
+				CornerRadius:   btnRadius,
+				BorderCurve:    core.BorderCurveContinuous,
+				BorderWidth:    1,
+				FlexGrow:       1,
+				FlexShrink:     core.Shrink(1),
+				MinWidth:       core.Pt(0),
 				Transition:     tactileTransition(cx),
 			},
 			StyleFunc: func() core.Style {
 				if noTarget() {
-					return core.Style{Opacity: core.Alpha(0.35)}
+					return core.Style{
+						Background:  colors.Inset(),
+						BorderColor: colors.Border(),
+						Opacity:     core.Alpha(0.45),
+					}
+				}
+				if primary {
+					return core.Style{
+						Background:  core.RGB(0x111216),
+						BorderColor: core.RGB(0x111216),
+						Active:      &core.Style{Transform: tactilePressTransform(cx)},
+					}
 				}
 				return core.Style{
-					Active: &core.Style{Transform: tactilePressTransform(cx)},
+					Background:  colors.Surface(),
+					BorderColor: colors.Border(),
+					Active:      &core.Style{Transform: tactilePressTransform(cx)},
 				}
 			},
 			Children: []core.Node{
-				core.View{
-					Style: core.Style{
-						Width:          core.Pt(30),
-						Height:         core.Pt(30),
-						CornerRadius:   999,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifyCenter,
-					},
-					StyleFunc: func() core.Style {
-						return core.Style{Background: colors.Text().Faded(0.05)}
-					},
-					Children: []core.Node{
-						ui.IconOf(icon, 15, func() core.Color {
-							if noTarget() {
-								return colors.Muted()
-							}
-							return colors.Text()
-						}),
-					},
-				},
-			},
-		}
-	}
-
-	actionSize := core.Points(38)
-	if isAndroid {
-		actionSize = 40
-	}
-
-	trailingBtn := core.Dynamic(func(cx *core.Scope) core.Node {
-		if selPhotos := len(a.selectedRecentIDs.Get()); selPhotos > 0 {
-			return base.Button{
-				TestID:    "btn-send-selected-photos",
-				LabelFunc: func() string { return locales.SendSelectedPhotosBtn(cx, fmt.Sprintf("%d", selPhotos)) },
-				Disabled:  noTarget,
-				OnPress: func(core.PressEvent) {
-					if noTarget() {
-						return
-					}
-					a.sendSelectedRecentPhotos()
-				},
-				Style: core.Style{
-					Height:         core.Pt(actionSize),
-					Padding:        core.Symmetric(0, 14),
-					Direction:      core.Row,
-					Gap:            5,
-					CornerRadius:   999,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifyCenter,
-					FlexShrink:     core.NoShrink,
-					Transition:     expressiveTransition(cx),
-				},
-				StyleFunc: func() core.Style {
-					if noTarget() {
-						return core.Style{Background: colors.Accent().Faded(0.35)}
-					}
-					return core.Style{
-						Background: colors.Accent(),
-						Active:     &core.Style{Transform: tactilePressTransform(cx)},
-					}
-				},
-				Children: []core.Node{
-					core.Text{
-						ContentFunc: func() string { return locales.SendSelectedPhotosBtn(cx, fmt.Sprintf("%d", selPhotos)) },
-						MaxLines:    1,
-						Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, Color: core.RGB(0xffffff)},
-					},
-					ui.IconOf(lucide.ArrowUp, 15, func() core.Color { return core.RGB(0xffffff) }),
-				},
-			}
-		}
-		if hasDraft() {
-			return base.Button{
-				TestID:    "btn-send-text",
-				LabelFunc: func() string { return locales.SendBtn(cx) },
-				Disabled:  noTarget,
-				OnPress: func(core.PressEvent) {
-					if noTarget() {
-						return
-					}
-					a.haptic(core.HapticSelection)
-					a.submitDraftText()
-				},
-				Style: core.Style{
-					Width:          core.Pt(actionSize),
-					Height:         core.Pt(actionSize),
-					CornerRadius:   999,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifyCenter,
-					FlexShrink:     core.NoShrink,
-					Transition:     expressiveTransition(cx),
-				},
-				StyleFunc: func() core.Style {
-					if noTarget() {
-						return core.Style{Background: colors.Accent().Faded(0.35)}
-					}
-					return core.Style{
-						Background: colors.Accent(),
-						Active:     &core.Style{Transform: tactilePressTransform(cx)},
-					}
-				},
-				Children: []core.Node{
-					ui.IconOf(lucide.ArrowUp, 16, func() core.Color { return core.RGB(0xffffff) }),
-				},
-			}
-		}
-		if a.composerSentOK.Get() {
-			return core.View{
-				TestID: "btn-send-ok",
-				Style: core.Style{
-					Width:          core.Pt(actionSize),
-					Height:         core.Pt(actionSize),
-					CornerRadius:   999,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifyCenter,
-					FlexShrink:     core.NoShrink,
-					Background:     core.RGB(0x28cd41),
-					Transition:     expressiveTransition(cx),
-				},
-				Children: []core.Node{
-					ui.IconOf(lucide.Check, 16, func() core.Color { return core.RGB(0xffffff) }),
-				},
-			}
-		}
-		pasteRadius := core.Points(999)
-		if isAndroid {
-			// Material 3 Expressive squircle morphs into a full circle when draft text appears.
-			pasteRadius = 16
-		}
-		return base.Button{
-			TestID:    "btn-send-clipboard",
-			LabelFunc: func() string { return locales.MobilePasteBtn(cx) },
-			Disabled:  noTarget,
-			OnPress: func(core.PressEvent) {
-				if noTarget() {
-					return
-				}
-				a.haptic(core.HapticSelection)
-				a.manualPushClipboard()
-			},
-			Style: core.Style{
-				Width:          core.Pt(actionSize),
-				Height:         core.Pt(actionSize),
-				CornerRadius:   pasteRadius,
-				BorderCurve:    core.BorderCurveContinuous,
-				AlignItems:     core.AlignCenter,
-				JustifyContent: core.JustifyCenter,
-				FlexShrink:     core.NoShrink,
-				Transition:     expressiveTransition(cx),
-			},
-			StyleFunc: func() core.Style {
-				if noTarget() {
-					return core.Style{Background: colors.Inset(), Opacity: core.Alpha(0.45)}
-				}
-				return core.Style{
-					Background: core.RGB(0x111216),
-					Active:     &core.Style{Transform: tactilePressTransform(cx)},
-				}
-			},
-			Children: []core.Node{
-				ui.IconOf(lucide.ClipboardPaste, 16, func() core.Color {
+				ui.IconOf(icon, 16, func() core.Color {
 					if noTarget() {
 						return colors.Muted()
 					}
-					return core.RGB(0xffffff)
+					if primary {
+						return core.RGB(0xffffff)
+					}
+					return colors.Text()
 				}),
+				core.Text{
+					ContentFunc: labelFn,
+					MaxLines:    1,
+					Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+					StyleFunc: func() core.Style {
+						if noTarget() {
+							return core.Style{Color: colors.Muted()}
+						}
+						if primary {
+							return core.Style{Color: core.RGB(0xffffff)}
+						}
+						return core.Style{Color: colors.Text()}
+					},
+				},
 			},
 		}
-	})
+	}
 
 	statusLine := core.Dynamic(func(cx *core.Scope) core.Node {
 		vis := a.visibleTrustedPeersTracked()
@@ -1391,121 +1488,231 @@ func (a *airApp) renderMobileBottomDock(cx *core.Scope, m uiMetrics) core.Node {
 				StyleFunc:   ui.Colored(func() core.Color { return core.RGB(0xff9f0a) }),
 			}
 		}
-		return a.renderRecentPhotosStrip(cx, m)
+		strip := a.renderRecentPhotosStrip(cx, m)
+		selCount := len(a.selectedRecentIDs.Get())
+		if selCount == 0 {
+			return strip
+		}
+		return core.View{
+			Style: core.Style{Gap: 8},
+			Children: []core.Node{
+				strip,
+				core.View{
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+					Children: []core.Node{
+						base.Button{
+							TestID:    "btn-send-selected-photos",
+							LabelFunc: func() string { return locales.SendSelectedPhotosBtn(cx, fmt.Sprintf("%d", selCount)) },
+							OnPress:   func(core.PressEvent) { a.sendSelectedRecentPhotos() },
+							Style: core.Style{
+								Direction:      core.Row,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+								Gap:            6,
+								MinHeight:      core.Pt(actionHeight),
+								Padding:        core.Symmetric(0, 16),
+								CornerRadius:   999,
+								FlexGrow:       1,
+								Background:     colors.Accent(),
+								Transition:     expressiveTransition(cx),
+							},
+							StyleFunc: func() core.Style {
+								return core.Style{Active: &core.Style{Transform: tactilePressTransform(cx)}}
+							},
+							Children: []core.Node{
+								core.Text{
+									ContentFunc: func() string { return locales.SendSelectedPhotosBtn(cx, fmt.Sprintf("%d", selCount)) },
+									MaxLines:    1,
+									Style:       core.Style{FontSize: 14, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums, Color: core.RGB(0xffffff)},
+								},
+								ui.IconOf(lucide.ArrowUp, 16, func() core.Color { return core.RGB(0xffffff) }),
+							},
+						},
+						base.Button{
+							TestID:    "btn-clear-selected-photos",
+							LabelFunc: func() string { return locales.CancelBtn(cx) },
+							OnPress:   func(core.PressEvent) { a.clearRecentPhotoSelection() },
+							Style: core.Style{
+								Width:          core.Pt(actionHeight),
+								Height:         core.Pt(actionHeight),
+								CornerRadius:   999,
+								BorderWidth:    1,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+								FlexShrink:     core.NoShrink,
+								Transition:     tactileTransition(cx),
+							},
+							StyleFunc: func() core.Style {
+								return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
+							},
+							Children: []core.Node{ui.IconOf(lucide.X, 16, colors.Text)},
+						},
+					},
+				},
+			},
+		}
 	})
 
-	inputField := core.View{
-		Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-		Children: []core.Node{
-			ui.Input{
-				TestID:   "quick-text-input",
-				Value:    a.draftText.Get,
-				OnChange: a.setDraftText,
-				PlaceholderFunc: func() string {
-					if n := len(a.selectedRecentIDs.Get()); n > 0 {
-						return locales.SelectedPhotosHint(cx, fmt.Sprintf("%d", n))
-					}
-					return locales.QuickTextPlaceholderMobile(cx)
-				},
-				LabelFunc: func() string { return locales.QuickTextPlaceholderMobile(cx) },
-				OnSubmit:  func(string) { a.submitDraftText() },
+	composerBar := core.Dynamic(func(cx *core.Scope) core.Node {
+		if isWriting() {
+			return core.View{
+				TestID: "mobile-composer-dock",
 				Style: core.Style{
-					BorderWidth: 0,
-					Padding:     core.Symmetric(0, 4),
-					Background:  core.Transparent,
+					Direction:    core.Row,
+					AlignItems:   core.AlignEnd,
+					Gap:          6,
+					Padding:      core.Symmetric(6, 8),
+					CornerRadius: 24,
+					BorderCurve:  core.BorderCurveContinuous,
+					BorderWidth:  1,
+					Transition:   tactileTransition(cx),
 				},
 				StyleFunc: func() core.Style {
 					return core.Style{
-						Background:  core.Transparent,
-						BorderColor: core.Transparent,
-						Color:       colors.Text(),
+						Background:  colors.Surface(),
+						BorderColor: colors.Accent().Faded(0.65),
+						Shadows: []core.BoxShadow{
+							{Offset: core.Point{Y: 6}, Blur: 20, Color: core.RGBA(0x111216, 0.08)},
+						},
 					}
 				},
-			},
-		},
-	}
+				Children: []core.Node{
+					base.Button{
+						TestID:    "btn-close-text-composer",
+						LabelFunc: func() string { return locales.CancelBtn(cx) },
+						OnPress: func(core.PressEvent) {
+							a.haptic(core.HapticSelection)
+							a.setDraftText("")
+							a.composerOpen.Set(false)
+						},
+						Style: core.Style{
+							Width:          core.Pt(m.iconBtnSz),
+							Height:         core.Pt(m.iconBtnSz),
+							CornerRadius:   999,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+							FlexShrink:     core.NoShrink,
+						},
+						Children: []core.Node{ui.IconOf(lucide.X, 16, colors.Muted)},
+					},
+					core.View{
+						Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						Children: []core.Node{
+							ui.Input{
+								TestID:          "quick-text-input",
+								Multiline:       true,
+								AutoFocus:       true,
+								SubmitBehavior:  core.SubmitBehaviorSubmit,
+								OnPaste:         a.handleComposerPaste,
+								Value:           a.draftText.Get,
+								OnChange:        a.setDraftText,
+								PlaceholderFunc: func() string { return locales.QuickTextPlaceholderMobile(cx) },
+								LabelFunc:       func() string { return locales.QuickTextPlaceholderMobile(cx) },
+								OnSubmit:        func(string) { a.submitDraftText() },
+								Style: core.Style{
+									MinHeight:   core.Pt(m.btnHeight),
+									MaxHeight:   core.Pt(110),
+									BorderWidth: 0,
+									Padding:     core.Symmetric(8, 4),
+									Background:  core.Transparent,
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Background:  core.Transparent,
+										BorderColor: core.Transparent,
+										Color:       colors.Text(),
+									}
+								},
+							},
+						},
+					},
+					base.Button{
+						TestID:    "btn-send-text",
+						LabelFunc: func() string { return locales.SendBtn(cx) },
+						Disabled:  func() bool { return noTarget() || !hasDraft() },
+						OnPress: func(core.PressEvent) {
+							if noTarget() || !hasDraft() {
+								return
+							}
+							a.haptic(core.HapticSelection)
+							a.submitDraftText()
+						},
+						Style: core.Style{
+							Width:          core.Pt(m.iconBtnSz),
+							Height:         core.Pt(m.iconBtnSz),
+							CornerRadius:   999,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+							FlexShrink:     core.NoShrink,
+							Transition:     expressiveTransition(cx),
+						},
+						StyleFunc: func() core.Style {
+							if noTarget() || !hasDraft() {
+								return core.Style{Background: colors.Accent().Faded(0.35)}
+							}
+							return core.Style{
+								Background: colors.Accent(),
+								Active:     &core.Style{Transform: tactilePressTransform(cx)},
+							}
+						},
+						Children: []core.Node{
+							ui.IconOf(lucide.ArrowUp, 17, func() core.Color { return core.RGB(0xffffff) }),
+						},
+					},
+				},
+			}
+		}
 
-	var composerBar core.Node
-	if isAndroid {
-		// Android 16 Material 3 Expressive: floating input capsule + detached morphing FAB.
-		composerBar = core.View{
+		var pasteNode core.Node
+		if a.composerSentOK.Get() {
+			pasteNode = core.View{
+				TestID: "btn-send-ok",
+				Style: core.Style{
+					MinHeight:      core.Pt(actionHeight),
+					CornerRadius:   btnRadius,
+					BorderCurve:    core.BorderCurveContinuous,
+					AlignItems:     core.AlignCenter,
+					JustifyContent: core.JustifyCenter,
+					FlexGrow:       1,
+					FlexShrink:     core.Shrink(1),
+					MinWidth:       core.Pt(0),
+					Background:     core.RGB(0x28cd41),
+					Transition:     expressiveTransition(cx),
+				},
+				Children: []core.Node{
+					ui.IconOf(lucide.Check, 18, func() core.Color { return core.RGB(0xffffff) }),
+				},
+			}
+		} else {
+			pasteNode = dockPillBtn("btn-send-clipboard", true, lucide.ClipboardPaste, func() string { return locales.MobilePasteBtn(cx) }, a.manualPushClipboard)
+		}
+
+		return core.View{
 			TestID: "mobile-composer-dock",
 			Style: core.Style{
 				Direction:  core.Row,
 				AlignItems: core.AlignCenter,
-				Gap:        8,
+				Gap:        6,
 			},
 			Children: []core.Node{
-				core.View{
-					Style: core.Style{
-						Direction:    core.Row,
-						AlignItems:   core.AlignCenter,
-						Gap:          6,
-						Height:       core.Pt(48),
-						Padding:      core.Symmetric(0, 7),
-						CornerRadius: 999,
-						BorderWidth:  1,
-						FlexGrow:     1,
-						FlexShrink:   core.Shrink(1),
-						MinWidth:     core.Pt(0),
-						Transition:   tactileTransition(cx),
-					},
-					StyleFunc: func() core.Style {
-						return core.Style{
-							Background:  colors.Surface(),
-							BorderColor: colors.Border(),
-							Shadows: []core.BoxShadow{
-								{Offset: core.Point{Y: 4}, Blur: 14, Color: core.RGBA(0x111216, 0.06)},
-							},
-						}
-					},
-					Children: []core.Node{
-						dockActionBtn("btn-send-photos", lucide.Images, func() string { return locales.MobilePhotosBtn(cx) }, a.pickAndSendPhotos),
-						dockActionBtn("btn-send-files", lucide.FolderOpen, func() string { return locales.MobileFilesBtn(cx) }, a.pickAndSendFiles),
-						inputField,
-					},
-				},
-				trailingBtn,
+				dockPillBtn("btn-send-photos", false, lucide.Images, func() string { return locales.MobilePhotosBtn(cx) }, a.pickAndSendPhotos),
+				dockPillBtn("btn-send-files", false, lucide.FolderOpen, func() string { return locales.MobileFilesBtn(cx) }, a.pickAndSendFiles),
+				pasteNode,
+				dockPillBtn("btn-open-text-composer", false, lucide.PenLine, func() string { return locales.ComposeTextBtn(cx) }, func() {
+					a.composerOpen.Set(true)
+				}),
 			},
 		}
-	} else {
-		// iOS 26: unified sculpted Liquid Glass floating composer capsule.
-		composerBar = core.View{
-			TestID: "mobile-composer-dock",
-			Style: core.Style{
-				Direction:        core.Row,
-				AlignItems:       core.AlignCenter,
-				Gap:              6,
-				Padding:          core.Symmetric(6, 7),
-				CornerRadius:     999,
-				BorderWidth:      1,
-				GlassEffect:      core.GlassRegular,
-				GlassInteractive: true,
-				BackdropFilters:  []core.Filter{core.Blur(28)},
-				Transition:       tactileTransition(cx),
-			},
-			StyleFunc: func() core.Style {
-				return core.Style{
-					Background:  colors.Surface().Faded(0.90),
-					BorderColor: colors.Border(),
-					Shadows: []core.BoxShadow{
-						{Offset: core.Point{Y: 6}, Blur: 20, Color: core.RGBA(0x111216, 0.07)},
-					},
-				}
-			},
-			Children: []core.Node{
-				dockActionBtn("btn-send-photos", lucide.Images, func() string { return locales.MobilePhotosBtn(cx) }, a.pickAndSendPhotos),
-				dockActionBtn("btn-send-files", lucide.FolderOpen, func() string { return locales.MobileFilesBtn(cx) }, a.pickAndSendFiles),
-				inputField,
-				trailingBtn,
-			},
-		}
-	}
+	})
 
 	return core.View{
-		Style: core.Style{
-			Gap:       8,
-			MarginEnv: core.EnvEdges{Bottom: core.EnvKeyboard},
+		Style: core.Style{Gap: 8},
+		StyleFunc: func() core.Style {
+			kb := cx.Env().KeyboardHeight()
+			if kb > 0 {
+				return core.Style{Padding: core.Edges{Bottom: kb}}
+			}
+			return core.Style{Padding: core.Edges{Bottom: cx.Env().SafeArea().Bottom}}
 		},
 		Children: []core.Node{
 			statusLine,
@@ -1528,6 +1735,7 @@ const (
 )
 
 func classifyFeedRow(item feedItem) feedRowKind {
+	accessible := hasAccessibleFeedFile(item.Path, item.URI, item.AssetID)
 	switch {
 	case item.BatchCount > 1:
 		return feedRowBatch
@@ -1536,13 +1744,13 @@ func classifyFeedRow(item feedItem) feedRowKind {
 	case item.Kind == "text":
 		return feedRowText
 	case resolveFeedThumbPath(item) != "":
-		if hasLocalFile(item.Path) {
+		if accessible {
 			return feedRowImageThumb
 		}
 		return feedRowImageThumbNoOrig
 	case isImageFeedItem(item):
 		return feedRowImageIcon
-	case hasLocalFile(item.Path):
+	case accessible:
 		return feedRowFile
 	default:
 		return feedRowFileNoLocal
@@ -1683,9 +1891,10 @@ func feedIconButton(cx *core.Scope, filled bool, size, iconSize core.Points, ico
 }
 
 // mobileRowActionBtn renders every mobile feed row action (copy, share, open link,
-// save photo, expand batch) at one uniform refined scale: 38pt tap zone, 32pt circle, 15pt icon.
+// save photo/video, expand batch) at >= 44pt (iOS) / >= 48dp (Android) hit area.
 func mobileRowActionBtn(cx *core.Scope, filled bool, icon func() *core.SVG, labelFn func() string, testIDFn func() string, onPress func()) core.Node {
 	colors := ui.ColorsOf(cx)
+	hit := minTouchTargetPoints(cx)
 	return core.View{
 		TestIDFunc: testIDFn,
 		Role:       core.RoleButton,
@@ -1693,8 +1902,8 @@ func mobileRowActionBtn(cx *core.Scope, filled bool, icon func() *core.SVG, labe
 		NoFocus:    true,
 		OnPress:    func(core.PressEvent) { onPress() },
 		Style: core.Style{
-			Width:          core.Pt(38),
-			Height:         core.Pt(38),
+			Width:          core.Pt(hit),
+			Height:         core.Pt(hit),
 			CornerRadius:   999,
 			AlignItems:     core.AlignCenter,
 			JustifyContent: core.JustifyCenter,
@@ -1709,8 +1918,8 @@ func mobileRowActionBtn(cx *core.Scope, filled bool, icon func() *core.SVG, labe
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{
-					Width:          core.Pt(32),
-					Height:         core.Pt(32),
+					Width:          core.Pt(34),
+					Height:         core.Pt(34),
 					CornerRadius:   999,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifyCenter,
@@ -1729,40 +1938,145 @@ func mobileRowActionBtn(cx *core.Scope, filled bool, icon func() *core.SVG, labe
 	}
 }
 
+func matchesFeedSearch(item feedItem, lowerQuery string) bool {
+	if lowerQuery == "" {
+		return true
+	}
+	if strings.Contains(strings.ToLower(item.Title), lowerQuery) ||
+		strings.Contains(strings.ToLower(item.Text), lowerQuery) ||
+		strings.Contains(strings.ToLower(item.URL), lowerQuery) ||
+		strings.Contains(strings.ToLower(item.PeerAlias), lowerQuery) {
+		return true
+	}
+	for _, ch := range item.BatchChildren {
+		if strings.Contains(strings.ToLower(ch.Title), lowerQuery) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *airApp) visibleFeedItemsTracked() []feedItem {
+	all := a.feed.Get()
+	q := strings.ToLower(strings.TrimSpace(a.feedSearch.Get()))
+	if q == "" {
+		return all
+	}
+	out := make([]feedItem, 0, len(all))
+	for _, it := range all {
+		if matchesFeedSearch(it, q) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 func (a *airApp) renderRecentFeed(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
-	emptyFn := func() string { return locales.RecentEmptyDesktop(cx) }
-	if m.touch {
-		emptyFn = func() string { return locales.RecentEmptyMobile(cx) }
+	emptyFn := func() string {
+		if strings.TrimSpace(a.feedSearch.Get()) != "" {
+			return locales.FeedSearchEmpty(cx)
+		}
+		if m.touch {
+			return locales.RecentEmptyMobile(cx)
+		}
+		return locales.RecentEmptyDesktop(cx)
 	}
 	saveToGallery := core.NewMemo(cx, func() bool { return a.prefs.Get().saveMediaToGalleryEnabled() })
-	showClear := core.NewMemo(cx, func() bool { return len(a.feed.Get()) > 0 })
+	hasItems := core.NewMemo(cx, func() bool { return len(a.feed.Get()) > 0 })
+	canSearch := core.NewMemo(cx, func() bool {
+		return len(a.feed.Get()) >= 3 || a.feedSearchOpen.Get() || strings.TrimSpace(a.feedSearch.Get()) != ""
+	})
 
-	header := core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(0, 2)},
-		Children: []core.Node{
-			core.Text{
-				ContentFunc: func() string { return locales.RecentTitle(cx) },
-				MaxLines:    1,
-				Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
-				StyleFunc:   ui.Colored(colors.Muted),
+	header := core.Dynamic(func(cx *core.Scope) core.Node {
+		if m.touch && !hasItems.Get() {
+			return nil
+		}
+		return core.View{
+			Style: core.Style{Gap: 6},
+			Children: []core.Node{
+				core.View{
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(0, 2)},
+					Children: []core.Node{
+						core.Text{
+							ContentFunc: func() string { return locales.RecentTitle(cx) },
+							MaxLines:    1,
+							Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium},
+							StyleFunc:   ui.Colored(colors.Muted),
+						},
+						core.View{Style: core.Style{FlexGrow: 1}},
+						core.Show{
+							When: canSearch.Get,
+							Then: func(cx *core.Scope) core.Node {
+								return tactileIconButton(
+									cx,
+									m,
+									"btn-toggle-feed-search",
+									lucide.Search,
+									func() string { return locales.SearchBtn(cx) },
+									func() {
+										a.haptic(core.HapticSelection)
+										if a.feedSearchOpen.GetUntracked() {
+											a.feedSearch.Set("")
+											a.feedSearchOpen.Set(false)
+										} else {
+											a.feedSearchOpen.Set(true)
+										}
+									},
+								)
+							},
+						},
+						core.Show{
+							When: hasItems.Get,
+							Then: func(cx *core.Scope) core.Node {
+								return ui.Button{
+									TestID:   "btn-clear-recent",
+									Variant:  ui.ButtonSecondary,
+									Size:     ui.SizeSmall,
+									Icon:     lucide.Trash,
+									TextFunc: func() string { return locales.RecentClearBtn(cx) },
+									OnPress:  a.clearFeed,
+								}
+							},
+						},
+					},
+				},
+				core.Show{
+					When: func() bool { return a.feedSearchOpen.Get() || strings.TrimSpace(a.feedSearch.Get()) != "" },
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+							Children: []core.Node{
+								core.View{
+									Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+									Children: []core.Node{
+										ui.Input{
+											TestID:          "feed-search-input",
+											AutoFocus:       true,
+											Value:           a.feedSearch.Get,
+											OnChange:        a.feedSearch.Set,
+											PlaceholderFunc: func() string { return locales.FeedSearchPlaceholder(cx) },
+											LabelFunc:       func() string { return locales.FeedSearchPlaceholder(cx) },
+										},
+									},
+								},
+								ui.IconButton{
+									TestID:    "btn-close-feed-search",
+									Icon:      lucide.X,
+									Size:      m.iconBtnSz,
+									LabelFunc: func() string { return locales.CancelBtn(cx) },
+									OnPress: func() {
+										a.feedSearch.Set("")
+										a.feedSearchOpen.Set(false)
+									},
+								},
+							},
+						}
+					},
+				},
 			},
-			core.View{Style: core.Style{FlexGrow: 1}},
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				if !showClear.Get() {
-					return core.View{}
-				}
-				return ui.Button{
-					TestID:   "btn-clear-recent",
-					Variant:  ui.ButtonSecondary,
-					Size:     ui.SizeSmall,
-					Icon:     lucide.Trash,
-					TextFunc: func() string { return locales.RecentClearBtn(cx) },
-					OnPress:  a.clearFeed,
-				}
-			}),
-		},
-	}
+		}
+	})
 
 	emptyView := core.View{
 		Style: core.Style{
@@ -1789,62 +2103,59 @@ func (a *airApp) renderRecentFeed(cx *core.Scope, m uiMetrics) core.Node {
 		estimatedRowHeight = 68
 	}
 
-	feedChildren := []core.Node{}
-	if !m.touch {
-		feedChildren = append(feedChildren, header)
-	}
-	feedChildren = append(feedChildren, core.Dynamic(func(cx *core.Scope) core.Node {
-		gap := core.Points(6)
-		if m.touch {
-			gap = 0
-		}
-		var listRef core.Ref
-		lastSeq := a.feedTopSeq.GetUntracked()
-		cx.Effect(func() {
-			seq := a.feedTopSeq.Get()
-			if seq == lastSeq {
-				return
-			}
-			lastSeq = seq
-			cx.Post(func() {
-				listRef.ScrollTo(core.Point{}, true)
-			})
-		})
-		return core.List{
-			Ref:           &listRef,
-			TestID:        "recent-feed-list",
-			HideIndicator: m.touch,
-			EstimatedSize: estimatedRowHeight,
-			Gap:           gap,
-			MaxCells:      16,
-			Style:         core.Style{FlexGrow: 1},
-			Empty:         emptyView,
-			Count: func() int {
-				return len(a.feed.Get())
-			},
-			Key: func(i int) any {
-				items := a.feed.Get()
-				if i < 0 || i >= len(items) {
-					return i
-				}
-				return items[i].ID
-			},
-			RowType: func(i int) any {
-				items := a.feed.Get()
-				if i < 0 || i >= len(items) {
-					return feedRowFile
-				}
-				return classifyFeedRow(items[i])
-			},
-			Row: func(cx *core.Scope, row core.ListRow) core.Node {
-				return a.renderFeedCell(cx, m, row, saveToGallery)
-			},
-		}
-	}))
-
 	return core.View{
-		Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Gap: 6},
-		Children: feedChildren,
+		Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Gap: 6},
+		Children: []core.Node{
+			header,
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				gap := core.Points(6)
+				if m.touch {
+					gap = 0
+				}
+				var listRef core.Ref
+				lastSeq := a.feedTopSeq.GetUntracked()
+				cx.Effect(func() {
+					seq := a.feedTopSeq.Get()
+					if seq == lastSeq {
+						return
+					}
+					lastSeq = seq
+					cx.Post(func() {
+						listRef.ScrollTo(core.Point{}, true)
+					})
+				})
+				return core.List{
+					Ref:           &listRef,
+					TestID:        "recent-feed-list",
+					HideIndicator: m.touch,
+					EstimatedSize: estimatedRowHeight,
+					Gap:           gap,
+					MaxCells:      16,
+					Style:         core.Style{FlexGrow: 1},
+					Empty:         emptyView,
+					Count: func() int {
+						return len(a.visibleFeedItemsTracked())
+					},
+					Key: func(i int) any {
+						items := a.visibleFeedItemsTracked()
+						if i < 0 || i >= len(items) {
+							return i
+						}
+						return items[i].ID
+					},
+					RowType: func(i int) any {
+						items := a.visibleFeedItemsTracked()
+						if i < 0 || i >= len(items) {
+							return feedRowFile
+						}
+						return classifyFeedRow(items[i])
+					},
+					Row: func(cx *core.Scope, row core.ListRow) core.Node {
+						return a.renderFeedCell(cx, m, row, saveToGallery)
+					},
+				}
+			}),
+		},
 	}
 }
 
@@ -1855,7 +2166,7 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 	kind, _ := row.Type().(feedRowKind)
 
 	itemMemo := core.NewMemoFunc(cx, func() feedItem {
-		items := a.feed.Get()
+		items := a.visibleFeedItemsTracked()
 		idx := row.Index()
 		if idx < 0 || idx >= len(items) {
 			return feedItem{}
@@ -1869,12 +2180,25 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 
 	idOf := func() string { return itemMemo.Get().ID }
 
+	revealBatchInFileManager := func(it feedItem) {
+		if len(it.BatchChildren) > 0 && hasLocalFile(it.BatchChildren[0].Path) {
+			desktop.RevealFile(cx, it.BatchChildren[0].Path, nil)
+			return
+		}
+		if it.BatchDir != "" {
+			cx.OpenFile(core.SharedFile{Path: it.BatchDir}, nil)
+		}
+	}
+
 	var actions []core.Node
 	switch kind {
 	case feedRowBatch:
 		if prof.CanRevealInFileManager {
 			actions = append(actions, core.Show{
-				When: func() bool { return itemMemo.Get().BatchDir != "" },
+				When: func() bool {
+					it := itemMemo.Get()
+					return it.BatchDir != "" || (len(it.BatchChildren) > 0 && hasLocalFile(it.BatchChildren[0].Path))
+				},
 				Then: func(cx *core.Scope) core.Node {
 					return feedIconButton(
 						cx,
@@ -1884,34 +2208,40 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 						lucide.FolderOpen,
 						func() string { return locales.OpenBatchFolderBtn(cx) },
 						func() string { return "act-reveal-" + idOf() },
-						func() {
-							if dir := itemMemo.Get().BatchDir; dir != "" {
-								desktop.RevealFile(cx, dir, nil)
-							}
-						},
+						func() { revealBatchInFileManager(itemMemo.Get()) },
 					)
 				},
 			})
 		}
 		if m.touch {
-			actions = append(actions, mobileRowActionBtn(
-				cx,
-				true,
-				func() *core.SVG {
-					if a.expandedBatches.Get()[idOf()] {
-						return lucide.ChevronUp()
-					}
-					return lucide.ChevronDown()
-				},
-				func() string {
-					if a.expandedBatches.Get()[idOf()] {
-						return locales.BatchCollapseBtn(cx)
-					}
-					return locales.BatchExpandBtn(cx)
-				},
-				func() string { return "act-expand-" + idOf() },
-				func() { a.toggleBatchExpanded(idOf()) },
-			))
+			actions = append(actions,
+				mobileRowActionBtn(
+					cx,
+					false,
+					lucide.Share,
+					func() string { return locales.ShareBtn(cx) },
+					func() string { return "act-share-" + idOf() },
+					func() { a.shareFeedItem(itemMemo.Get()) },
+				),
+				mobileRowActionBtn(
+					cx,
+					true,
+					func() *core.SVG {
+						if a.expandedBatches.Get()[idOf()] {
+							return lucide.ChevronUp()
+						}
+						return lucide.ChevronDown()
+					},
+					func() string {
+						if a.expandedBatches.Get()[idOf()] {
+							return locales.BatchCollapseBtn(cx)
+						}
+						return locales.BatchExpandBtn(cx)
+					},
+					func() string { return "act-expand-" + idOf() },
+					func() { a.toggleBatchExpanded(idOf()) },
+				),
+			)
 		} else {
 			actions = append(actions, feedIconButton(
 				cx,
@@ -1938,6 +2268,14 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 	case feedRowLink:
 		if m.touch {
 			actions = append(actions,
+				mobileRowActionBtn(
+					cx,
+					false,
+					lucide.Copy,
+					func() string { return locales.CopyBtn(cx) },
+					func() string { return "act-copy-" + idOf() },
+					func() { a.copyFeedItem(itemMemo.Get()) },
+				),
 				mobileRowActionBtn(
 					cx,
 					true,
@@ -1971,6 +2309,7 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 	case feedRowText:
 		if m.touch {
 			isCopied := func() bool { return a.copiedFeedID.Get() == idOf() }
+			hit := m.iconBtnSz
 			actions = append(actions, core.View{
 				TestIDFunc: func() string { return "act-copy-" + idOf() },
 				Style:      core.Style{FlexShrink: core.NoShrink},
@@ -1979,8 +2318,8 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 						LabelFunc: func() string { return locales.CopyBtn(cx) },
 						OnPress:   func(core.PressEvent) { a.copyFeedItem(itemMemo.Get()) },
 						Style: core.Style{
-							Width:          core.Pt(38),
-							Height:         core.Pt(38),
+							Width:          core.Pt(hit),
+							Height:         core.Pt(hit),
 							CornerRadius:   999,
 							AlignItems:     core.AlignCenter,
 							JustifyContent: core.JustifyCenter,
@@ -2039,8 +2378,7 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 	case feedRowImageThumb, feedRowImageIcon:
 		if m.touch {
 			canSave := core.NewMemo(cx, func() bool {
-				it := itemMemo.Get()
-				return it.Direction == "in" && hasLocalFile(it.Path) && !saveToGallery.Get()
+				return a.canManualSaveToGallery(itemMemo.Get())
 			})
 			actions = append(actions,
 				core.Show{
@@ -2121,7 +2459,7 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 		} else {
 			canSaveVideo := core.NewMemo(cx, func() bool {
 				it := itemMemo.Get()
-				return isVideoFeedItem(it) && it.Direction == "in" && !saveToGallery.Get()
+				return isVideoFeedItem(it) && a.canManualSaveToGallery(it)
 			})
 			actions = append(actions,
 				core.Show{
@@ -2131,7 +2469,7 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 							cx,
 							false,
 							lucide.Download,
-							func() string { return locales.SavePhotoBtn(cx) },
+							func() string { return locales.SaveVideoBtn(cx) },
 							func() string { return "act-save-photo-" + idOf() },
 							func() { a.saveFeedImageToPhotos(itemMemo.Get()) },
 						)
@@ -2149,7 +2487,7 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 		}
 
 	case feedRowImageThumbNoOrig, feedRowFileNoLocal:
-		// No local original file on disk: keep preview/delete actions only.
+		// Sandbox original reclaimed without external URI/AssetID: keep preview/delete only (never leak 240px thumb as original).
 	}
 
 	var dragProps core.DesktopViewProps
@@ -2314,7 +2652,7 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 		NoFocus: true,
 		OnPress: func(core.PressEvent) {
 			it := itemMemo.Get()
-			if it.BatchCount > 1 || it.Kind == "text" || isImageFeedItem(it) || isVideoFeedItem(it) || (desktopMode && it.Path != "") {
+			if it.BatchCount > 1 || it.Kind == "text" || isImageFeedItem(it) || isVideoFeedItem(it) || hasAccessibleFeedFile(it.Path, it.URI, it.AssetID) {
 				a.activateFeedItem(it)
 			}
 		},
@@ -2357,11 +2695,16 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 			Children: rowChildren,
 		}
 		if kind == feedRowBatch {
+			headerRow := core.View{
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(4, 2)},
+				Children: rowChildren,
+			}
 			rowInner = core.View{
 				TestIDFunc: func() string { return "feed-" + idOf() },
 				Desktop:    dragProps,
 				Style:      core.Style{Gap: 8, Padding: core.Symmetric(8, 0)},
 				Children: []core.Node{
+					headerRow,
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						it := itemMemo.Get()
 						type thumbRef struct {
@@ -2380,13 +2723,10 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 							}
 						}
 						if len(thumbs) < 2 {
-							return core.View{
-								Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(4, 2)},
-								Children: rowChildren,
-							}
+							return nil
 						}
 						shown := min(3, len(thumbs))
-						extra := len(it.BatchChildren) - shown
+						extra := max(0, it.BatchCount-shown)
 						collage := make([]core.Node, 0, shown)
 						for i := 0; i < shown; i++ {
 							ref := thumbs[i]
@@ -2444,6 +2784,8 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 										PeerAlias: it.PeerAlias,
 										Title:     ref.child.Title,
 										Path:      ref.child.Path,
+										URI:       ref.child.URI,
+										AssetID:   ref.child.AssetID,
 										ThumbPath: ref.child.ThumbPath,
 										Size:      ref.child.Size,
 										At:        it.At,
@@ -2473,7 +2815,7 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 			},
 		}
 	} else {
-		rowView = core.View{
+		baseCard := core.View{
 			TestIDFunc: func() string { return "feed-" + idOf() },
 			Desktop:    dragProps,
 			Style: core.Style{
@@ -2490,6 +2832,66 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 				return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
 			},
 			Children: rowChildren,
+		}
+		var ctxItems []core.Node
+		ctxItems = append(ctxItems, ui.MenuItem{
+			Icon:     lucide.ExternalLink,
+			TextFunc: func() string { return locales.OpenBtn(cx) },
+			OnSelect: func() { a.activateFeedItem(itemMemo.Get()) },
+		})
+		if desktop.CanQuickLook(cx) {
+			ctxItems = append(ctxItems, ui.MenuItem{
+				Icon:     lucide.Eye,
+				TextFunc: func() string { return locales.PortalQuickLookBtn(cx) },
+				Disabled: func() bool {
+					it := itemMemo.Get()
+					return !hasLocalFile(it.Path) && (len(it.BatchChildren) == 0 || !hasLocalFile(it.BatchChildren[0].Path))
+				},
+				OnSelect: func() {
+					it := itemMemo.Get()
+					if hasLocalFile(it.Path) {
+						desktop.QuickLook(cx, []string{it.Path}, 0)
+					} else if len(it.BatchChildren) > 0 && hasLocalFile(it.BatchChildren[0].Path) {
+						desktop.QuickLook(cx, []string{it.BatchChildren[0].Path}, 0)
+					}
+				},
+			})
+		}
+		ctxItems = append(ctxItems, ui.MenuItem{
+			Icon:     lucide.Copy,
+			TextFunc: func() string { return locales.CopyBtn(cx) },
+			Disabled: func() bool {
+				it := itemMemo.Get()
+				return it.Kind != "text" && !hasLocalFile(it.Path)
+			},
+			OnSelect: func() { a.copyFeedItem(itemMemo.Get()) },
+		})
+		if prof.CanRevealInFileManager {
+			ctxItems = append(ctxItems, ui.MenuItem{
+				Icon:     lucide.FolderOpen,
+				TextFunc: func() string { return locales.RevealBtn(cx) },
+				Disabled: func() bool {
+					it := itemMemo.Get()
+					return it.Path == "" && it.BatchDir == ""
+				},
+				OnSelect: func() {
+					it := itemMemo.Get()
+					if it.BatchCount > 1 {
+						revealBatchInFileManager(it)
+					} else if it.Path != "" {
+						desktop.RevealFile(cx, it.Path, nil)
+					}
+				},
+			})
+		}
+		ctxItems = append(ctxItems, ui.MenuItem{
+			Icon:     lucide.Trash,
+			TextFunc: func() string { return locales.DeleteBtn(cx) },
+			OnSelect: func() { a.removeFeedItem(idOf()) },
+		})
+		rowView = ui.ContextMenu{
+			Trigger:  baseCard,
+			Children: ctxItems,
 		}
 	}
 
@@ -2570,6 +2972,8 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 									PeerAlias: item.PeerAlias,
 									Title:     child.Title,
 									Path:      child.Path,
+									URI:       child.URI,
+									AssetID:   child.AssetID,
 									ThumbPath: child.ThumbPath,
 									Size:      child.Size,
 									At:        item.At,
@@ -2590,11 +2994,16 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 					}
 
 					childMeta := formatSize(child.Size)
-					canOpen := child.Kind == "image" || child.Kind == "video" || (desktopMode && child.Path != "")
+					canOpen := child.Kind == "image" || child.Kind == "video" || hasAccessibleFeedFile(child.Path, child.URI, child.AssetID)
+					minChildH := core.Points(32)
+					if m.touch {
+						minChildH = m.btnHeight
+					}
 					st := core.Style{
 						Direction:    core.Row,
 						AlignItems:   core.AlignCenter,
 						Gap:          8,
+						MinHeight:    core.Pt(minChildH),
 						Padding:      core.Symmetric(7, 10),
 						CornerRadius: 10,
 						BorderCurve:  core.BorderCurveContinuous,
@@ -2614,7 +3023,7 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 						NoFocus:   true,
 						StyleFunc: ui.Filled(colors.Inset),
 						OnPress: func(core.PressEvent) {
-							if child.Kind == "image" && (child.Path != "" || child.ThumbPath != "") {
+							if child.Kind == "image" && (child.Path != "" || child.ThumbPath != "" || child.URI != "" || child.AssetID != "") {
 								preview := feedItem{
 									ID:        fmt.Sprintf("%s-%d", item.ID, idx),
 									Kind:      "image",
@@ -2622,6 +3031,8 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 									PeerAlias: item.PeerAlias,
 									Title:     child.Title,
 									Path:      child.Path,
+									URI:       child.URI,
+									AssetID:   child.AssetID,
 									ThumbPath: child.ThumbPath,
 									Size:      child.Size,
 									At:        item.At,
@@ -2629,8 +3040,8 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 								a.previewItem.Set(&preview)
 								return
 							}
-							if child.Path != "" && (child.Kind == "video" || desktopMode) {
-								a.openLocalFileOrDir(child.Path)
+							if hasAccessibleFeedFile(child.Path, child.URI, child.AssetID) {
+								a.openFeedFileRef(child.Path, child.URI, child.AssetID, child.Title)
 							}
 						},
 						Children: []core.Node{
@@ -2670,20 +3081,20 @@ func (a *airApp) renderFeedCell(cx *core.Scope, m uiMetrics, row core.ListRow, s
 
 func (a *airApp) renderImagePreviewSheet(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
-	return ui.Sheet{
-		TestID:       "image-preview-sheet",
-		Open:         func() bool { return a.previewItem.Get() != nil },
-		OnClose:      func() { a.previewItem.Set(nil) },
-		CloseOnSwipe: m.touch,
-		LabelFunc:    func() string { return locales.PreviewTitle(cx) },
-		Style: core.Style{
-			MaxHeight:   core.Pct(86),
-			Padding:     core.All(16),
-			PaddingEnv:  core.EnvEdges{Bottom: core.EnvSafeArea},
-			CornerRadii: core.Corners{TopLeft: 20, TopRight: 20},
-			BorderCurve: core.BorderCurveContinuous,
-			Gap:         12,
+	btnSz := ui.SizeSmall
+	if m.touch {
+		btnSz = ui.SizeDefault
+	}
+	return ui.Dialog{
+		TestID: "image-preview-sheet",
+		Open:   func() bool { return a.previewItem.Get() != nil },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				a.previewItem.Set(nil)
+			}
 		},
+		NoGrabber: !m.touch,
+		LabelFunc: func() string { return locales.PreviewTitle(cx) },
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				item := a.previewItem.Get()
@@ -2691,11 +3102,11 @@ func (a *airApp) renderImagePreviewSheet(cx *core.Scope, m uiMetrics) core.Node 
 					return core.View{}
 				}
 				srcPath := item.Path
-				if srcPath == "" {
+				if !hasLocalFile(srcPath) {
 					srcPath = item.ThumbPath
 				}
 				var previewNode core.Node
-				if srcPath != "" {
+				if srcPath != "" && hasLocalFile(srcPath) {
 					previewNode = core.Image{
 						TestID:     "preview-image",
 						Source:     core.Src(srcPath),
@@ -2705,11 +3116,13 @@ func (a *airApp) renderImagePreviewSheet(cx *core.Scope, m uiMetrics) core.Node 
 				}
 				var btns []core.Node
 				origExists := hasLocalFile(item.Path)
-				if origExists {
+				canCopy := origExists || item.AssetID != ""
+				canShare := origExists || item.URI != "" || item.AssetID != ""
+				if canCopy {
 					btns = append(btns, ui.Button{
 						TestID:   "preview-copy",
 						Variant:  ui.ButtonPrimary,
-						Size:     ui.SizeSmall,
+						Size:     btnSz,
 						Icon:     lucide.Copy,
 						TextFunc: func() string { return locales.CopyImageBtn(cx) },
 						OnPress:  func() { a.copyFeedItem(*item) },
@@ -2720,17 +3133,17 @@ func (a *airApp) renderImagePreviewSheet(cx *core.Scope, m uiMetrics) core.Node 
 						btns = append(btns, ui.Button{
 							TestID:   "preview-save",
 							Variant:  ui.ButtonSecondary,
-							Size:     ui.SizeSmall,
+							Size:     btnSz,
 							Icon:     lucide.Download,
 							TextFunc: func() string { return locales.SavePhotoBtn(cx) },
 							OnPress:  func() { a.saveFeedImageToPhotos(*item) },
 						})
 					}
-					if origExists {
+					if canShare {
 						btns = append(btns, ui.Button{
 							TestID:   "preview-share",
 							Variant:  ui.ButtonSecondary,
-							Size:     ui.SizeSmall,
+							Size:     btnSz,
 							Icon:     lucide.Share,
 							TextFunc: func() string { return locales.ShareBtn(cx) },
 							OnPress:  func() { a.shareFeedItem(*item) },
@@ -2740,7 +3153,7 @@ func (a *airApp) renderImagePreviewSheet(cx *core.Scope, m uiMetrics) core.Node 
 					btns = append(btns, ui.Button{
 						TestID:   "preview-reveal",
 						Variant:  ui.ButtonSecondary,
-						Size:     ui.SizeSmall,
+						Size:     btnSz,
 						Icon:     lucide.FolderOpen,
 						TextFunc: func() string { return locales.RevealBtn(cx) },
 						OnPress:  func() { desktop.RevealFile(cx, item.Path, nil) },
@@ -2756,13 +3169,14 @@ func (a *airApp) renderImagePreviewSheet(cx *core.Scope, m uiMetrics) core.Node 
 								Style:     core.Style{FontSize: m.bodySize, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 								StyleFunc: ui.Colored(colors.Text),
 							},
-							ui.IconButton{
-								TestID:    "btn-close-preview",
-								Icon:      lucide.X,
-								Size:      m.iconBtnSz,
-								LabelFunc: func() string { return locales.CancelBtn(cx) },
-								OnPress:   func() { a.previewItem.Set(nil) },
-							},
+							tactileIconButton(
+								cx,
+								m,
+								"btn-close-preview",
+								lucide.X,
+								func() string { return locales.CancelBtn(cx) },
+								func() { a.previewItem.Set(nil) },
+							),
 						},
 					},
 				}
@@ -2781,20 +3195,16 @@ func (a *airApp) renderImagePreviewSheet(cx *core.Scope, m uiMetrics) core.Node 
 
 func (a *airApp) renderShareTargetSheet(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
-	return ui.Sheet{
-		TestID:       "share-target-sheet",
-		Open:         a.sharePickerOpen.Get,
-		OnClose:      a.cancelPendingShares,
-		CloseOnSwipe: m.touch,
-		LabelFunc:    func() string { return locales.ShareChooseTargetTitle(cx) },
-		Style: core.Style{
-			MaxHeight:   core.Pct(70),
-			Padding:     core.All(16),
-			PaddingEnv:  core.EnvEdges{Bottom: core.EnvSafeArea},
-			CornerRadii: core.Corners{TopLeft: 20, TopRight: 20},
-			BorderCurve: core.BorderCurveContinuous,
-			Gap:         12,
+	return ui.Dialog{
+		TestID: "share-target-sheet",
+		Open:   a.sharePickerOpen.Get,
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				a.cancelPendingShares()
+			}
 		},
+		NoGrabber: !m.touch,
+		LabelFunc: func() string { return locales.ShareChooseTargetTitle(cx) },
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
@@ -2821,74 +3231,86 @@ func (a *airApp) renderShareTargetSheet(cx *core.Scope, m uiMetrics) core.Node {
 							},
 						},
 					},
-					ui.IconButton{
-						TestID:    "btn-close-share-target",
-						Icon:      lucide.X,
-						Size:      m.iconBtnSz,
-						LabelFunc: func() string { return locales.CancelBtn(cx) },
-						OnPress:   a.cancelPendingShares,
-					},
+					tactileIconButton(
+						cx,
+						m,
+						"btn-close-share-target",
+						lucide.X,
+						func() string { return locales.CancelBtn(cx) },
+						a.cancelPendingShares,
+					),
 				},
 			},
-			func() core.Node {
-				shareKey := core.NewMemo(cx, func() string {
-					var b strings.Builder
-					for _, p := range a.trustedPeersTracked() {
-						b.WriteString(p.ID.Hex())
-						b.WriteByte(0)
-						b.WriteString(p.Alias)
-						b.WriteByte('\n')
-					}
-					for _, sp := range a.sleepingTrustedPeersTracked() {
-						b.WriteString("S:")
-						b.WriteString(sp.HexID)
-						b.WriteByte(0)
-						b.WriteString(sp.Alias)
-						b.WriteByte('\n')
-					}
-					return b.String()
-				})
-				return core.Dynamic(func(cx *core.Scope) core.Node {
-					_ = shareKey.Get()
-					list := core.Untracked(cx, a.trustedPeersUntracked)
-					sleepList := core.Untracked(cx, a.sleepingTrustedPeersUntracked)
-					btns := make([]core.Node, 0, len(list)+len(sleepList))
-					for _, p := range list {
-						peer := p
-						hexID := peer.ID.Hex()
-						btns = append(btns, ui.Button{
-							TestID:   "share-target-" + hexID,
-							Variant:  ui.ButtonSecondary,
-							Icon:     peerIcon(peer),
-							Style:    core.Style{Width: core.Pct(100)},
-							TextFunc: func() string { return peer.Alias },
-							OnPress: func() {
-								a.selectPeer(hexID)
-							},
+			core.Scroll{
+				Style: core.Style{MaxHeight: core.Pt(320), FlexShrink: core.Shrink(1)},
+				Children: []core.Node{
+					func() core.Node {
+						shareKey := core.NewMemo(cx, func() string {
+							var b strings.Builder
+							for _, p := range a.trustedPeersTracked() {
+								b.WriteString(p.ID.Hex())
+								b.WriteByte(0)
+								b.WriteString(p.Alias)
+								b.WriteByte('\n')
+							}
+							for _, sp := range a.sleepingTrustedPeersTracked() {
+								b.WriteString("S:")
+								b.WriteString(sp.HexID)
+								b.WriteByte(0)
+								b.WriteString(sp.Alias)
+								b.WriteByte('\n')
+							}
+							return b.String()
 						})
-					}
-					for _, sp := range sleepList {
-						sleep := sp
-						hexID := sleep.HexID
-						btns = append(btns, ui.Button{
-							TestID:   "share-target-" + hexID,
-							Variant:  ui.ButtonSecondary,
-							Icon:     lucide.Smartphone,
-							Style:    core.Style{Width: core.Pct(100)},
-							TextFunc: func() string { return sleep.Alias + " · " + locales.PeerSleeping(cx) },
-							OnPress: func() {
-								a.selectPeer(hexID)
-							},
+						return core.Dynamic(func(cx *core.Scope) core.Node {
+							_ = shareKey.Get()
+							list := core.Untracked(cx, a.trustedPeersUntracked)
+							sleepList := core.Untracked(cx, a.sleepingTrustedPeersUntracked)
+							btns := make([]core.Node, 0, len(list)+len(sleepList))
+							for _, p := range list {
+								peer := p
+								hexID := peer.ID.Hex()
+								trusted := a.isExplicitlyTrustedUntracked(hexID)
+								btns = append(btns, ui.Button{
+									TestID:  "share-target-" + hexID,
+									Variant: ui.ButtonSecondary,
+									Icon:    peerIcon(peer),
+									Style:   core.Style{Width: core.Pct(100), MinHeight: core.Pt(m.btnHeight)},
+									TextFunc: func() string {
+										if trusted {
+											return peer.Alias
+										}
+										return peer.Alias + " · " + locales.PeerNearbyBadge(cx)
+									},
+									OnPress: func() {
+										a.selectPeer(hexID)
+									},
+								})
+							}
+							for _, sp := range sleepList {
+								sleep := sp
+								hexID := sleep.HexID
+								btns = append(btns, ui.Button{
+									TestID:   "share-target-" + hexID,
+									Variant:  ui.ButtonSecondary,
+									Icon:     lucide.Smartphone,
+									Style:    core.Style{Width: core.Pct(100), MinHeight: core.Pt(m.btnHeight)},
+									TextFunc: func() string { return sleep.Alias + " · " + locales.PeerSleeping(cx) },
+									OnPress: func() {
+										a.selectPeer(hexID)
+									},
+								})
+							}
+							return core.View{Style: core.Style{Gap: 8}, Children: btns}
 						})
-					}
-					return core.View{Style: core.Style{Gap: 8}, Children: btns}
-				})
-			}(),
+					}(),
+				},
+			},
 		},
 	}
 }
 
-func (a *airApp) renderSettingsSheet(cx *core.Scope, m uiMetrics) core.Node {
+func (a *airApp) renderSettingsBodyNodes(cx *core.Scope, m uiMetrics) []core.Node {
 	colors := ui.ColorsOf(cx)
 	children := []core.Node{
 		core.View{
@@ -2899,18 +3321,19 @@ func (a *airApp) renderSettingsSheet(cx *core.Scope, m uiMetrics) core.Node {
 					Style:       core.Style{FontSize: m.titleSize, FontWeight: core.FontWeightSemibold, FlexGrow: 1},
 					StyleFunc:   ui.Colored(colors.Text),
 				},
-				ui.IconButton{
-					TestID:    "btn-close-settings",
-					Icon:      lucide.X,
-					Size:      m.iconBtnSz,
-					LabelFunc: func() string { return locales.CancelBtn(cx) },
-					OnPress:   func() { a.settingsOpen.Set(false) },
-				},
+				tactileIconButton(
+					cx,
+					m,
+					"btn-close-settings",
+					lucide.X,
+					func() string { return locales.CancelBtn(cx) },
+					func() { a.settingsOpen.Set(false) },
+				),
 			},
 		},
 		core.Scroll{
 			TestID: "settings-scroll",
-			Style:  core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
+			Style:  core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
 			Children: []core.Node{
 				core.View{
 					Style: core.Style{Gap: 14},
@@ -2941,6 +3364,20 @@ func (a *airApp) renderSettingsSheet(cx *core.Scope, m uiMetrics) core.Node {
 			},
 		})
 	}
+	return children
+}
+
+// renderDesktopSettingsPanel renders Settings directly inside the desktop window or
+// menubar popover (filling 100% of the viewport with zero mobile bottom-sheet grabber).
+func (a *airApp) renderDesktopSettingsPanel(cx *core.Scope, m uiMetrics) core.Node {
+	return core.View{
+		TestID:   "settings-sheet",
+		Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Gap: 12},
+		Children: a.renderSettingsBodyNodes(cx, m),
+	}
+}
+
+func (a *airApp) renderSettingsSheet(cx *core.Scope, m uiMetrics) core.Node {
 	return ui.Sheet{
 		TestID:       "settings-sheet",
 		Open:         a.settingsOpen.Get,
@@ -2955,7 +3392,7 @@ func (a *airApp) renderSettingsSheet(cx *core.Scope, m uiMetrics) core.Node {
 			BorderCurve: core.BorderCurveContinuous,
 			Gap:         12,
 		},
-		Children: children,
+		Children: a.renderSettingsBodyNodes(cx, m),
 	}
 }
 
@@ -3006,6 +3443,14 @@ func (a *airApp) renderSettingsTransferSection(cx *core.Scope, m uiMetrics) core
 				},
 			})
 		}
+	} else if prof.IsMobile {
+		rows = append(rows, a.settingsToggleRow(cx, m, "switch-clip-auto-write",
+			func() string { return locales.ClipAutoWriteLabel(cx) },
+			func() bool { return a.prefs.Get().AutoClipboard },
+			func(on bool) {
+				a.prefs.Update(func(p prefs) prefs { p.AutoClipboard = on; return p })
+			},
+		))
 	}
 
 	rows = append(rows,
@@ -3032,18 +3477,8 @@ func (a *airApp) renderSettingsTransferSection(cx *core.Scope, m uiMetrics) core
 			func(on bool) {
 				a.prefs.Update(func(p prefs) prefs { p.ManualSingleTarget = on; return p })
 				if on {
-					// Clear any implicit broadcast state so user explicitly chooses the single target device.
-					sel := a.selectedHex.GetUntracked()
-					valid := false
-					for _, p := range a.peers.GetUntracked() {
-						if p.ID.Hex() == sel && sel != "" {
-							valid = true
-							break
-						}
-					}
-					if !valid && !a.isExplicitlyTrustedUntracked(sel) {
-						a.selectedHex.Set("")
-					}
+					// Clear active selection so the user explicitly confirms a single target before sending.
+					a.selectedHex.Set("")
 				}
 			},
 		),
@@ -3231,11 +3666,11 @@ func (a *airApp) renderSettingsSystemSection(cx *core.Scope, m uiMetrics) core.N
 	var rows []core.Node
 	if prof.SupportsLaunchAtLogin {
 		rows = append(rows, a.settingsToggleRow(cx, m, "switch-login",
-			func() string { return locales.LaunchAtLoginLabel(cx) },
+			func() string { return launchAtLoginSettingLabel(cx) },
 			a.loginEnabled.Get,
 			func(on bool) {
-				a.loginEnabled.Set(on)
 				desktop.SetLaunchAtLogin(cx, on)
+				desktop.LaunchAtLogin(cx, a.loginEnabled.Set)
 			},
 		))
 	} else if prof.SupportsAndroidResidentService {
@@ -3376,32 +3811,18 @@ func (a *airApp) renderSettingsNetworkSection(cx *core.Scope, m uiMetrics) core.
 							ipText = strings.Join(ips, ", ")
 						}
 						peers := a.peers.Get()
-						peerNames := make([]string, 0, len(peers))
-						for _, p := range peers {
-							s := p.Alias
-							var tags []string
-							if badge := pairLinkBadgeLabel(cx, airpipe.PeerLinkKind(p)); badge != "" {
-								tags = append(tags, badge)
-							}
-							if rtt := formatRTT(p.RTT); rtt != "" {
-								tags = append(tags, rtt)
-							}
-							if len(tags) > 0 {
-								s += " (" + strings.Join(tags, " · ") + ")"
-							}
-							peerNames = append(peerNames, s)
+						children := []core.Node{
+							a.infoKVRow(cx, m, locales.LanAddressLabel(cx), ipText),
 						}
-						peerText := "0"
-						if len(peerNames) > 0 {
-							peerText = strings.Join(peerNames, " · ")
+						if len(peers) == 0 {
+							children = append(children, a.infoKVRow(cx, m, locales.ConnectedPeersLabel(cx), "0"))
+						} else {
+							children = append(children, a.renderConnectedPeersTrustList(cx, m, peers))
 						}
+						children = append(children, a.renderTrustedDevicesList(cx, m))
 						return core.View{
-							Style: core.Style{Gap: 6},
-							Children: []core.Node{
-								a.infoKVRow(cx, m, locales.LanAddressLabel(cx), ipText),
-								a.infoKVRow(cx, m, locales.ConnectedPeersLabel(cx), peerText),
-								a.renderTrustedDevicesList(cx, m),
-							},
+							Style:    core.Style{Gap: 6},
+							Children: children,
 						}
 					}),
 				},
@@ -3416,8 +3837,12 @@ func (a *airApp) settingsToggleRow(cx *core.Scope, m uiMetrics, testID string, l
 		a.haptic(core.HapticSelection)
 		onChange(!core.Untracked(cx, checked))
 	}
+	minH := core.Points(28)
+	if m.touch {
+		minH = m.btnHeight
+	}
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(minH)},
 		Children: []core.Node{
 			core.View{
 				Style:   core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Cursor: core.CursorPointer},

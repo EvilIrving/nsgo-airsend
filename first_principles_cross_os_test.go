@@ -1,0 +1,595 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
+
+	"work.onecat.airsend/internal/airpipe"
+)
+
+func makeTinyTestPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	for y := 0; y < 16; y++ {
+		for x := 0; x < 16; x++ {
+			img.Set(x, y, color.RGBA{R: 0xff, G: 0x3b, B: 0x00, A: 0xff})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestFirstPrinciplesNoIdleInputsAndTouchTargetsAcrossPlatforms(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless cross-OS first-principles UI geometry test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	// 1. Windows Desktop: no idle text input, shows Ctrl+V & Run at startup, purpose-built Files + Folder + Paste + Text deck
+	var winInst *airApp
+	winApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		winInst = newAirApp(cx)
+		return winInst.renderSurface(cx, false)
+	}, nsgotest.Locale("en-US"), nsgotest.Environment(core.Environment{OS: core.OSWindows}), nsgotest.Size(430, 540))
+
+	if winApp.Exists("id:quick-text-input") || winApp.Exists("id:feed-search-input") {
+		t.Fatal("desktop idle surface must not render permanent text inputs when user is not typing")
+	}
+	for _, id := range []string{"id:btn-send-files", "id:btn-send-folder", "id:btn-send-clipboard", "id:btn-open-text-composer"} {
+		if !winApp.Exists(id) {
+			t.Fatalf("Windows transfer deck missing %s", id)
+		}
+	}
+	if !winApp.Exists("text:Ctrl+V") || winApp.Exists("text:⌘V") {
+		t.Fatal("Windows transfer deck must display Ctrl+V instead of macOS ⌘V")
+	}
+
+	peerA := airpipe.NodeID{0x51}
+	winApp.Post(func() {
+		winInst.trustPeer(peerA.Hex(), "Pixel 9")
+		winInst.onPeersUpdated([]airpipe.PeerInfo{{ID: peerA, Alias: "Pixel 9", Platform: "Android", IP: "192.168.1.9"}})
+	})
+	winApp.WaitFor("id:peer-"+peerA.Hex(), 2*time.Second)
+
+	// Clicking Text button opens multiline quick-text-input on demand; Cancel closes it cleanly
+	winApp.Press("id:btn-open-text-composer")
+	winApp.WaitFor("id:quick-text-input", 2*time.Second)
+	winApp.Press("id:btn-close-text-composer")
+	winApp.Settle()
+	if winApp.Exists("id:quick-text-input") {
+		t.Fatal("expected quick-text-input dismissed after closing composer")
+	}
+
+	winApp.Press("id:btn-settings")
+	winApp.WaitFor("id:settings-sheet", 2*time.Second)
+	if !winApp.Exists("text:Run at startup") {
+		t.Fatal("Windows settings must use 'Run at startup' terminology")
+	}
+	winApp.Press("id:btn-close-settings")
+	winApp.Settle()
+
+	// 2. iOS (>= 44pt) and Android (>= 48dp): verify zero idle text input, peer-all parity, and strict touch target bounds
+	mobileCases := []struct {
+		name  string
+		os    core.OS
+		minPt core.Points
+	}{
+		{name: "ios_44pt", os: core.OSIOS, minPt: 44},
+		{name: "android_48dp", os: core.OSAndroid, minPt: 48},
+	}
+	for _, tc := range mobileCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var mInst *airApp
+			mApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				mInst = newAirApp(cx)
+				return mInst.renderSurface(cx, false)
+			}, nsgotest.Locale("en-US"), nsgotest.Environment(core.Environment{OS: tc.os}), nsgotest.Size(393, 852))
+
+			if mApp.Exists("id:quick-text-input") {
+				t.Fatalf("%s: mobile thumb zone must not render an idle text input that pops the keyboard accidentally", tc.name)
+			}
+			p1, p2 := airpipe.NodeID{0x61}, airpipe.NodeID{0x62}
+			mApp.Post(func() {
+				mInst.trustPeer(p1.Hex(), "MacBook Pro")
+				mInst.trustPeer(p2.Hex(), "Studio PC")
+				mInst.onPeersUpdated([]airpipe.PeerInfo{
+					{ID: p1, Alias: "MacBook Pro", Platform: "macOS", IP: "192.168.1.2"},
+					{ID: p2, Alias: "Studio PC", Platform: "Windows", IP: "192.168.1.3"},
+				})
+				mInst.prependFeed(feedItem{
+					ID:        "lnk1",
+					Kind:      "text",
+					Direction: "in",
+					PeerAlias: "MacBook Pro",
+					Title:     "https://airsend.onecat.work",
+					Text:      "https://airsend.onecat.work",
+					URL:       "https://airsend.onecat.work",
+					At:        time.Now().Unix(),
+				})
+			})
+			// Multi-peer broadcast on mobile must visibly display peer-all so highlight matches actual broadcast target
+			mApp.WaitFor("id:peer-all", 2*time.Second)
+
+			for _, id := range []string{
+				"id:btn-settings",
+				"id:peer-all",
+				"id:btn-send-photos",
+				"id:btn-send-files",
+				"id:btn-send-clipboard",
+				"id:btn-open-text-composer",
+				"id:act-copy-lnk1",
+				"id:act-open-url-lnk1",
+			} {
+				f := mApp.Find(id).Frame
+				if f.Size.Height < tc.minPt || f.Size.Width < tc.minPt {
+					t.Fatalf("%s: control %s touch target %.1fx%.1f violates minimum %.0fpt/dp", tc.name, id, f.Size.Width, f.Size.Height, tc.minPt)
+				}
+			}
+		})
+	}
+}
+
+func TestWrongRecipientGuardAndDurablePersistedOutbox(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless wrong-recipient and persisted outbox test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	dataFile := filepath.Join(t.TempDir(), "doc.txt")
+	if err := os.WriteFile(dataFile, []byte("confidential-for-peer-a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var inst *airApp
+	var sharedStore core.Storage
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		sharedStore = cx.Storage()
+		inst = newAirApp(cx)
+		return inst.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}), nsgotest.Size(430, 540))
+
+	idA := airpipe.NodeID{0x81}
+	idB := airpipe.NodeID{0x82}
+
+	app.Post(func() {
+		inst.trustPeer(idA.Hex(), "Cain iPhone")
+		inst.trustPeer(idB.Hex(), "Office PC")
+		// Select Peer A explicitly, then simulate Peer A going offline while Peer B remains online!
+		inst.selectPeer(idA.Hex())
+		inst.onPeersUpdated([]airpipe.PeerInfo{
+			{ID: idB, Alias: "Office PC", Platform: "Windows", IP: "192.168.1.22"},
+		})
+	})
+	app.Settle()
+
+	// Target resolution MUST NEVER fall through to Office PC (Peer B) when Cain iPhone (Peer A) is selected!
+	if tid, _, ok := inst.resolveOutboundTarget(inst.trustedPeersUntracked(), inst.selectedHex.GetUntracked(), false); ok {
+		t.Fatalf("resolveOutboundTarget leaked to %s while selected peer A was offline", tid.Hex())
+	}
+
+	// Sending text and files while selected Peer A is offline queues into Peer A's durable outbox
+	app.Post(func() {
+		inst.pushTextNow("secret-note-for-iphone", true, false)
+		inst.sendLocalPaths([]string{dataFile}, false, false)
+	})
+	app.WaitFor("id:outbox-section", 2*time.Second)
+	queued := inst.outbox.GetUntracked()
+	if len(queued) != 2 || queued[0].TargetHex != idA.Hex() || queued[1].TargetHex != idA.Hex() {
+		t.Fatalf("expected 2 outbox items strictly for Peer A, got %+v", queued)
+	}
+	rawSaved, ok := sharedStore.GetItem(outboxStorageKey)
+	if !ok || !strings.Contains(rawSaved, "secret-note-for-iphone") {
+		t.Fatalf("expected outbox persisted in storage, got ok=%v raw=%q", ok, rawSaved)
+	}
+}
+
+func TestAutoClipboardOffBlocksInboundOverwriteAndMixedBatchCollageExpands(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless inbound clipboard guard & mixed batch collage test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	var inst *airApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		inst = newAirApp(cx)
+		return inst.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSIOS}), nsgotest.Size(393, 852))
+
+	// 1. Disable automatic inbound clipboard write on mobile
+	app.Post(func() {
+		inst.cx.SetClipboard("keep-my-local-password")
+		inst.prefs.Update(func(p prefs) prefs {
+			p.AutoClipboard = false
+			return p
+		})
+		inst.onRemoteClipText(airpipe.PeerInfo{ID: airpipe.NodeID{0x91}, Alias: "Mac"}, "incoming-remote-note")
+	})
+	app.Settle()
+
+	var currentClip string
+	var clipDone atomic.Bool
+	app.Post(func() {
+		inst.cx.ReadClipboard(func(s string) {
+			currentClip = s
+			clipDone.Store(true)
+		})
+	})
+	app.WaitUntil(2*time.Second, clipDone.Load)
+	if currentClip != "keep-my-local-password" {
+		t.Fatalf("expected local clipboard preserved when AutoClipboard=false, got %q", currentClip)
+	}
+	if len(inst.feed.GetUntracked()) != 1 || inst.feed.GetUntracked()[0].Text != "incoming-remote-note" {
+		t.Fatal("incoming text must still be recorded in Recent Feed for manual copy when AutoClipboard=false")
+	}
+
+	// 2. Mixed batch (2 images + 1 PDF) on mobile renders photo collage AND keeps expand button active for PDF
+	tmp := t.TempDir()
+	pngBytes := makeTinyTestPNG(t)
+	img1 := filepath.Join(tmp, "shot1.png")
+	img2 := filepath.Join(tmp, "shot2.png")
+	pdf1 := filepath.Join(tmp, "contract.pdf")
+	_ = os.WriteFile(img1, pngBytes, 0o644)
+	_ = os.WriteFile(img2, pngBytes, 0o644)
+	_ = os.WriteFile(pdf1, []byte("%PDF-1.7"), 0o644)
+
+	app.Post(func() {
+		inst.prependFeed(feedItem{
+			ID:        "mix1",
+			Kind:      "image",
+			Direction: "in",
+			PeerAlias: "Mac",
+			Title:     "contract.pdf · 3 items",
+			BatchCount: 3,
+			BatchChildren: []feedChild{
+				{Title: "shot1.png", Path: img1, ThumbPath: img1, Kind: "image", Size: int64(len(pngBytes))},
+				{Title: "shot2.png", Path: img2, ThumbPath: img2, Kind: "image", Size: int64(len(pngBytes))},
+				{Title: "contract.pdf", Path: pdf1, Kind: "file", Size: 8},
+			},
+			At: time.Now().Unix(),
+		})
+	})
+	app.WaitFor("id:batch-collage-mix1-0", 2*time.Second)
+	app.WaitFor("id:act-expand-mix1", 2*time.Second)
+	app.Press("id:act-expand-mix1")
+	app.WaitFor("id:batch-child-mix1-2", 2*time.Second)
+
+	// 3. Retained URI / AssetID after sandbox reclaim keeps Share active without leaking orphan thumbnails
+	app.Post(func() {
+		inst.prependFeed(feedItem{
+			ID:        "gal1",
+			Kind:      "image",
+			Direction: "in",
+			PeerAlias: "Mac",
+			Title:     "IMG_2027.HEIC",
+			Path:      "",
+			AssetID:   "L0/001",
+			ThumbPath: img1,
+			Size:      4096,
+			At:        time.Now().Unix(),
+		})
+	})
+	app.WaitFor("id:act-share-gal1", 2*time.Second)
+
+	// 4. Windows UNC fileURLToPath preservation
+	gotUNC, ok := fileURLToPath("file://nas-box/design/specs%20final.pdf")
+	if !ok || filepath.ToSlash(gotUNC) != "//nas-box/design/specs final.pdf" {
+		t.Fatalf("unexpected UNC path from fileURLToPath: ok=%v path=%q", ok, gotUNC)
+	}
+}
+
+func TestSingleUpfrontOfferCoversMixedPhotoAndLargeVideoChannel(t *testing.T) {
+	dirA, dirB := t.TempDir(), t.TempDir()
+	idA, err := airpipe.LoadIdentity(filepath.Join(dirA, "id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	idB, err := airpipe.LoadIdentity(filepath.Join(dirB, "id"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var offerCount atomic.Int32
+	var receivedFiles atomic.Int32
+
+	busA, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:     idA,
+		Alias:        func() string { return "Sender Phone" },
+		Addr:         "127.0.0.1:0",
+		ReceiveDir:   func() string { return filepath.Join(dirA, "dl") },
+		DisableRadar: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busA.Stop()
+
+	busB, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:      idB,
+		Alias:         func() string { return "Untrusted Mac" },
+		Addr:          "127.0.0.1:0",
+		ReceiveDir:    func() string { return filepath.Join(dirB, "dl") },
+		AutoAccept:    func() bool { return true },
+		CanAcceptPeer: func(airpipe.PeerInfo) bool { return false }, // untrusted -> requires offer
+		IsTrustedPeer: func(airpipe.PeerInfo) bool { return false },
+		DisableRadar:  true,
+		OnTransferOffer: func(_ airpipe.PeerInfo, _ airpipe.TransferOfferPayload, reply func(accept, trust bool, reason string)) {
+			offerCount.Add(1)
+			reply(true, false, "") // 1-time accept WITHOUT permanent trust upgrade
+		},
+		OnFileReceived: func(_ airpipe.PeerInfo, _ airpipe.ReceivedFile) {
+			receivedFiles.Add(1)
+		},
+		OnBatchReceived: func(_ airpipe.PeerInfo, rfs []airpipe.ReceivedFile) {
+			receivedFiles.Add(int32(len(rfs)))
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busB.Stop()
+
+	busA.ConnectEndpoint("127.0.0.1", busB.Port())
+	deadline := time.Now().Add(3 * time.Second)
+	for (len(busA.Peers()) == 0 || len(busB.Peers()) == 0) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	smallPhoto := bytes.Repeat([]byte{0x42}, 32<<10)
+	largeVideo := bytes.Repeat([]byte{0x7a}, (8<<20)+(512<<10)) // > 8 MiB forces pushOneLarge stream!
+
+	ch := make(chan airpipe.OutgoingFile, 3)
+	ch <- airpipe.OutgoingFile{
+		Name: "IMG_0001.JPG",
+		Size: int64(len(smallPhoto)),
+		MIME: "image/jpeg",
+		Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(smallPhoto)), nil },
+	}
+	ch <- airpipe.OutgoingFile{
+		Name: "CLIP_4K.MOV",
+		Size: int64(len(largeVideo)),
+		MIME: "video/quicktime",
+		Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(largeVideo)), nil },
+	}
+	ch <- airpipe.OutgoingFile{
+		Name: "IMG_0002.JPG",
+		Size: int64(len(smallPhoto)),
+		MIME: "image/jpeg",
+		Open: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(smallPhoto)), nil },
+	}
+	close(ch)
+
+	err = busA.SendFileChannelWithOffer(context.Background(), idB.ID, &airpipe.TransferOfferPayload{
+		Kind:  "photos",
+		Count: 3,
+	}, ch, nil)
+	if err != nil {
+		t.Fatalf("SendFileChannelWithOffer failed on mixed photos + >8MiB video to 1-time accepted peer: %v", err)
+	}
+	if got := offerCount.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 upfront transfer offer for whole album stream, got %d", got)
+	}
+	if got := receivedFiles.Load(); got != 3 {
+		t.Fatalf("expected all 3 items (2 photos + 1 >8MiB video) delivered, got %d", got)
+	}
+}
+
+func TestVisualRenderDesktopAndMobileSurfaces(t *testing.T) {
+	shotDir := os.Getenv("AIRSEND_VERIFY_SHOTS")
+	if shotDir == "" || nsgotest.Target() == "" {
+		t.Skip("set AIRSEND_VERIFY_SHOTS under nsgo test -target macos_arm64 to capture real rendered PNGs")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+	_ = os.MkdirAll(shotDir, 0o755)
+
+	p1 := airpipe.NodeID{0xa1}
+	p2 := airpipe.NodeID{0xa2}
+
+	// 1. Desktop macOS Surface (idle deck, settings panel, text composer)
+	var dInst *airApp
+	dApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchOff, Compact: ui.CompactOff, System: ui.SystemOn})
+		dInst = newAirApp(cx)
+		return dInst.renderSurface(cx, false)
+	}, nsgotest.Size(430, 540))
+
+	dApp.Post(func() {
+		dInst.trustPeer(p1.Hex(), "iPhone 17 Pro")
+		dInst.onPeersUpdated([]airpipe.PeerInfo{
+			{ID: p1, Alias: "iPhone 17 Pro", Platform: "iOS", IP: "fe80::1%awdl0", RTT: 2 * time.Millisecond},
+			{ID: p2, Alias: "Pixel 9", Platform: "Android", IP: "192.168.1.18", RTT: 4 * time.Millisecond},
+		})
+		dInst.prependFeed(feedItem{
+			ID:        "d1",
+			Kind:      "file",
+			Direction: "in",
+			PeerAlias: "iPhone 17 Pro",
+			Title:     "Architecture-Spec.pdf",
+			Size:      4_250_000,
+			At:        time.Now().Unix(),
+		})
+		dInst.prependFeed(feedItem{
+			ID:        "d2",
+			Kind:      "text",
+			Direction: "out",
+			PeerAlias: "iPhone 17 Pro",
+			Title:     "https://airsend.onecat.work",
+			Text:      "https://airsend.onecat.work",
+			URL:       "https://airsend.onecat.work",
+			At:        time.Now().Unix(),
+		})
+	})
+	dApp.Settle()
+	time.Sleep(180 * time.Millisecond)
+	_ = os.WriteFile(filepath.Join(shotDir, "desktop_main.png"), dApp.CapturePNG(), 0o644)
+
+	dApp.Press("id:btn-settings")
+	dApp.WaitFor("id:settings-sheet", 2*time.Second)
+	time.Sleep(180 * time.Millisecond)
+	_ = os.WriteFile(filepath.Join(shotDir, "desktop_settings.png"), dApp.CapturePNG(), 0o644)
+
+	// 2. Mobile Touch Surface (4-button thumb dock, peer-all + nearby badge, hairline feed)
+	var mInst *airApp
+	mApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchOn, Compact: ui.CompactAuto, System: ui.SystemOff})
+		mInst = newAirApp(cx)
+		return mInst.renderSurface(cx, false)
+	}, nsgotest.Size(393, 852))
+
+	mApp.Post(func() {
+		mInst.trustPeer(p1.Hex(), "MacBook Pro")
+		mInst.trustPeer(p2.Hex(), "Studio PC")
+		mInst.onPeersUpdated([]airpipe.PeerInfo{
+			{ID: p1, Alias: "MacBook Pro", Platform: "macOS", IP: "fe80::2%awdl0", RTT: 2 * time.Millisecond},
+			{ID: p2, Alias: "Studio PC", Platform: "Windows", IP: "192.168.1.30", RTT: 5 * time.Millisecond},
+		})
+		mInst.prependFeed(feedItem{
+			ID:        "m1",
+			Kind:      "file",
+			Direction: "in",
+			PeerAlias: "MacBook Pro",
+			Title:     "Design-Tokens.zip",
+			Size:      12_400_000,
+			At:        time.Now().Unix(),
+		})
+		mInst.prependFeed(feedItem{
+			ID:        "m2",
+			Kind:      "text",
+			Direction: "in",
+			PeerAlias: "MacBook Pro",
+			Title:     "https://airsend.onecat.work",
+			Text:      "https://airsend.onecat.work",
+			URL:       "https://airsend.onecat.work",
+			At:        time.Now().Unix(),
+		})
+	})
+	mApp.Settle()
+	time.Sleep(180 * time.Millisecond)
+	_ = os.WriteFile(filepath.Join(shotDir, "mobile_main.png"), mApp.CapturePNG(), 0o644)
+}
+
+func TestManualProactiveTrustFlowNeverAutoTrustsOnConnect(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless manual proactive trust test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	var instA, instB *airApp
+	appA := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		instA = newAirApp(cx)
+		return instA.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSIOS}), nsgotest.Size(393, 852))
+	appB := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		instB = newAirApp(cx)
+		return instB.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSAndroid}), nsgotest.Size(412, 915))
+
+	dirA, dirB := t.TempDir(), t.TempDir()
+	idA, _ := airpipe.LoadIdentity(filepath.Join(dirA, "id"))
+	idB, _ := airpipe.LoadIdentity(filepath.Join(dirB, "id"))
+
+	busA, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:        idA,
+		Alias:           func() string { return "iPhone Air" },
+		Platform:        "iOS",
+		Addr:            "127.0.0.1:0",
+		ReceiveDir:      func() string { return filepath.Join(dirA, "dl") },
+		AutoAccept:      func() bool { return true },
+		CanAcceptPeer:   instA.canAcceptPeer,
+		IsTrustedPeer:   instA.isExplicitlyTrustedPeer,
+		TrustsPeer:      instA.trustsPeerNodeID,
+		DisableRadar:    true,
+		OnPeersChanged:  func(list []airpipe.PeerInfo) { appA.Post(func() { instA.onPeersUpdated(list) }) },
+		OnTransferOffer: instA.onRemoteTransferOffer,
+		OnClipTextReq:   func(p airpipe.PeerInfo, req airpipe.ClipTextRequest) { appA.Post(func() { instA.onRemoteClipTextReq(p, req) }) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busA.Stop()
+
+	busB, err := airpipe.StartBus(airpipe.BusConfig{
+		Identity:        idB,
+		Alias:           func() string { return "Redmi K50 Pro" },
+		Platform:        "Android",
+		Addr:            "127.0.0.1:0",
+		ReceiveDir:      func() string { return filepath.Join(dirB, "dl") },
+		AutoAccept:      func() bool { return true },
+		CanAcceptPeer:   instB.canAcceptPeer,
+		IsTrustedPeer:   instB.isExplicitlyTrustedPeer,
+		TrustsPeer:      instB.trustsPeerNodeID,
+		DisableRadar:    true,
+		OnPeersChanged:  func(list []airpipe.PeerInfo) { appB.Post(func() { instB.onPeersUpdated(list) }) },
+		OnTransferOffer: instB.onRemoteTransferOffer,
+		OnClipTextReq:   func(p airpipe.PeerInfo, req airpipe.ClipTextRequest) { appB.Post(func() { instB.onRemoteClipTextReq(p, req) }) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busB.Stop()
+
+	instA.busMu.Lock()
+	instA.bus = busA
+	instA.busMu.Unlock()
+	instB.busMu.Lock()
+	instB.bus = busB
+	instB.busMu.Unlock()
+
+	// 1. Merely connecting NEVER auto-trusts either phone and NEVER pops an unsolicited trust banner.
+	busA.ConnectEndpoint("127.0.0.1", busB.Port())
+	appA.WaitFor("id:peer-"+idB.ID.Hex(), 3*time.Second)
+	appB.WaitFor("id:peer-"+idA.ID.Hex(), 3*time.Second)
+	if instA.isExplicitlyTrustedUntracked(idB.ID.Hex()) || instB.isExplicitlyTrustedUntracked(idA.ID.Hex()) {
+		t.Fatal("connecting must never auto-trust a device without explicit user action")
+	}
+	if appA.Exists("id:banner-trust-"+idB.ID.Hex()) || appB.Exists("id:banner-trust-"+idA.ID.Hex()) {
+		t.Fatal("connecting must never pop an unsolicited trust banner")
+	}
+
+	// 2. User proactively taps the nearby peer pill on Phone A -> reveals 1-tap manual Trust action bar (>= 44pt).
+	appA.Press("id:peer-" + idB.ID.Hex())
+	appA.WaitFor("id:btn-trust-"+idB.ID.Hex(), 2*time.Second)
+	if f := appA.Find("id:btn-trust-" + idB.ID.Hex()).Frame; f.Size.Height < 43.5 {
+		t.Fatalf("iOS manual trust button height = %.1fpt, want >= 44pt", f.Size.Height)
+	}
+
+	// 3. Also verify Settings -> Connected Devices provides an explicit manual Trust button (>= 48dp on Android).
+	appB.Press("id:btn-settings")
+	appB.WaitFor("id:btn-settings-trust-"+idA.ID.Hex(), 2*time.Second)
+	if f := appB.Find("id:btn-settings-trust-" + idA.ID.Hex()).Frame; f.Size.Height < 47.5 {
+		t.Fatalf("Android settings trust button height = %.1fdp, want >= 48dp", f.Size.Height)
+	}
+	appB.Press("id:btn-close-settings")
+	appB.Settle()
+
+	// 4. User manually triggers Trust on Phone A -> Phone B receives mutual trust request via HELLO_UPDATE -> User taps Trust on Phone B.
+	appA.Press("id:btn-trust-" + idB.ID.Hex())
+	appB.WaitFor("id:btn-trust-"+idA.ID.Hex(), 3*time.Second)
+	appB.Press("id:btn-trust-" + idA.ID.Hex())
+	appA.WaitUntil(2*time.Second, func() bool { return instA.isExplicitlyTrustedUntracked(idB.ID.Hex()) })
+	appB.WaitUntil(2*time.Second, func() bool { return instB.isExplicitlyTrustedUntracked(idA.ID.Hex()) })
+
+	// 5. After mutual manual trust, transfers require zero confirmation in both directions.
+	appA.Post(func() { instA.pushTextNow("manual-trust-zero-confirm", true, false) })
+	appA.Settle()
+	appB.WaitFor("text:manual-trust-zero-confirm >> nth=0", 3*time.Second)
+	if len(instB.pendingOffers.GetUntracked()) != 0 {
+		t.Fatal("expected zero confirmation prompts after manual trust")
+	}
+}

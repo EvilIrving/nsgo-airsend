@@ -115,6 +115,7 @@ trustBtn: 信任
 ignoreBtn: 忽略
 untrustBtn: 移除
 trustNewPeerTitle: "发现新设备 {peer}"
+trustManualPeerTitle: "信任 {peer} 后免确认收发"
 trustedDevicesLabel: 已信任设备
 requireTrustLabel: 仅接收信任设备
 trustedDirectSendLabel: 已信任设备直接收发与同步剪贴板
@@ -180,6 +181,19 @@ waitingPeerAccept: "等待 {peer} 接收…"
 peerTrustedBadge: 已信任
 peerNearbyBadge: 附近
 errPeerDeclined: 对方已拒绝接收
+grantRecentPhotosBtn: 显示最近照片
+sendFolderBtn: 选文件夹
+mobileFolderBtn: 文件夹
+composeTextBtn: 文字
+desktopDeckHint: "拖入文件或文件夹 · {shortcut}"
+desktopTextPlaceholder: "输入文字（回车发送，Shift+回车换行）…"
+saveVideoBtn: 存视频
+savedVideoToast: 已保存到相册
+clipAutoWriteLabel: 自动写入收到的剪贴板
+runAtStartupLabel: 开机自动启动
+backBtn: 返回
+searchBtn: 搜索
+feedSearchEmpty: 没有匹配的记录
 NSLocalNetworkUsageDescription: 用于发现同一 Wi-Fi 或个人热点下的附近设备，直接传送文件与剪贴板内容。
 NSPhotoLibraryUsageDescription: 用于在快传内直接展示最近拍摄的照片缩略图，方便一点直发给附近设备。
 NSPhotoLibraryAddUsageDescription: 用于将收到的照片、视频和实况照片保存到系统相册。

@@ -36,6 +36,8 @@ const (
 )
 
 var (
+	nwSyntheticSeq atomic.Uint32
+
 	nwInitOnce sync.Once
 	nwReady    bool
 
@@ -82,8 +84,11 @@ var (
 	nwConnectionSend            func(conn, content, ctx uintptr, isComplete bool, completion objc.Block)
 	nwConnectionCopyCurrentPath func(conn uintptr) uintptr
 
-	nwPathEnumerateInterfaces func(path uintptr, enumerator objc.Block)
-	nwInterfaceGetName        func(iface uintptr) *byte
+	nwPathEnumerateInterfaces         func(path uintptr, enumerator objc.Block)
+	nwPathCopyEffectiveRemoteEndpoint func(path uintptr) uintptr
+	nwEndpointCopyAddressString       func(ep uintptr) *byte
+	nwInterfaceGetName                func(iface uintptr) *byte
+	nwFree                            func(ptr unsafe.Pointer)
 
 	nwRetain  func(obj uintptr) uintptr
 	nwRelease func(obj uintptr)
@@ -166,6 +171,9 @@ func initAppleNetworkFramework() bool {
 			reg(nwLib, &nwInterfaceGetName, "nw_interface_get_name") &&
 			reg(nwLib, &nwRetain, "nw_retain") &&
 			reg(nwLib, &nwRelease, "nw_release")
+		_ = reg(nwLib, &nwPathCopyEffectiveRemoteEndpoint, "nw_path_copy_effective_remote_endpoint")
+		_ = reg(nwLib, &nwEndpointCopyAddressString, "nw_endpoint_copy_address_string")
+		_ = reg(sysLib, &nwFree, "free")
 		nwReady = ok
 	})
 	return nwReady
@@ -563,12 +571,33 @@ type nwConn struct {
 	writeDeadlineNano atomic.Int64
 }
 
-func inspectNWConnInterface(conn uintptr) (ifName string, directP2P bool) {
+func inspectNWConnInterface(conn uintptr) (ifName string, remoteIP string, directP2P bool) {
 	path := nwConnectionCopyCurrentPath(conn)
 	if path == 0 {
-		return "", false
+		return "", "", false
 	}
 	defer nwRelease(path)
+
+	if nwPathCopyEffectiveRemoteEndpoint != nil && nwEndpointCopyAddressString != nil {
+		if ep := nwPathCopyEffectiveRemoteEndpoint(path); ep != 0 {
+			if rawPtr := nwEndpointCopyAddressString(ep); rawPtr != nil {
+				s := strings.TrimSpace(cStringPtr(rawPtr))
+				if nwFree != nil {
+					nwFree(unsafe.Pointer(rawPtr))
+				}
+				if s != "" {
+					clean := s
+					if i := strings.IndexByte(clean, '%'); i >= 0 {
+						clean = clean[:i]
+					}
+					if parsed := net.ParseIP(clean); parsed != nil && !parsed.IsUnspecified() {
+						remoteIP = s
+					}
+				}
+			}
+			nwRelease(ep)
+		}
+	}
 
 	enumBlk := apple.NewBlock(func(_ objc.Block, iface uintptr) bool {
 		if iface == 0 {
@@ -590,7 +619,7 @@ func inspectNWConnInterface(conn uintptr) (ifName string, directP2P bool) {
 	})
 	nwPathEnumerateInterfaces(path, enumBlk)
 	enumBlk.Release()
-	return ifName, directP2P
+	return ifName, remoteIP, directP2P
 }
 
 // startAndAwaitNWConn consumes ownership of retainedConn, transitions it onto queue,
@@ -651,13 +680,28 @@ func startAndAwaitNWConn(retainedConn, queue uintptr, timeout time.Duration) (*n
 	c.stateBlk = apple.NewBlock(func(_ objc.Block, state int32, _ uintptr) {
 		switch state {
 		case nwConnStateReady:
-			ifName, isP2P := inspectNWConnInterface(c.conn)
+			ifName, remoteIP, isP2P := inspectNWConnInterface(c.conn)
 			c.isDirectP2P = isP2P
 			if ifName == "" {
 				ifName = "en0"
 			}
 			c.localAddr = nwAddr{addr: "[fe80::1%" + ifName + "]:53319"}
-			c.remoteAddr = nwAddr{addr: "[fe80::2%" + ifName + "]:53319"}
+			if remoteIP != "" {
+				if isP2P && !strings.Contains(remoteIP, "%") && strings.Contains(remoteIP, ":") {
+					remoteIP = remoteIP + "%" + ifName
+				}
+				c.remoteAddr = nwAddr{addr: net.JoinHostPort(remoteIP, "53319")}
+			} else {
+				seq := nwSyntheticSeq.Add(1) & 0xffff
+				zone := ifName
+				if !isP2P {
+					// Preserve LAN Tier-3 priority when Network.framework resolved a Bonjour service
+					// over infrastructure Wi-Fi without exposing a raw IP string, while marking it
+					// synthetic (fe80::a170:*) so radar never attempts raw TCP dials to it.
+					zone = "nwlan-" + ifName
+				}
+				c.remoteAddr = nwAddr{addr: "[" + formatSyntheticP2PIP(seq, zone) + "]:53319"}
+			}
 			signalReady(nil)
 		case nwConnStateFailed:
 			signalReady(errors.New("airpipe: nw_connection failed"))

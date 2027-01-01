@@ -3,21 +3,54 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 )
 
-const macOSQuickActionName = "Send with AirSend.workflow"
+const (
+	macOSQuickActionName       = "Send with AirSend.workflow"
+	macOSLegacyZHActionName    = "用快传发送.workflow"
+	macOSQuickActionBundleID   = "work.onecat.airsend"
+	macOSServiceMenuEntryTitle = "Send with AirSend"
+)
 
 func desktopContextMenuSupported() bool { return true }
 
-func macOSQuickActionDir() (string, error) {
+func macOSServicesBaseDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, "Library", "Services", macOSQuickActionName), nil
+	return filepath.Join(home, "Library", "Services"), nil
+}
+
+func macOSQuickActionDir() (string, error) {
+	base, err := macOSServicesBaseDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, macOSQuickActionName), nil
+}
+
+func currentMacOSAppBundlePath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil {
+		exe = resolved
+	}
+	// Walk up `<App>.app/Contents/MacOS/<bin>`
+	macosDir := filepath.Dir(exe)
+	contentsDir := filepath.Dir(macosDir)
+	appDir := filepath.Dir(contentsDir)
+	if filepath.Base(macosDir) == "MacOS" && filepath.Base(contentsDir) == "Contents" && strings.HasSuffix(strings.ToLower(appDir), ".app") {
+		return appDir
+	}
+	return ""
 }
 
 func desktopContextMenuInstalled() bool {
@@ -25,37 +58,73 @@ func desktopContextMenuInstalled() bool {
 	if err != nil {
 		return false
 	}
-	_, err = os.Stat(filepath.Join(dir, "Contents", "document.wflow"))
-	return err == nil
+	raw, err := os.ReadFile(filepath.Join(dir, "Contents", "document.wflow"))
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(raw), "com.apple.Automator.quickAction")
 }
 
 func installDesktopContextMenu() error {
-	dir, err := macOSQuickActionDir()
+	baseDir, err := macOSServicesBaseDir()
 	if err != nil {
 		return err
 	}
+	_ = os.RemoveAll(filepath.Join(baseDir, macOSLegacyZHActionName))
+	dir := filepath.Join(baseDir, macOSQuickActionName)
 	contentsDir := filepath.Join(dir, "Contents")
-	if err := os.MkdirAll(contentsDir, 0o755); err != nil {
-		return err
+	zhDir := filepath.Join(contentsDir, "Resources", "zh-Hans.lproj")
+	enDir := filepath.Join(contentsDir, "Resources", "en.lproj")
+	for _, d := range []string{contentsDir, zhDir, enDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
 	}
+
+	cmdStr := fmt.Sprintf(`/usr/bin/open -b %s "$@"`, macOSQuickActionBundleID)
+	if appBundle := currentMacOSAppBundlePath(); appBundle != "" {
+		escaped := strings.ReplaceAll(appBundle, `"`, `\"`)
+		cmdStr = fmt.Sprintf(`if [ -d "%s" ]; then /usr/bin/open -a "%s" "$@"; else /usr/bin/open -b %s "$@"; fi`, escaped, escaped, macOSQuickActionBundleID)
+	}
+	xmlEscapedCmd := strings.NewReplacer(
+		"&", "&amp;",
+		"<", "&lt;",
+		">", "&gt;",
+		`"`, "&quot;",
+	).Replace(cmdStr)
+
 	if err := os.WriteFile(filepath.Join(contentsDir, "Info.plist"), []byte(macOSQuickActionInfoPlist), 0o644); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(contentsDir, "document.wflow"), []byte(macOSQuickActionDocument), 0o644); err != nil {
+	wflow := fmt.Sprintf(macOSQuickActionDocumentFmt, xmlEscapedCmd)
+	if err := os.WriteFile(filepath.Join(contentsDir, "document.wflow"), []byte(wflow), 0o644); err != nil {
 		return err
 	}
+	const zhStrings = "\"Send with AirSend\" = \"用快传发送\";\n"
+	const enStrings = "\"Send with AirSend\" = \"Send with AirSend\";\n"
+	_ = os.WriteFile(filepath.Join(zhDir, "ServicesMenu.strings"), []byte(zhStrings), 0o644)
+	_ = os.WriteFile(filepath.Join(zhDir, "InfoPlist.strings"), []byte("CFBundleName = \"用快传发送\";\nCFBundleDisplayName = \"用快传发送\";\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(enDir, "ServicesMenu.strings"), []byte(enStrings), 0o644)
+
+	// Explicitly enable the Quick Action in Finder's context menu & preview pane via pbs defaults, then refresh pbs.
+	pbsKey := fmt.Sprintf("(null) - %s - runWorkflowAsService", macOSServiceMenuEntryTitle)
+	_ = exec.Command("/usr/bin/defaults", "write", "pbs", "NSServicesStatus", "-dict-add", pbsKey,
+		`{ "enabled_context_menu" = 1; "enabled_services_menu" = 1; "presentation_modes" = { "ContextMenu" = 1; "FinderPreview" = 1; "ServicesMenu" = 1; }; }`).Run()
+	_ = exec.Command("/System/Library/CoreServices/pbs", "-update").Run()
 	_ = exec.Command("/System/Library/CoreServices/pbs", "-flush").Run()
 	return nil
 }
 
 func uninstallDesktopContextMenu() error {
-	dir, err := macOSQuickActionDir()
+	baseDir, err := macOSServicesBaseDir()
 	if err != nil {
 		return err
 	}
-	if err := os.RemoveAll(dir); err != nil {
+	_ = os.RemoveAll(filepath.Join(baseDir, macOSLegacyZHActionName))
+	if err := os.RemoveAll(filepath.Join(baseDir, macOSQuickActionName)); err != nil {
 		return err
 	}
+	_ = exec.Command("/System/Library/CoreServices/pbs", "-update").Run()
 	_ = exec.Command("/System/Library/CoreServices/pbs", "-flush").Run()
 	return nil
 }
@@ -64,17 +133,28 @@ const macOSQuickActionInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>zh-Hans</string>
+	</array>
 	<key>NSServices</key>
 	<array>
 		<dict>
 			<key>NSBackgroundColorName</key>
 			<string>background</string>
 			<key>NSIconName</key>
-			<string>NSActionTemplate</string>
+			<string>NSShareTemplate</string>
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
 				<string>Send with AirSend</string>
+				<key>zh-Hans</key>
+				<string>用快传发送</string>
+				<key>zh_CN</key>
+				<string>用快传发送</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>runWorkflowAsService</string>
@@ -86,6 +166,7 @@ const macOSQuickActionInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 			<key>NSSendFileTypes</key>
 			<array>
 				<string>public.item</string>
+				<string>public.folder</string>
 			</array>
 		</dict>
 	</array>
@@ -93,7 +174,7 @@ const macOSQuickActionInfoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `
 
-const macOSQuickActionDocument = `<?xml version="1.0" encoding="UTF-8"?>
+const macOSQuickActionDocumentFmt = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -154,7 +235,7 @@ const macOSQuickActionDocument = `<?xml version="1.0" encoding="UTF-8"?>
 				<key>ActionParameters</key>
 				<dict>
 					<key>COMMAND_STRING</key>
-					<string>/usr/bin/open -a AirSend "$@"</string>
+					<string>%s</string>
 					<key>CheckedForUserDefaultShell</key>
 					<true/>
 					<key>inputMethod</key>
@@ -202,6 +283,8 @@ const macOSQuickActionDocument = `<?xml version="1.0" encoding="UTF-8"?>
 		<array>
 			<string>/System/Library/CoreServices/Finder.app</string>
 		</array>
+		<key>customImageFileData</key>
+		<data></data>
 		<key>inputTypeIdentifier</key>
 		<string>com.apple.Automator.fileSystemObject</string>
 		<key>outputTypeIdentifier</key>
@@ -220,8 +303,12 @@ const macOSQuickActionDocument = `<?xml version="1.0" encoding="UTF-8"?>
 		<string>com.apple.Automator.nothing</string>
 		<key>serviceProcessesInput</key>
 		<integer>0</integer>
+		<key>systemImageName</key>
+		<string>NSShareTemplate</string>
+		<key>useAutomaticInputType</key>
+		<false/>
 		<key>workflowTypeIdentifier</key>
-		<string>com.apple.Automator.servicesMenu</string>
+		<string>com.apple.Automator.quickAction</string>
 	</dict>
 </dict>
 </plist>

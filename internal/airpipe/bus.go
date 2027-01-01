@@ -48,6 +48,8 @@ type BusConfig struct {
 	CanAcceptPeer        func(peer PeerInfo) bool
 	IsTrustedPeer        func(peer PeerInfo) bool
 	TrustsPeer           func(peerID NodeID) bool
+	RequireExplicitTrust func() bool
+	RequireTargetConfirm func() bool
 	BatchSubdirThreshold int // when > 1, auto-groups >= N loose top-level incoming files into "<Peer> YYYY-MM-DD HH.MM.SS/"
 	DisableRadar         bool
 	KnownEndpoints       []string // persisted "ip:port" hints for instant <5ms reconnect
@@ -395,6 +397,17 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 	if b.cfg.TrustsPeer != nil {
 		v := b.cfg.TrustsPeer(peerID)
 		trustsPeerPtr = &v
+	} else if b.cfg.IsTrustedPeer != nil {
+		v := b.cfg.IsTrustedPeer(PeerInfo{ID: peerID})
+		trustsPeerPtr = &v
+	} else if b.cfg.CanAcceptPeer != nil {
+		v := b.cfg.CanAcceptPeer(PeerInfo{ID: peerID})
+		trustsPeerPtr = &v
+	}
+	var autoAcceptPtr *bool
+	if b.cfg.AutoAccept != nil {
+		v := b.cfg.AutoAccept()
+		autoAcceptPtr = &v
 	}
 	myHello := HelloPayload{
 		Proto:      ProtocolVersion,
@@ -405,6 +418,7 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 		Platform:   b.cfg.Platform,
 		ListenPort: b.Port(),
 		Endpoints:  selfEps,
+		AutoAccept: autoAcceptPtr,
 		TrustsPeer: trustsPeerPtr,
 	}
 	helloPayload := padJSONPayload(mustJSON(myHello))
@@ -444,6 +458,7 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 		publishDir:       b.cfg.PublishDir,
 		autoAccept:       b.cfg.AutoAccept,
 		canAcceptPeer:    b.cfg.CanAcceptPeer,
+		isTrustedPeer:    b.cfg.IsTrustedPeer,
 		batchThreshold:   func() int { return b.cfg.BatchSubdirThreshold },
 		lowPower:         b.LowPowerMode,
 		onFilesRelocated: b.cfg.OnFilesRelocated,
@@ -605,7 +620,7 @@ func normalizePeerEndpoint(raw string) (host string, port int, ok bool) {
 
 func (b *Bus) ingestPeerEndpoints(observedIP string, listenPort int, advertised []string) {
 	remember := func(h string, p int) {
-		if h == "" || p <= 0 || p > 65535 {
+		if h == "" || p <= 0 || p > 65535 || isSyntheticP2PHost(h) {
 			return
 		}
 		if b.radar != nil {
@@ -621,7 +636,7 @@ func (b *Bus) ingestPeerEndpoints(observedIP string, listenPort int, advertised 
 			}
 		}
 	}
-	if listenPort > 0 && observedIP != "" {
+	if listenPort > 0 && observedIP != "" && !isSyntheticP2PHost(observedIP) {
 		clean := observedIP
 		if i := strings.IndexByte(clean, '%'); i >= 0 {
 			clean = clean[:i]
@@ -685,6 +700,12 @@ func (b *Bus) NotifyHelloUpdate() {
 		perPeerUpd := upd
 		if b.cfg.TrustsPeer != nil {
 			v := b.cfg.TrustsPeer(s.id)
+			perPeerUpd.TrustsPeer = &v
+		} else if b.cfg.IsTrustedPeer != nil {
+			v := b.cfg.IsTrustedPeer(s.Info())
+			perPeerUpd.TrustsPeer = &v
+		} else if b.cfg.CanAcceptPeer != nil {
+			v := b.cfg.CanAcceptPeer(s.Info())
 			perPeerUpd.TrustsPeer = &v
 		}
 		s.SendHelloUpdate(perPeerUpd)
@@ -968,6 +989,24 @@ func (b *Bus) TrustedPeers() []PeerInfo {
 		}
 	}
 	return out
+}
+
+// AbortAllInboundStreams cancels any currently active incoming file streams across all sessions.
+func (b *Bus) AbortAllInboundStreams() int {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	list := make([]*PeerSession, 0, len(b.sessions))
+	for _, s := range b.sessions {
+		list = append(list, s)
+	}
+	b.mu.Unlock()
+	total := 0
+	for _, s := range list {
+		total += s.AbortInboundStreams()
+	}
+	return total
 }
 
 func (b *Bus) IsPeerTrusted(p PeerInfo) bool {
@@ -1279,6 +1318,26 @@ func (b *Bus) SendPublish(ctx context.Context, target NodeID, draft PublishDraft
 	}
 	s := targets[0]
 	peerID := s.id
+	if !target.IsZero() {
+		preview := strings.TrimSpace(draft.Title)
+		if preview == "" {
+			preview = clipOfferPreview(draft.Body)
+		}
+		var total int64
+		for _, f := range media {
+			if f.Size > 0 {
+				total += f.Size
+			}
+		}
+		if err := b.ensureTransferAccepted(ctx, s, TransferOfferPayload{
+			Kind:      "files",
+			Count:     max(1, len(media)),
+			TotalSize: total,
+			Preview:   preview,
+		}); err != nil {
+			return PublishAck{}, err
+		}
+	}
 	for i, f := range media {
 		ref := refs[i]
 		meta := StreamMeta{
@@ -1539,6 +1598,10 @@ func fireOutgoingAcks(files []OutgoingFile) {
 //   per zero-JSON binary FrameMediaBatch with 4-wide pipelined overlap over dataCh!
 // - Long 4K/ProRes videos (> 8 MiB) stream in 512 KiB pooled chunks with automatic SHA-256 verified byte-offset resume.
 func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingFile, onProgress func(sent, total int64)) ([]string, error) {
+	return b.sendFilesAckInternal(ctx, target, files, false, onProgress)
+}
+
+func (b *Bus) sendFilesAckInternal(ctx context.Context, target NodeID, files []OutgoingFile, skipOffer bool, onProgress func(sent, total int64)) ([]string, error) {
 	targets := b.targetSessions(target)
 	if len(targets) == 0 {
 		return nil, errors.New("airpipe: no connected peers")
@@ -1589,7 +1652,7 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 	for _, initialSess := range targets {
 		s := initialSess
 		peerID := s.id
-		if !target.IsZero() && len(files) > 0 {
+		if !skipOffer && !target.IsZero() && len(files) > 0 {
 			if err := b.ensureTransferAccepted(ctx, s, buildFilesOffer(files)); err != nil {
 				return saved, err
 			}
@@ -2131,6 +2194,19 @@ func (b *Bus) SendFileChannel(
 	stream <-chan OutgoingFile,
 	onItemActive func(index int, file OutgoingFile),
 ) error {
+	return b.SendFileChannelWithOffer(ctx, target, nil, stream, onItemActive)
+}
+
+// SendFileChannelWithOffer requests a single upfront FrameTransferOffer acceptance covering the entire
+// multi-photo / 4K-video stream when sending to an untrusted nearby peer, then streams small photos via
+// FrameMediaBatch and >8 MiB videos via 0-RTT pipelined streams without re-prompting per micro-batch.
+func (b *Bus) SendFileChannelWithOffer(
+	ctx context.Context,
+	target NodeID,
+	upfrontOffer *TransferOfferPayload,
+	stream <-chan OutgoingFile,
+	onItemActive func(index int, file OutgoingFile),
+) error {
 	targets := b.targetSessions(target)
 	if len(targets) == 0 {
 		return errors.New("airpipe: no connected peers")
@@ -2183,6 +2259,41 @@ func (b *Bus) SendFileChannel(
 
 	s := targets[0]
 	peerID := s.id
+	offerApproved := false
+	ensureChannelOffer := func(first *OutgoingFile) error {
+		if offerApproved || target.IsZero() {
+			offerApproved = true
+			return nil
+		}
+		var offer TransferOfferPayload
+		if upfrontOffer != nil {
+			offer = *upfrontOffer
+			if offer.Preview == "" && first != nil {
+				offer.Preview = filepath.Base(first.Name)
+			}
+			if offer.Kind == "" {
+				offer.Kind = "photos"
+			}
+			if offer.Count <= 0 {
+				offer.Count = 1
+			}
+		} else if first != nil {
+			offer = buildFilesOffer([]OutgoingFile{*first})
+		} else {
+			offerApproved = true
+			return nil
+		}
+		if err := b.ensureTransferAccepted(ctx, s, offer); err != nil {
+			return err
+		}
+		offerApproved = true
+		return nil
+	}
+	if upfrontOffer != nil && upfrontOffer.Count > 0 {
+		if err := ensureChannelOffer(nil); err != nil {
+			return err
+		}
+	}
 
 	type inflightLarge struct {
 		ticket *smallFileTicket
@@ -2275,10 +2386,13 @@ func (b *Bus) SendFileChannel(
 		if len(batch) == 0 {
 			return nil
 		}
+		if err := ensureChannelOffer(&batch[0]); err != nil {
+			return err
+		}
 		if err := drainLarge(0); err != nil {
 			return err
 		}
-		_, err := b.SendFilesAck(ctx, peerID, batch, nil)
+		_, err := b.sendFilesAckInternal(ctx, peerID, batch, true, nil)
 		return err
 	}
 
@@ -2287,6 +2401,9 @@ func (b *Bus) SendFileChannel(
 	idx := 0
 
 	pushOneLarge := func(f OutgoingFile) error {
+		if err := ensureChannelOffer(&f); err != nil {
+			return err
+		}
 		if err := flushSmallMicro(micro); err != nil {
 			return err
 		}

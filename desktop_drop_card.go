@@ -100,13 +100,17 @@ func (p *portalEdgeIntent) Feed(osKind core.OS, ev core.PointerEvent, monitors [
 			p.edgeEntered = false
 			return false
 		}
-		if supported, curCnt, hasPayload := inspectDragPasteboard(); supported {
-			// On macOS, a real Finder/Browser file/image drag bumps NSDragPboard's changeCount
-			// and populates transferable UTI types; dragging windows or tabs leaves it untouched.
-			if !hasPayload || (p.downDragSupported && curCnt == p.downDragCount) {
-				p.edgeEntered = false
-				return false
-			}
+		supported, curCnt, hasPayload := inspectDragPasteboard()
+		if !supported {
+			// Never pop an edge drop island on raw pointer movement without verified OS drag-pasteboard
+			// state; otherwise dragging scrollbars, snapping windows, or selecting text near the right
+			// screen edge on Windows / X11 triggers false popups under the cursor.
+			p.edgeEntered = false
+			return false
+		}
+		if !hasPayload || (p.downDragSupported && curCnt == p.downDragCount) {
+			p.edgeEntered = false
+			return false
 		}
 		if !p.edgeEntered {
 			p.edgeEntered = true
@@ -140,15 +144,24 @@ func desktopPrimaryDisplay(monitors []core.DisplayInfo) (core.DisplayInfo, bool)
 	return core.DisplayInfo{}, false
 }
 
-// desktopNotchTopInset returns the physical notch height in points on notched MacBooks
-// (VisibleFrame starts >= 30pt below Frame top). On Mac mini, Mac Studio, or standard
-// external displays without a hardware notch, it returns 0.
-func desktopNotchTopInset(osKind core.OS, monitors []core.DisplayInfo) core.Points {
-	if osKind != core.OSMacOS {
-		return 0
+func desktopMonitorAt(pt *core.Point, monitors []core.DisplayInfo) (core.DisplayInfo, bool) {
+	if pt != nil {
+		for _, mon := range monitors {
+			f := mon.Frame
+			if f.Size.Width <= 0 || f.Size.Height <= 0 {
+				continue
+			}
+			if pt.X >= f.Origin.X-4 && pt.X <= f.Origin.X+f.Size.Width+4 &&
+				pt.Y >= f.Origin.Y-4 && pt.Y <= f.Origin.Y+f.Size.Height+4 {
+				return mon, true
+			}
+		}
 	}
-	mon, ok := desktopPrimaryDisplay(monitors)
-	if !ok {
+	return desktopPrimaryDisplay(monitors)
+}
+
+func desktopNotchTopInsetForMonitor(osKind core.OS, mon core.DisplayInfo) core.Points {
+	if osKind != core.OSMacOS || mon.Frame.Size.Width <= 0 || mon.Frame.Size.Height <= 0 {
 		return 0
 	}
 	topInset := mon.VisibleFrame.Origin.Y - mon.Frame.Origin.Y
@@ -158,10 +171,25 @@ func desktopNotchTopInset(osKind core.OS, monitors []core.DisplayInfo) core.Poin
 	return 0
 }
 
+// desktopNotchTopInset returns the physical notch height in points on notched MacBooks
+// (VisibleFrame starts >= 30pt below Frame top). On Mac mini, Mac Studio, or standard
+// external displays without a hardware notch, it returns 0.
+func desktopNotchTopInset(osKind core.OS, monitors []core.DisplayInfo) core.Points {
+	mon, ok := desktopPrimaryDisplay(monitors)
+	if !ok {
+		return 0
+	}
+	return desktopNotchTopInsetForMonitor(osKind, mon)
+}
+
 func desktopPortalPanelOptions(osKind core.OS, monitors []core.DisplayInfo) desktop.PanelOptions {
-	w, h := core.Points(388), core.Points(184)
+	return desktopPortalPanelOptionsAt(osKind, monitors, nil, true)
+}
+
+func desktopPortalPanelOptionsAt(osKind core.OS, monitors []core.DisplayInfo, pt *core.Point, canDock bool) desktop.PanelOptions {
+	w, h := core.Points(428), core.Points(196)
 	if osKind != core.OSMacOS {
-		w, h = 264, 360
+		w, h = 356, 360
 	}
 	opts := desktop.PanelOptions{
 		Key:         "airsend-drop-card",
@@ -171,16 +199,37 @@ func desktopPortalPanelOptions(osKind core.OS, monitors []core.DisplayInfo) desk
 		Transparent: true,
 		NoActivate:  true,
 	}
-	if notchH := desktopNotchTopInset(osKind, monitors); notchH > 0 {
-		if mon, ok := desktopPrimaryDisplay(monitors); ok {
+	mon, hasMon := desktopMonitorAt(pt, monitors)
+	if notchH := desktopNotchTopInsetForMonitor(osKind, mon); notchH > 0 && hasMon {
+		opts.Frame = core.WindowFrame{
+			X:      mon.Frame.Origin.X + (mon.Frame.Size.Width-w)/2,
+			Y:      mon.Frame.Origin.Y,
+			Width:  w,
+			Height: h,
+			Move:   true,
+		}
+		return opts
+	}
+	if hasMon && (pt != nil || !canDock) {
+		if osKind == core.OSMacOS {
+			topY := mon.VisibleFrame.Origin.Y + 8
 			opts.Frame = core.WindowFrame{
 				X:      mon.Frame.Origin.X + (mon.Frame.Size.Width-w)/2,
-				Y:      mon.Frame.Origin.Y,
+				Y:      topY,
 				Width:  w,
 				Height: h,
+				Move:   true,
 			}
 			return opts
 		}
+		opts.Frame = core.WindowFrame{
+			X:      mon.VisibleFrame.Origin.X + mon.VisibleFrame.Size.Width - w,
+			Y:      mon.VisibleFrame.Origin.Y + (mon.VisibleFrame.Size.Height-h)/2,
+			Width:  w,
+			Height: h,
+			Move:   true,
+		}
+		return opts
 	}
 	opts.Dock = desktopPortalDockForOS(osKind)
 	return opts
@@ -241,10 +290,12 @@ func (a *airApp) handleDesktopPointerEvent(ev core.PointerEvent) {
 	if a.portalDropMode.GetUntracked() {
 		return
 	}
-	if desktop.FullScreen(a.cx) || len(a.trustedPeersUntracked()) == 0 {
+	if desktop.FullScreen(a.cx) || desktop.FrontmostApp(a.cx).FullScreen || len(a.trustedPeersUntracked()) == 0 {
 		return
 	}
 	if a.portalIntent.Feed(a.cx.Env().OS(), ev, desktop.Monitors(a.cx)) {
+		pt := ev.Point
+		a.lastPortalTriggerPt = &pt
 		a.showDesktopPortalDropMode()
 	}
 }
@@ -343,10 +394,15 @@ func (a *airApp) showDesktopLargeFilePrompt(paths []string, totalBytes int64) {
 }
 
 func (a *airApp) ensureDesktopDropPanel() {
-	if a.dropPanel != nil || !desktop.IsAvailable(a.cx) {
+	if !desktop.IsAvailable(a.cx) {
 		return
 	}
-	opts := desktopPortalPanelOptions(a.cx.Env().OS(), desktop.Monitors(a.cx))
+	canDock := desktop.Capabilities(a.cx).DockPanels
+	opts := desktopPortalPanelOptionsAt(a.cx.Env().OS(), desktop.Monitors(a.cx), a.lastPortalTriggerPt, canDock)
+	if a.dropPanel != nil {
+		a.dropPanel.Close()
+		a.dropPanel = nil
+	}
 	a.dropPanel = desktop.OpenPanel(a.cx, opts, func(cx *core.Scope) core.Node {
 		return a.renderDesktopDropCard(cx)
 	})
@@ -857,7 +913,7 @@ func (a *airApp) renderDesktopPortalInbound(cx *core.Scope, card *dropCardState)
 				)
 			}))
 		}
-		if desktop.CanQuickLook(cx) && len(dragPaths) > 0 && !isExecutableOrInstallerPath(dragPaths[0]) {
+		if cx.Env().OS() == core.OSMacOS && desktop.CanQuickLook(cx) && len(dragPaths) > 0 && !isExecutableOrInstallerPath(dragPaths[0]) {
 			qlPaths := slices.Clone(dragPaths)
 			actionBtns = append(actionBtns, islandCircleAction(
 				"drop-card-quicklook",

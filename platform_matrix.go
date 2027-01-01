@@ -83,12 +83,40 @@ func surfaceProfileFor(osKind core.OS, desktopAvail, mobileAvail bool) surfacePr
 		SupportsOneTapPasteTile:          isMobile,
 		SupportsProcessTextDeepLink:      isAndroid,
 
-		SupportsDesktopContextMenu:     isDesktop && (osKind == core.OSMacOS || osKind == core.OSWindows),
+		SupportsDesktopContextMenu:     isDesktop && (osKind == core.OSMacOS || osKind == core.OSWindows || osKind == core.OSLinux),
 		SupportsLaunchAtLogin:          isDesktop,
 		SupportsAndroidResidentService: isAndroid,
 		SupportsAgentKit:               isDesktop,
 		SupportsLowPowerLifecycle:      isMobile,
 	}
+}
+
+func pasteShortcutLabel(cx *core.Scope) string {
+	if cx.Env().OS() == core.OSMacOS {
+		return "⌘V"
+	}
+	return "Ctrl+V"
+}
+
+func panelHotKeyChord(osKind core.OS) string {
+	if osKind == core.OSMacOS {
+		return "alt+space"
+	}
+	return "alt+shift+a"
+}
+
+func launchAtLoginSettingLabel(cx *core.Scope) string {
+	if cx.Env().OS() == core.OSMacOS {
+		return locales.LaunchAtLoginLabel(cx)
+	}
+	return locales.RunAtStartupLabel(cx)
+}
+
+func minTouchTargetPoints(cx *core.Scope) core.Points {
+	if cx.Env().OS() == core.OSAndroid {
+		return 48
+	}
+	return 44
 }
 
 func surfaceProfileOf(cx *core.Scope) surfaceProfile {

@@ -11,6 +11,9 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -26,31 +29,42 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /**
- * Host media bridge for Android:
- * - "media.pick": opens the system Photo & Video Picker (images, GIFs, Motion Photos, videos) with multi-select.
- * - "media.save": saves received images or videos into MediaStore (Pictures / Movies).
+ * Process-safe Android media & public storage bridge:
+ * - "media.pick": opens the system Photo & Video Picker (with multi-select & preserved DATE_TAKEN).
+ * - "media.save": saves received images, Motion Photos, or videos into MediaStore (Pictures/AirSend, Movies/AirSend).
+ * - "media.to_jpeg": converts HEIC/HEIF/WebP/PNG stills (with EXIF orientation) to high-quality JPEG for Motion Photo muxing.
+ * - "files.save_download": saves received documents/archives/APKs into public MediaStore.Downloads (Download/AirSend/<subdir>).
+ * - "media.recent" & "media.request_perm": powers the Recent Photos strip (supporting Android 14+ partial photo access).
  */
 final class MediaHost {
     static final int REQ_PICK_MEDIA = 0x4153;
+    static final int REQ_PERM_PHOTOS = 0x4154;
 
-    private final Activity activity;
+    private final Supplier<Activity> activitySupplier;
     private final Context appContext;
     private NsgoView.HostReply pendingPickReply;
+    private NsgoView.HostReply pendingPermReply;
 
-    MediaHost(Activity activity) {
-        this.activity = activity;
-        this.appContext = activity.getApplicationContext();
+    MediaHost(Supplier<Activity> activitySupplier, Context context) {
+        this.activitySupplier = activitySupplier;
+        this.appContext = context.getApplicationContext();
     }
 
     MediaHost(Context context) {
-        this.activity = context instanceof Activity a ? a : null;
+        this.activitySupplier = () -> context instanceof Activity a ? a : MainActivity.currentActivity();
         this.appContext = context.getApplicationContext();
+    }
+
+    private Activity activeActivity() {
+        return activitySupplier != null ? activitySupplier.get() : null;
     }
 
     NsgoView.HostHandler pickHandler() {
@@ -59,7 +73,7 @@ final class MediaHost {
                 pendingPickReply.resolve(Map.of("ok", false, "canceled", true));
                 pendingPickReply = null;
             }
-            int limit = 100;
+            int limit = 200;
             if (data instanceof Map<?, ?> m && m.get("limit") instanceof Number n && n.intValue() > 0) {
                 limit = n.intValue();
             }
@@ -67,7 +81,7 @@ final class MediaHost {
             boolean photoPicker = Build.VERSION.SDK_INT >= 33
                     || (Build.VERSION.SDK_INT >= 30
                             && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 2);
-            if (photoPicker) {
+            if (photoPicker && limit <= MediaStore.getPickImagesMaxLimit()) {
                 intent = new Intent(MediaStore.ACTION_PICK_IMAGES);
                 int max = Math.min(limit, MediaStore.getPickImagesMaxLimit());
                 if (max > 1) {
@@ -80,6 +94,7 @@ final class MediaHost {
                 intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"});
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
             }
+            Activity activity = activeActivity();
             if (activity == null) {
                 reply.resolve(Map.of("ok", false, "error", "no active window"));
                 return;
@@ -92,6 +107,46 @@ final class MediaHost {
                 reply.resolve(Map.of("ok", false, "error", String.valueOf(e.getMessage())));
             }
         };
+    }
+
+    NsgoView.HostHandler requestPermHandler() {
+        return (data, reply) -> {
+            if (hasPhotoReadPermission()) {
+                reply.resolve(Map.of("ok", true, "granted", true));
+                return;
+            }
+            Activity activity = activeActivity();
+            if (activity == null) {
+                reply.resolve(Map.of("ok", false, "granted", false, "error", "no active window"));
+                return;
+            }
+            if (pendingPermReply != null) {
+                pendingPermReply.resolve(Map.of("ok", false, "granted", false));
+            }
+            pendingPermReply = reply;
+            String[] perms;
+            if (Build.VERSION.SDK_INT >= 34) {
+                perms = new String[] {
+                    Manifest.permission.READ_MEDIA_IMAGES,
+                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+                };
+            } else if (Build.VERSION.SDK_INT >= 33) {
+                perms = new String[] {Manifest.permission.READ_MEDIA_IMAGES};
+            } else {
+                perms = new String[] {Manifest.permission.READ_EXTERNAL_STORAGE};
+            }
+            activity.requestPermissions(perms, REQ_PERM_PHOTOS);
+        };
+    }
+
+    boolean onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        if (request != REQ_PERM_PHOTOS) return false;
+        NsgoView.HostReply reply = pendingPermReply;
+        pendingPermReply = null;
+        if (reply != null) {
+            reply.resolve(Map.of("ok", true, "granted", hasPhotoReadPermission()));
+        }
+        return true;
     }
 
     NsgoView.HostHandler saveHandler() {
@@ -121,6 +176,196 @@ final class MediaHost {
                 }
             }, "airsend-media-save").start();
         };
+    }
+
+    NsgoView.HostHandler toJpegHandler() {
+        return (data, reply) -> {
+            if (!(data instanceof Map<?, ?> m)) {
+                reply.resolve(Map.of("ok", false, "error", "bad payload"));
+                return;
+            }
+            String srcPath = str(m.get("path"));
+            int quality = 95;
+            if (m.get("quality") instanceof Number n && n.intValue() >= 50 && n.intValue() <= 100) {
+                quality = n.intValue();
+            }
+            final int q = quality;
+            new Thread(() -> {
+                try {
+                    Bitmap bmp = BitmapFactory.decodeFile(srcPath);
+                    if (bmp == null) {
+                        reply.resolve(Map.of("ok", false, "error", "decode failed"));
+                        return;
+                    }
+                    bmp = applyExifOrientation(srcPath, bmp);
+                    File out = new File(appContext.getCacheDir(), "motion_" + System.nanoTime() + ".jpg");
+                    try (FileOutputStream fos = new FileOutputStream(out)) {
+                        if (!bmp.compress(Bitmap.CompressFormat.JPEG, q, fos)) {
+                            out.delete();
+                            reply.resolve(Map.of("ok", false, "error", "encode failed"));
+                            return;
+                        }
+                    } finally {
+                        bmp.recycle();
+                    }
+                    reply.resolve(Map.of("ok", true, "path", out.getAbsolutePath()));
+                } catch (Throwable t) {
+                    reply.resolve(Map.of("ok", false, "error", String.valueOf(t.getMessage())));
+                }
+            }, "airsend-heic-jpeg").start();
+        };
+    }
+
+    private static Bitmap applyExifOrientation(String path, Bitmap src) {
+        try {
+            ExifInterface exif = new ExifInterface(path);
+            int ori = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+            Matrix m = new Matrix();
+            switch (ori) {
+                case ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90);
+                case ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180);
+                case ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270);
+                case ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.preScale(-1f, 1f);
+                case ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.preScale(1f, -1f);
+                default -> {
+                    return src;
+                }
+            }
+            Bitmap rotated = Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
+            if (rotated != src) {
+                src.recycle();
+            }
+            return rotated;
+        } catch (Throwable ignored) {
+            return src;
+        }
+    }
+
+    NsgoView.HostHandler saveDownloadHandler() {
+        return (data, reply) -> {
+            if (!(data instanceof Map<?, ?> m)) {
+                reply.resolve(Map.of("ok", false, "error", "bad payload"));
+                return;
+            }
+            String path = str(m.get("path"));
+            String rel = str(m.get("relative"));
+            String name = str(m.get("name"));
+            String mime = str(m.get("mime"));
+            long modUnix = 0L;
+            if (m.get("modUnix") instanceof Number n) {
+                modUnix = n.longValue();
+            }
+            final long modSec = modUnix;
+            if (path.isEmpty()) {
+                reply.resolve(Map.of("ok", false, "error", "empty path"));
+                return;
+            }
+            new Thread(() -> {
+                try {
+                    Map<String, Object> saved = saveToPublicDownloads(path, rel, name, mime, modSec);
+                    reply.resolve(saved);
+                } catch (Exception e) {
+                    reply.resolve(Map.of("ok", false, "error", String.valueOf(e.getMessage())));
+                }
+            }, "airsend-download-save").start();
+        };
+    }
+
+    private Map<String, Object> saveToPublicDownloads(String fromPath, String relativeSlash, String name, String mime, long modUnix) throws IOException {
+        File src = new File(fromPath);
+        if (!src.isFile()) {
+            throw new IOException("missing source file");
+        }
+        String subDir = "";
+        String cleanRel = relativeSlash.replace('\\', '/').trim();
+        while (cleanRel.startsWith("/")) cleanRel = cleanRel.substring(1);
+        int slash = cleanRel.lastIndexOf('/');
+        if (slash > 0) {
+            String candSub = cleanRel.substring(0, slash);
+            if (!candSub.contains("..")) {
+                subDir = candSub;
+            }
+            if (name.isEmpty()) {
+                name = cleanRel.substring(slash + 1);
+            }
+        }
+        if (name.isEmpty()) name = src.getName();
+        if (mime.isEmpty()) mime = "application/octet-stream";
+
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentResolver resolver = appContext.getContentResolver();
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            values.put(MediaStore.Downloads.MIME_TYPE, mime);
+            String relTarget = Environment.DIRECTORY_DOWNLOADS + "/AirSend";
+            if (!subDir.isEmpty()) {
+                relTarget += "/" + subDir;
+            }
+            values.put(MediaStore.Downloads.RELATIVE_PATH, relTarget);
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+            if (modUnix > 0) {
+                values.put(MediaStore.Downloads.DATE_MODIFIED, modUnix);
+            }
+            Uri created = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (created == null) {
+                throw new IOException("MediaStore.Downloads refused entry");
+            }
+            byte[] buf = new byte[65536];
+            try (InputStream in = new FileInputStream(src);
+                    OutputStream out = resolver.openOutputStream(created, "w")) {
+                if (out == null) throw new IOException("Downloads output stream unavailable");
+                int r;
+                while ((r = in.read(buf)) > 0) {
+                    out.write(buf, 0, r);
+                }
+            } catch (IOException | RuntimeException e) {
+                try {
+                    resolver.delete(created, null, null);
+                } catch (RuntimeException ignored) {
+                }
+                throw e;
+            }
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.Downloads.IS_PENDING, 0);
+            resolver.update(created, done, null, null);
+            return Map.of("ok", true, "uri", created.toString(), "displayDir", relTarget);
+        }
+
+        if (appContext.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED) {
+            File pubBase = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "AirSend");
+            File targetDir = subDir.isEmpty() ? pubBase : new File(pubBase, subDir);
+            if (!targetDir.isDirectory() && !targetDir.mkdirs()) {
+                throw new IOException("cannot create public Download/AirSend directory");
+            }
+            File dst = new File(targetDir, name);
+            int suffix = 1;
+            String stem = name;
+            String ext = "";
+            int dot = name.lastIndexOf('.');
+            if (dot > 0) {
+                stem = name.substring(0, dot);
+                ext = name.substring(dot);
+            }
+            while (dst.exists()) {
+                dst = new File(targetDir, stem + " (" + suffix + ")" + ext);
+                suffix++;
+            }
+            byte[] buf = new byte[65536];
+            try (InputStream in = new FileInputStream(src);
+                    OutputStream out = new FileOutputStream(dst)) {
+                int r;
+                while ((r = in.read(buf)) > 0) {
+                    out.write(buf, 0, r);
+                }
+            }
+            if (modUnix > 0) {
+                dst.setLastModified(modUnix * 1000L);
+            }
+            Uri uri = FileProvider.uri(appContext, dst, dst.getName(), mime);
+            return Map.of("ok", true, "uri", uri.toString(), "path", dst.getAbsolutePath());
+        }
+        throw new IOException("storage permission unavailable on API 28");
     }
 
     boolean onActivityResult(int request, int result, Intent data) {
@@ -172,6 +417,7 @@ final class MediaHost {
             for (int i = 0; i < uris.size(); i++) {
                 Uri u = uris.get(i);
                 String name = queryDisplayName(resolver, u, i);
+                long captureSec = queryCaptureSeconds(resolver, u);
                 String mime = resolver.getType(u);
                 if (mime == null) mime = "";
                 File dst = new File(batchDir, String.format(Locale.ROOT, "%04d-%s", i, name));
@@ -186,11 +432,18 @@ final class MediaHost {
                         os.write(buf, 0, r);
                     }
                 }
-                out.add(Map.of(
-                        "path", dst.getAbsolutePath(),
-                        "name", name,
-                        "mime", mime,
-                        "size", dst.length()));
+                if (captureSec > 0) {
+                    dst.setLastModified(captureSec * 1000L);
+                }
+                Map<String, Object> item = new HashMap<>();
+                item.put("path", dst.getAbsolutePath());
+                item.put("name", name);
+                item.put("mime", mime);
+                item.put("size", dst.length());
+                if (captureSec > 0) {
+                    item.put("modUnix", captureSec);
+                }
+                out.add(item);
             }
             ok = true;
             return out;
@@ -203,6 +456,29 @@ final class MediaHost {
                 batchDir.delete();
             }
         }
+    }
+
+    private static long queryCaptureSeconds(ContentResolver resolver, Uri uri) {
+        String[] cols = new String[] {
+            MediaStore.MediaColumns.DATE_TAKEN,
+            MediaStore.MediaColumns.DATE_MODIFIED
+        };
+        try (Cursor c = resolver.query(uri, cols, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                if (!c.isNull(0)) {
+                    long takenMs = c.getLong(0);
+                    if (takenMs > 100_000_000_000L) return takenMs / 1000L;
+                    if (takenMs > 100_000L) return takenMs;
+                }
+                if (!c.isNull(1)) {
+                    long modSec = c.getLong(1);
+                    if (modSec > 100_000_000_000L) return modSec / 1000L;
+                    if (modSec > 100_000L) return modSec;
+                }
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return 0L;
     }
 
     private static String queryDisplayName(ContentResolver resolver, Uri uri, int idx) {
@@ -288,10 +564,10 @@ final class MediaHost {
         return (data, reply) -> new Thread(() -> {
             try {
                 if (!hasPhotoReadPermission()) {
-                    reply.resolve(Map.of("ok", true, "items", List.of()));
+                    reply.resolve(Map.of("ok", true, "permission", "not_determined", "items", List.of()));
                     return;
                 }
-                int limit = 10;
+                int limit = 12;
                 if (data instanceof Map<?, ?> m && m.get("limit") instanceof Number n && n.intValue() > 0) {
                     limit = Math.min(n.intValue(), 16);
                 }
@@ -299,34 +575,40 @@ final class MediaHost {
                 thumbDir.mkdirs();
                 List<Map<String, Object>> out = new ArrayList<>();
                 ContentResolver resolver = appContext.getContentResolver();
-                String[] proj = new String[] {
-                    MediaStore.Images.Media._ID,
-                    MediaStore.Images.Media.DISPLAY_NAME
-                };
+                List<String> cols = new ArrayList<>();
+                cols.add(MediaStore.Images.Media._ID);
+                cols.add(MediaStore.Images.Media.DISPLAY_NAME);
+                cols.add(MediaStore.Images.Media.DATE_MODIFIED);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    cols.add(MediaStore.Images.Media.RELATIVE_PATH);
+                }
                 try (Cursor c = resolver.query(
                         MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                        proj,
+                        cols.toArray(new String[0]),
                         null,
                         null,
                         MediaStore.Images.Media.DATE_ADDED + " DESC")) {
                     if (c != null) {
                         int idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID);
                         int nameCol = c.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME);
+                        int modCol = c.getColumnIndex(MediaStore.Images.Media.DATE_MODIFIED);
+                        int relCol = Build.VERSION.SDK_INT >= 29 ? c.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH) : -1;
                         while (c.moveToNext() && out.size() < limit) {
+                            if (relCol >= 0 && !c.isNull(relCol)) {
+                                String relPath = c.getString(relCol);
+                                if (relPath != null && relPath.contains("AirSend")) {
+                                    continue;
+                                }
+                            }
                             long id = c.getLong(idCol);
                             String name = nameCol >= 0 ? c.getString(nameCol) : ("IMG_" + id + ".jpg");
                             if (name == null || name.isEmpty()) name = "IMG_" + id + ".jpg";
+                            long modSec = (modCol >= 0 && !c.isNull(modCol)) ? c.getLong(modCol) : 0L;
                             Uri contentUri = ContentUris.withAppendedId(
                                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
                             File dst = new File(thumbDir, "t_" + id + ".jpg");
                             if (!dst.exists() || dst.length() == 0) {
-                                Bitmap bmp = null;
-                                if (Build.VERSION.SDK_INT >= 29) {
-                                    try {
-                                        bmp = resolver.loadThumbnail(contentUri, new Size(180, 180), null);
-                                    } catch (Exception ignored) {
-                                    }
-                                }
+                                Bitmap bmp = loadRecentThumbBitmap(resolver, contentUri, id);
                                 if (bmp == null) continue;
                                 try (FileOutputStream fos = new FileOutputStream(dst)) {
                                     bmp.compress(Bitmap.CompressFormat.JPEG, 78, fos);
@@ -334,19 +616,38 @@ final class MediaHost {
                                     bmp.recycle();
                                 }
                             }
-                            out.add(Map.of(
-                                    "id", String.valueOf(id),
-                                    "uri", contentUri.toString(),
-                                    "thumbPath", dst.getAbsolutePath(),
-                                    "name", name));
+                            Map<String, Object> row = new HashMap<>();
+                            row.put("id", String.valueOf(id));
+                            row.put("uri", contentUri.toString());
+                            row.put("thumbPath", dst.getAbsolutePath());
+                            row.put("name", name);
+                            if (modSec > 0) row.put("modUnix", (double) modSec);
+                            out.add(row);
                         }
                     }
                 }
-                reply.resolve(Map.of("ok", true, "items", out));
+                reply.resolve(Map.of("ok", true, "permission", "granted", "items", out));
             } catch (Exception e) {
                 reply.resolve(Map.of("ok", false, "items", List.of(), "error", String.valueOf(e.getMessage())));
             }
         }, "airsend-recent-photos").start();
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Bitmap loadRecentThumbBitmap(ContentResolver resolver, Uri contentUri, long id) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                return resolver.loadThumbnail(contentUri, new Size(200, 200), null);
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+        try {
+            return MediaStore.Images.Thumbnails.getThumbnail(
+                    resolver, id, MediaStore.Images.Thumbnails.MINI_KIND, null);
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     NsgoView.HostHandler exportUriHandler() {
@@ -368,7 +669,8 @@ final class MediaHost {
                 dir.mkdirs();
                 File dst = new File(dir, System.nanoTime() + "_" + new File(name).getName());
                 boolean copied = false;
-                try (InputStream in = appContext.getContentResolver().openInputStream(uri);
+                ContentResolver resolver = appContext.getContentResolver();
+                try (InputStream in = resolver.openInputStream(uri);
                         OutputStream out = new FileOutputStream(dst)) {
                     if (in == null) throw new IOException("cannot open media uri");
                     byte[] buf = new byte[65536];
@@ -380,6 +682,10 @@ final class MediaHost {
                 } finally {
                     if (!copied) dst.delete();
                 }
+                long captureSec = queryCaptureSeconds(resolver, uri);
+                if (captureSec > 0) {
+                    dst.setLastModified(captureSec * 1000L);
+                }
                 reply.resolve(Map.of("ok", true, "path", dst.getAbsolutePath(), "name", name));
             } catch (Exception e) {
                 reply.resolve(Map.of("ok", false, "error", String.valueOf(e.getMessage())));
@@ -388,6 +694,14 @@ final class MediaHost {
     }
 
     private boolean hasPhotoReadPermission() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            if (appContext.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES)
+                    == PackageManager.PERMISSION_GRANTED) {
+                return true;
+            }
+            return appContext.checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                    == PackageManager.PERMISSION_GRANTED;
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             return appContext.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES)
                     == PackageManager.PERMISSION_GRANTED;

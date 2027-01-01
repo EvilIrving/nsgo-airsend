@@ -4,6 +4,7 @@ package main
 
 import (
 	"sync"
+	"time"
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/nsgo-dev/nsgo/apple"
@@ -12,9 +13,9 @@ import (
 const uiBackgroundTaskInvalid = ^uintptr(0)
 
 // iosBackgroundLease acquires UIApplication.beginBackgroundTaskWithName:expirationHandler:
-// when AirSend enters the iOS background or runs an active transfer, keeping Go goroutines
-// and TLS 1.3 sockets alive for the full system grace window (~30–180s) and cleanly closing
-// sockets right before iOS freezes the process.
+// when AirSend enters the iOS background, keeping Go goroutines and TLS 1.3 sockets alive
+// for the full system grace window (~30s) and waiting synchronously (bounded to 1.5s) for
+// clean TCP FIN teardown before handing `endBackgroundTask:` back to iOS.
 type iosBackgroundLease struct {
 	mu     sync.Mutex
 	taskID uintptr
@@ -46,18 +47,28 @@ func (l *iosBackgroundLease) Acquire(onExpiring func()) {
 
 		var block objc.Block
 		block = apple.NewBlock(func(objc.Block) {
-			if onExpiring != nil {
-				go onExpiring()
-			}
-			apple.OnMain(func() {
-				l.mu.Lock()
-				id := l.taskID
-				l.taskID = uiBackgroundTaskInvalid
-				l.mu.Unlock()
-				if id != uiBackgroundTaskInvalid {
-					app.Send(endSel, id)
+			go func() {
+				if onExpiring != nil {
+					done := make(chan struct{})
+					go func() {
+						onExpiring()
+						close(done)
+					}()
+					select {
+					case <-done:
+					case <-time.After(1500 * time.Millisecond):
+					}
 				}
-			})
+				apple.OnMain(func() {
+					l.mu.Lock()
+					id := l.taskID
+					l.taskID = uiBackgroundTaskInvalid
+					l.mu.Unlock()
+					if id != uiBackgroundTaskInvalid {
+						app.Send(endSel, id)
+					}
+				})
+			}()
 		})
 
 		nsStrClass := objc.GetClass("NSString")

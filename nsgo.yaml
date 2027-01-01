@@ -25,7 +25,29 @@ launch_screen:
 
 background:
   refresh: true
-  processing: true
+
+url_schemes:
+  - airsend
+
+file_types:
+  - name: Folder
+    folders: true
+    role: viewer
+    platforms:
+      - linux
+    mime:
+      - application/octet-stream
+      - application/pdf
+      - application/zip
+      - image/png
+      - image/jpeg
+      - image/webp
+      - video/mp4
+      - text/plain
+
+windows:
+  before_uninstall:
+    - --uninstall-cleanup
 
 dev:
   target: native
@@ -39,26 +61,40 @@ build:
     - linux_x64
     - ios
     - android_arm64
-    - web
 
 apple:
   requires_full_screen: false
+  share_open_app: true
   info:
     ITSAppUsesNonExemptEncryption: false
+    UIFileSharingEnabled: true
+    LSSupportsOpeningDocumentsInPlace: true
     NSLocalNetworkUsageDescription: Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.
     NSPhotoLibraryUsageDescription: Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.
     NSPhotoLibraryAddUsageDescription: Saves received photos, videos, and Live Photos to your Photo Library.
     NSBonjourServices:
       - _airpipe._tcp
+    CFBundleDocumentTypes:
+      - CFBundleTypeName: All Files
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Alternate
+        LSItemContentTypes:
+          - public.item
+          - public.data
+          - public.content
+          - public.folder
+          - public.directory
   share_types:
-    - public.item
-    - public.movie
-    - public.video
-    - com.apple.live-photo
     - public.url
     - public.plain-text
+    - public.movie
+    - public.video
     - public.image
+    - public.pdf
+    - public.archive
     - public.data
+    - public.content
+    - public.item
 
 android:
   data_sync: true
@@ -70,6 +106,8 @@ android:
     - REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
     - RECEIVE_BOOT_COMPLETED
     - SYSTEM_ALERT_WINDOW
+    - READ_MEDIA_IMAGES
+    - READ_MEDIA_VISUAL_USER_SELECTED
   share_types:
     - '*/*'
     - text/plain

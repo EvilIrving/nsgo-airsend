@@ -11,12 +11,14 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Fills the title and body fields of the target app's editor and stops before publishing. */
 public final class AirSendA11yService extends AccessibilityService {
     private static volatile boolean connected;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private String activeDraftId = "";
     private int attempts;
     private boolean scheduled;
 
@@ -38,13 +40,17 @@ public final class AirSendA11yService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
-        connected = false;
+        // onInterrupt() is a transient feedback pause; the AccessibilityService remains connected!
     }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         FillJob job = FillJobStore.get();
         if (job == null || event == null) return;
+        if (!job.draftId.equals(activeDraftId)) {
+            activeDraftId = job.draftId;
+            attempts = 0;
+        }
         CharSequence pkg = event.getPackageName();
         if (pkg == null || !job.pkg.equals(pkg.toString())) return;
         if (scheduled) return;
@@ -56,6 +62,10 @@ public final class AirSendA11yService extends AccessibilityService {
         scheduled = false;
         FillJob job = FillJobStore.get();
         if (job == null) return;
+        if (!job.draftId.equals(activeDraftId)) {
+            activeDraftId = job.draftId;
+            attempts = 0;
+        }
         if (System.currentTimeMillis() > job.deadline) {
             report(job, job.titleFilled || job.bodyFilled ? "partial" : "failed", "timeout");
             return;
@@ -66,7 +76,7 @@ public final class AirSendA11yService extends AccessibilityService {
             return;
         }
         List<AccessibilityNodeInfo> editable = new ArrayList<>();
-        collectEditable(root, editable);
+        collectEditable(root, job.stopBefore, editable);
         if (editable.isEmpty()) {
             retry();
             return;
@@ -132,45 +142,43 @@ public final class AirSendA11yService extends AccessibilityService {
         FillBridge.send("publish.fill.result", payload);
     }
 
-    private void collectEditable(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out) {
+    private void collectEditable(AccessibilityNodeInfo node, List<String> stopBefore, List<AccessibilityNodeInfo> out) {
         if (node == null) return;
-        if (node.isEditable()) {
+        if (node.isEditable() && !matchesStopToken(node, stopBefore)) {
             out.add(node);
             return;
         }
         for (int i = 0; i < node.getChildCount(); i++) {
-            collectEditable(node.getChild(i), out);
+            collectEditable(node.getChild(i), stopBefore, out);
         }
+    }
+
+    private static boolean matchesStopToken(AccessibilityNodeInfo node, List<String> stopBefore) {
+        if (stopBefore == null || stopBefore.isEmpty()) return false;
+        String label = ((node.getText() != null ? node.getText() : "")
+                + " " + (node.getContentDescription() != null ? node.getContentDescription() : ""))
+                .trim().toLowerCase(Locale.ROOT);
+        if (label.isEmpty()) return false;
+        for (String stop : stopBefore) {
+            if (!stop.isEmpty() && label.equals(stop)) return true;
+        }
+        return false;
     }
 
     private AccessibilityNodeInfo match(List<AccessibilityNodeInfo> nodes, List<String> hints, List<String> ids) {
         for (AccessibilityNodeInfo n : nodes) {
             String viewId = n.getViewIdResourceName();
-            String hay = (n.getHintText() + " " + n.getContentDescription() + " " + (viewId == null ? "" : viewId)).toLowerCase();
+            String hay = ((n.getHintText() != null ? n.getHintText() : "")
+                    + " " + (n.getContentDescription() != null ? n.getContentDescription() : "")
+                    + " " + (viewId == null ? "" : viewId)).toLowerCase(Locale.ROOT);
             for (String id : ids) {
-                if (viewId != null && viewId.toLowerCase().contains(id)) return n;
+                if (viewId != null && viewId.toLowerCase(Locale.ROOT).contains(id)) return n;
             }
             for (String hint : hints) {
                 if (!hint.isEmpty() && hay.contains(hint)) return n;
             }
         }
         return null;
-    }
-
-    private boolean pasteText(AccessibilityNodeInfo node, String text) {
-        CharSequence existing = node.getText();
-        if (existing != null && !existing.toString().trim().isEmpty() && !hasText(node, text)) {
-            return true;
-        }
-        try {
-            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(ClipData.newPlainText("AirSend", text));
-            node.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
-            boolean pasted = node.performAction(AccessibilityNodeInfo.ACTION_PASTE);
-            return pasted || hasText(node, text);
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     private boolean setText(AccessibilityNodeInfo node, String text) {
@@ -180,7 +188,6 @@ public final class AirSendA11yService extends AccessibilityService {
         if (ok && hasText(node, text)) return true;
         CharSequence existing = node.getText();
         if (existing != null && !existing.toString().trim().isEmpty() && !hasText(node, text)) {
-            // Never append to a field that already holds text.
             return true;
         }
         try {
@@ -203,7 +210,6 @@ public final class AirSendA11yService extends AccessibilityService {
         if (hint != null && got.equals(hint.toString().trim())) return false;
         for (String h : job.titleHints) if (got.equalsIgnoreCase(h)) return false;
         for (String h : job.bodyHints) if (got.equalsIgnoreCase(h)) return false;
-        // The target app already prefilled the field from EXTRA_TEXT.
         return true;
     }
 

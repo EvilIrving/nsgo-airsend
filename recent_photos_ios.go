@@ -20,10 +20,10 @@ import (
 const phAccessLevelReadWrite = int64(2)
 
 var (
-	iosThumbOnce                sync.Once
-	cgImgSrcCreateWithData      func(data, options uintptr) uintptr
-	cgImgSrcCreateThumbnailAt   func(isrc, index, options uintptr) uintptr
-	cgImgDestAddImage           func(idst, image, properties uintptr)
+	iosThumbOnce              sync.Once
+	cgImgSrcCreateWithData    func(data, options uintptr) uintptr
+	cgImgSrcCreateThumbnailAt func(isrc, index, options uintptr) uintptr
+	cgImgDestAddImage         func(idst, image, properties uintptr)
 )
 
 func initIOSThumbnailFunctions() {
@@ -41,6 +41,47 @@ func initIOSThumbnailFunctions() {
 			}
 		}
 	})
+}
+
+func recentPhotosAuthStatusPlatform() string {
+	initIOSMediaFrameworks()
+	libCls := objc.GetClass("PHPhotoLibrary")
+	if libCls == 0 {
+		return "denied"
+	}
+	status := objc.Send[int64](objc.ID(libCls), objc.RegisterName("authorizationStatusForAccessLevel:"), phAccessLevelReadWrite)
+	switch status {
+	case phAuthAuthorized, phAuthLimited:
+		return "granted"
+	case phAuthNotDetermined:
+		return "not_determined"
+	default:
+		return "denied"
+	}
+}
+
+func requestRecentPhotosAuthPlatform(done func(granted bool)) {
+	initIOSMediaFrameworks()
+	libCls := objc.GetClass("PHPhotoLibrary")
+	if libCls == 0 {
+		if done != nil {
+			done(false)
+		}
+		return
+	}
+	permCh := make(chan int64, 1)
+	var permBlk objc.Block
+	permBlk = apple.NewBlock(func(_ objc.Block, st int64) {
+		permCh <- st
+	})
+	objc.ID(libCls).Send(objc.RegisterName("requestAuthorizationForAccessLevel:handler:"), phAccessLevelReadWrite, permBlk)
+	go func() {
+		st := <-permCh
+		permBlk.Release()
+		if done != nil {
+			done(st == phAuthAuthorized || st == phAuthLimited)
+		}
+	}()
 }
 
 // writeIOSImageDataThumbnail decodes HEIC, ProRAW/DNG, JPEG, PNG, and WebP bytes natively
@@ -99,6 +140,51 @@ func writeIOSImageDataThumbnail(cacheDir string, dataObj objc.ID) string {
 	return dst
 }
 
+func primaryAssetFilename(asset objc.ID, fallback string) string {
+	resCls := objc.GetClass("PHAssetResource")
+	if resCls == 0 || asset == 0 {
+		return fallback
+	}
+	resources := objc.ID(resCls).Send(objc.RegisterName("assetResourcesForAsset:"), asset)
+	if resources == 0 {
+		return fallback
+	}
+	cnt := objc.Send[uint](resources, objc.RegisterName("count"))
+	for i := uint(0); i < cnt; i++ {
+		r := resources.Send(objc.RegisterName("objectAtIndex:"), i)
+		if r == 0 {
+			continue
+		}
+		rt := objc.Send[int64](r, objc.RegisterName("type"))
+		if rt == phResourceTypeFullSizePhoto || rt == phResourceTypePhoto {
+			if n := assetResourceFilename(r); n != "" {
+				return n
+			}
+		}
+	}
+	if cnt > 0 {
+		if n := assetResourceFilename(resources.Send(objc.RegisterName("objectAtIndex:"), uint(0))); n != "" {
+			return n
+		}
+	}
+	return fallback
+}
+
+func assetCreationUnix(asset objc.ID) int64 {
+	if asset == 0 {
+		return time.Now().Unix()
+	}
+	dateObj := asset.Send(objc.RegisterName("creationDate"))
+	if dateObj == 0 {
+		return time.Now().Unix()
+	}
+	sec := objc.Send[float64](dateObj, objc.RegisterName("timeIntervalSince1970"))
+	if sec > 100000 {
+		return int64(sec)
+	}
+	return time.Now().Unix()
+}
+
 func loadRecentPhotosPlatform(cacheDir string, limit int) []recentPhotoItem {
 	if limit <= 0 || cacheDir == "" {
 		return nil
@@ -116,7 +202,7 @@ func loadRecentPhotosPlatform(cacheDir string, limit int) []recentPhotoItem {
 		if libCls == 0 || assetCls == 0 || optsCls == 0 || sortCls == 0 || mgrCls == 0 || reqOptCls == 0 {
 			return
 		}
-		// Never prompt cold on startup: only populate the strip when the user has already granted access.
+		// Never prompt cold on startup: only populate the strip when the user has granted full or limited access.
 		status := objc.Send[int64](objc.ID(libCls), objc.RegisterName("authorizationStatusForAccessLevel:"), phAccessLevelReadWrite)
 		if status != phAuthAuthorized && status != phAuthLimited {
 			return
@@ -162,6 +248,7 @@ func loadRecentPhotosPlatform(cacheDir string, limit int) []recentPhotoItem {
 				if localID == "" {
 					return
 				}
+				realName := primaryAssetFilename(asset, fmt.Sprintf("IMG_%d.HEIC", i+1))
 				var thumb string
 				cb := apple.NewBlock(func(_ objc.Block, dataObj, _ objc.ID, _ int64, _ objc.ID) {
 					if dataObj == 0 {
@@ -181,7 +268,7 @@ func loadRecentPhotosPlatform(cacheDir string, limit int) []recentPhotoItem {
 				items = append(items, recentPhotoItem{
 					ID:        localID,
 					ThumbPath: thumb,
-					Name:      fmt.Sprintf("IMG_%d.HEIC", i+1),
+					Name:      realName,
 				})
 			})
 		}
@@ -213,6 +300,7 @@ func exportRecentPhotoByID(localID, tempDir string) []pickedMediaFile {
 			return
 		}
 		asset := fetchRes.Send(objc.RegisterName("objectAtIndex:"), uint(0))
+		captureUnix := assetCreationUnix(asset)
 		resources := objc.ID(resCls).Send(objc.RegisterName("assetResourcesForAsset:"), asset)
 		count := objc.Send[uint](resources, objc.RegisterName("count"))
 		if count == 0 {
@@ -294,7 +382,7 @@ func exportRecentPhotoByID(localID, tempDir string) []pickedMediaFile {
 				Name:    filepath.Base(dst),
 				MIME:    airpipe.GuessMIME(dst),
 				Size:    st.Size(),
-				ModUnix: time.Now().Unix(),
+				ModUnix: captureUnix,
 				Cleanup: cleanup,
 			}, true
 		}

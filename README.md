@@ -61,7 +61,6 @@ Available builds in `v1.0.0`:
 - Linux x64 (`airsend-1.0.0-linux-x64.deb`, `airsend-1.0.0-linux-x64.AppImage`, `airsend-1.0.0-linux-x64.pkg.tar.gz`)
 - Android arm64 (`airsend-1.0.0-android-arm64.apk`)
 - iOS (`airsend-1.0.0-ios.ipa`, unsigned, sideload with your own signing identity)
-- Web (`airsend-1.0.0-web.zip`)
 
 ## How AirPipe v3 works
 
@@ -102,8 +101,8 @@ Requires Go (`1.27.5` in `go.mod`). Run commands from the repository root:
 ```sh
 go tool nsgo i18n
 go tool nsgo test -v . ./internal/airpipe
-go tool nsgo check -target macos_arm64,ios,android_arm64,windows_x64,linux_x64,web
-go tool nsgo build -target macos_arm64,android_arm64,ios,web -installers=false
+go tool nsgo check -target macos_arm64,ios,android_arm64,windows_x64,linux_x64
+go tool nsgo build -target macos_arm64,android_arm64,ios -installers=false
 ```
 
 To build the Android host APK with the optional accessibility service (requires Android SDK, build-tools, and JDK):

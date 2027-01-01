@@ -115,6 +115,7 @@ trustBtn: Trust
 ignoreBtn: Ignore
 untrustBtn: Remove
 trustNewPeerTitle: "New device {peer}"
+trustManualPeerTitle: "Trust {peer} for instant transfers"
 trustedDevicesLabel: Trusted devices
 requireTrustLabel: Only receive from trusted devices
 trustedDirectSendLabel: Direct send & clipboard sync with trusted devices
@@ -180,6 +181,19 @@ waitingPeerAccept: "Waiting for {peer}…"
 peerTrustedBadge: Trusted
 peerNearbyBadge: Nearby
 errPeerDeclined: Receiver declined transfer
+grantRecentPhotosBtn: Show Recent Photos
+sendFolderBtn: Choose Folder
+mobileFolderBtn: Folder
+composeTextBtn: Text
+desktopDeckHint: "Drop files or folders · {shortcut}"
+desktopTextPlaceholder: "Type text (Enter to send, Shift+Enter for new line)…"
+saveVideoBtn: Save Video
+savedVideoToast: Saved to Photos
+clipAutoWriteLabel: Write incoming text to clipboard
+runAtStartupLabel: Run at startup
+backBtn: Back
+searchBtn: Search
+feedSearchEmpty: No matching transfers
 NSLocalNetworkUsageDescription: Finds nearby devices on the same Wi-Fi or personal hotspot to transfer files and clipboard content directly.
 NSPhotoLibraryUsageDescription: Displays your most recent photos inside AirSend so you can send them to nearby devices with one tap.
 NSPhotoLibraryAddUsageDescription: Saves received photos, videos, and Live Photos to your Photo Library.

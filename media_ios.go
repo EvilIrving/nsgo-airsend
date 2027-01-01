@@ -1070,9 +1070,19 @@ func injectLivePhotoContentIdentifier(srcPhotoPath, srcVideoPath string) (outPho
 		return "", "", func() {}, false
 	}
 
-	// 2. Remux companion video into QuickTime .mov via AVAssetExportPresetPassthrough (zero video transcoding)
-	// while injecting QuickTime mdta com.apple.quicktime.content.identifier = uuid.
-	srcVidURL := objc.ID(urlCls).Send(objc.RegisterName("fileURLWithPath:"), nsStr(srcVideoPath))
+	// 2. Normalize Android `hev1` HEVC sample entries to Apple-required `hvc1` when needed,
+	// remux companion video into QuickTime .mov via AVAssetExportPresetPassthrough (zero video transcoding)
+	// with QuickTime mdta com.apple.quicktime.content.identifier = uuid, and inject the mandatory
+	// `com.apple.quicktime.still-image-time` timed metadata track so PhotoKit never rejects with 3302.
+	inputVidPath := srcVideoPath
+	if rawVid, rerr := os.ReadFile(srcVideoPath); rerr == nil && len(rawVid) > 32 {
+		fixedVid := airpipe.RewriteHEV1ToHVC1InPlace(rawVid)
+		normVidPath := filepath.Join(tmpDir, "norm_input.mp4")
+		if os.WriteFile(normVidPath, fixedVid, 0o600) == nil {
+			inputVidPath = normVidPath
+		}
+	}
+	srcVidURL := objc.ID(urlCls).Send(objc.RegisterName("fileURLWithPath:"), nsStr(inputVidPath))
 	asset := objc.ID(assetCls).Send(objc.RegisterName("assetWithURL:"), srcVidURL)
 	if asset == 0 {
 		cleanFn()
@@ -1137,6 +1147,11 @@ func injectLivePhotoContentIdentifier(srcPhotoPath, srcVideoPath string) (outPho
 	if st, err := os.Stat(dstVideoPath); err != nil || !st.Mode().IsRegular() || st.Size() == 0 {
 		cleanFn()
 		return "", "", func() {}, false
+	}
+	if movBytes, rerr := os.ReadFile(dstVideoPath); rerr == nil {
+		if withStillTime, injOK := airpipe.InjectQuickTimeStillImageTimeTrack(movBytes); injOK {
+			_ = os.WriteFile(dstVideoPath, withStillTime, 0o600)
+		}
 	}
 	return dstPhotoPath, dstVideoPath, cleanFn, true
 }

@@ -808,9 +808,24 @@ func TestDesktopPortalEdgeHitAndPlatformDock(t *testing.T) {
 		t.Fatal("expected Windows top tab-bar area to not trigger portal")
 	}
 
-	// Hysteresis & dwell guard: accidental sweep or tiny jitter must never pop the portal.
+	// Hysteresis & dwell guard: accidental sweep, tiny jitter, or unsupported OS raw drag must never pop the portal.
+	origDragInspect := inspectDragPasteboard
+	defer func() { inspectDragPasteboard = origDragInspect }()
+
+	// Unsupported OS drag pasteboard (Windows/Linux raw pointer drag, e.g. scrollbar drag) never pops portal automatically.
+	inspectDragPasteboard = func() (bool, int64, bool) { return false, 0, false }
+	var winIntent portalEdgeIntent
+	winIntent.Feed(core.OSWindows, core.PointerEvent{Kind: core.PointerDown, Point: core.Point{X: 1200, Y: 450}, Time: 0}, mons)
+	winIntent.Feed(core.OSWindows, core.PointerEvent{Kind: core.PointerDrag, Point: core.Point{X: 1438, Y: 450}, Time: 50 * time.Millisecond}, mons)
+	if winIntent.Feed(core.OSWindows, core.PointerEvent{Kind: core.PointerDrag, Point: core.Point{X: 1438, Y: 450}, Time: 400 * time.Millisecond}, mons) {
+		t.Fatal("raw pointer drag without OS drag-pasteboard verification must not pop edge portal")
+	}
+
+	var dragSeq int64 = 1
+	inspectDragPasteboard = func() (bool, int64, bool) { return true, dragSeq, true }
 	var intent portalEdgeIntent
 	intent.Feed(core.OSMacOS, core.PointerEvent{Kind: core.PointerDown, Point: core.Point{X: 720, Y: 200}, Time: 100 * time.Millisecond}, mons)
+	dragSeq = 2
 	// Tiny jitter near top does not satisfy drag distance.
 	if intent.Feed(core.OSMacOS, core.PointerEvent{Kind: core.PointerDrag, Point: core.Point{X: 720, Y: 185}, Time: 250 * time.Millisecond}, mons) {
 		t.Fatal("short drag must not trigger portal")

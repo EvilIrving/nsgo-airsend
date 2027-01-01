@@ -111,29 +111,39 @@ func (a *airApp) routePublish(d airpipe.PublishDraft) {
 	if mode == "" {
 		mode = "auto"
 	}
+	pp := a.publishByID(id)
+	hasMedia := pp != nil && len(pp.files) > 0
 	if mode == "auto" || mode == "scheme" {
-		if u := airpipe.PlanPublish(d).OpenURL; u != "" {
-			a.cx.OpenURL(u, func(opened bool) {
-				if opened {
-					a.finishPublish(id, airpipe.PublishAck{Status: airpipe.PublishLaunched, Via: "scheme"})
-					return
-				}
-				clipboardOnly()
-			})
-			return
+		// On Android, when media files accompany an X or Threads draft in "auto" mode,
+		// prefer native Android share/fill with the attached media instead of opening a
+		// text-only web intent URL that discards the staged images/videos.
+		if !(mode == "auto" && hasMedia && a.cx.Env().OS() == core.OSAndroid && (d.Target == "threads" || d.Target == "x")) {
+			if u := airpipe.PlanPublish(d).OpenURL; u != "" {
+				a.cx.OpenURL(u, func(opened bool) {
+					if opened {
+						a.finishPublish(id, airpipe.PublishAck{Status: airpipe.PublishLaunched, Via: "scheme"})
+						return
+					}
+					clipboardOnly()
+				})
+				return
+			}
 		}
 		if mode == "scheme" {
 			clipboardOnly()
 			return
 		}
 	}
-	pp := a.publishByID(id)
 	if a.cx.Env().OS() != core.OSAndroid || pp == nil {
 		clipboardOnly()
 		return
 	}
 	if core.Untracked(a.cx, a.cx.Env().Lifecycle) == core.LifecycleActive {
-		a.openDraft(pp)
+		if mode == "share" {
+			a.shareDraft(pp)
+		} else {
+			a.openDraft(pp)
+		}
 		return
 	}
 	mobile.OverlayPermission(a.cx, func(p core.OverlayPermission) {
@@ -147,9 +157,13 @@ func (a *airApp) routePublish(d airpipe.PublishDraft) {
 	})
 }
 
-// openDraft prefers the host's accessibility fill on Android, falling back to
-// the system share sheet.
+// openDraft prefers the host's accessibility fill on Android (unless mode=="share"),
+// falling back to the system share sheet.
 func (a *airApp) openDraft(pp *pendingPublish) {
+	if pp != nil && pp.req.Draft.Mode == "share" {
+		a.shareDraft(pp)
+		return
+	}
 	if a.fillViaHost(pp) {
 		return
 	}
@@ -189,9 +203,8 @@ func (a *airApp) fillViaHost(pp *pendingPublish) bool {
 			a.cx.Post(func() { a.shareDraft(pp) })
 			return
 		}
-		a.cx.Post(func() {
-			a.ackPublish(d.DraftID, airpipe.PublishAck{Status: airpipe.PublishPendingTap, Via: "a11y"})
-		})
+		// Leave pp.acked false until onPublishFillResult (or the timeout timer) reports
+		// the actual accessibility fill outcome back to the waiting CLI / sender!
 	})
 	return true
 }
@@ -237,14 +250,26 @@ func (a *airApp) publishContentURIs(pp *pendingPublish) []string {
 		return nil
 	}
 	base := a.cx.DataDir()
+	if base == "" {
+		return nil
+	}
 	var out []string
 	for _, p := range pp.files {
 		rel, err := filepath.Rel(base, p)
 		if err != nil || strings.HasPrefix(rel, "..") {
 			continue
 		}
-		name := filepath.Base(p)
-		out = append(out, "content://work.onecat.airsend.nsgo.files/0/"+url.PathEscape(rel)+"/"+url.PathEscape(name)+"?type="+url.QueryEscape(airpipe.GuessMIME(p)))
+		relSlash := filepath.ToSlash(rel)
+		if a.cx.Env().OS() == core.OSAndroid {
+			// NSGo's Android FileProvider slot 0 is rooted at context.getDataDir(),
+			// one directory above context.getFilesDir() (a.cx.DataDir()).
+			relSlash = "files/" + relSlash
+		}
+		segs := strings.Split(relSlash, "/")
+		for i, seg := range segs {
+			segs[i] = url.PathEscape(seg)
+		}
+		out = append(out, "content://work.onecat.airsend.nsgo.files/0/"+strings.Join(segs, "/")+"?type="+url.QueryEscape(airpipe.GuessMIME(p)))
 	}
 	return out
 }
@@ -317,6 +342,10 @@ func (a *airApp) renderPublishCard(cx *core.Scope, d airpipe.PublishDraft) core.
 						Size:    ui.SizeSmall,
 						Text:    locales.PublishOpenBtn(cx),
 						OnPress: func() {
+							if a.publishOverlay != nil {
+								a.publishOverlay.Close()
+								a.publishOverlay = nil
+							}
 							if pp := a.publishByID(d.DraftID); pp != nil {
 								a.openDraft(pp)
 							}
