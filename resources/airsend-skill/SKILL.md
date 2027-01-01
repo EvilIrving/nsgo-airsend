@@ -10,8 +10,8 @@ AirSend 在 Mac 上运行后会在本机开一个控制 socket，附带命令行
 ## 前置
 
 - Mac 端 AirSend 正在运行（菜单栏有图标）。控制 socket 默认在 `~/Library/Application Support/work.onecat.airsend/ctl.sock`，权限 `0600`，可用环境变量 `AIRSEND_SOCK` 覆盖。
-- 手机端 AirSend 已安装并在线。Android 端做自动填框还需要在系统设置里启用无障碍服务“快传”。
-- 用 `peers` 确认目标设备在线。
+- 手机端 AirSend 已安装并在线（同一 Wi-Fi、个人热点或 USB ADB 有线直连均可）。Android 端做自动填框还需要在系统设置里启用无障碍服务“快传”。
+- 用 `peers` 确认目标设备在线（返回包含 `trusted` 字段；如果手机尚未将 Mac 设为信任设备，发送时手机顶部会弹出「接收 / 信任并接收 / 拒绝」单卡，点一次「信任并接收」后后续即可免确认直达）。
 
 ## 命令行
 

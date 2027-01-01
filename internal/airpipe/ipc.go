@@ -35,6 +35,7 @@ type IPCPeer struct {
 	IP       string  `json:"ip"`
 	Port     int     `json:"port"`
 	RTTMs    float64 `json:"rttMs"`
+	Trusted  bool    `json:"trusted"`
 }
 
 type IPCResponse struct {
@@ -130,7 +131,7 @@ func (s *IPCServer) writeResp(conn net.Conn, resp IPCResponse) {
 func (s *IPCServer) dispatch(req IPCRequest) IPCResponse {
 	switch req.Op {
 	case "peers":
-		list := s.bus.TrustedPeers()
+		list := s.bus.Peers()
 		out := make([]IPCPeer, 0, len(list))
 		for _, p := range list {
 			out = append(out, IPCPeer{
@@ -141,6 +142,7 @@ func (s *IPCServer) dispatch(req IPCRequest) IPCResponse {
 				IP:       p.IP,
 				Port:     p.ListenPort,
 				RTTMs:    float64(p.RTT.Microseconds()) / 1000.0,
+				Trusted:  s.bus.IsPeerTrusted(p),
 			})
 		}
 		return IPCResponse{OK: true, Peers: out}
@@ -157,7 +159,11 @@ func (s *IPCServer) dispatch(req IPCRequest) IPCResponse {
 		if req.Quiet != nil {
 			quiet = *req.Quiet
 		}
-		ctx, cancel := context.WithTimeout(s.bus.ctx, 8*time.Second)
+		timeout := 8 * time.Second
+		if !peer.TrustsMe {
+			timeout = 65 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(s.bus.ctx, timeout)
 		defer cancel()
 		if err := s.bus.PushClipTextWait(ctx, peer.ID, req.Text, quiet); err != nil {
 			return IPCResponse{Error: err.Error(), PeerID: peer.ID.Hex(), PeerAlias: peer.Alias}
@@ -287,7 +293,7 @@ func outgoingFiles(paths []string) ([]OutgoingFile, error) {
 }
 
 func (s *IPCServer) resolvePeer(query string) (PeerInfo, error) {
-	list := s.bus.TrustedPeers()
+	list := s.bus.Peers()
 	if len(list) == 0 {
 		return PeerInfo{}, errors.New("no connected peers")
 	}
@@ -295,6 +301,10 @@ func (s *IPCServer) resolvePeer(query string) (PeerInfo, error) {
 	if q == "" {
 		if len(list) == 1 {
 			return list[0], nil
+		}
+		trusted := s.bus.TrustedPeers()
+		if len(trusted) == 1 {
+			return trusted[0], nil
 		}
 		return PeerInfo{}, fmt.Errorf("multiple peers connected (%s); specify peer", formatPeerNames(list))
 	}

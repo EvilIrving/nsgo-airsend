@@ -53,8 +53,10 @@ const (
 	FrameSmallFile    FrameType = 0x26
 	FrameSmallBatch   FrameType = 0x27
 	FrameMediaBatch   FrameType = 0x28
-	FramePublishDraft FrameType = 0x30
-	FramePublishAck   FrameType = 0x31
+	FramePublishDraft  FrameType = 0x30
+	FramePublishAck    FrameType = 0x31
+	FrameTransferOffer FrameType = 0x32
+	FrameTransferReply FrameType = 0x33
 )
 
 type StreamKind uint8
@@ -81,11 +83,12 @@ const (
 	CapSmallBatch  uint32 = 1 << 3
 	CapMediaBatch  uint32 = 1 << 4
 	CapEndpointMap uint32 = 1 << 5
-	CapPeerMesh    uint32 = 1 << 6
-	CapHelloUpdate uint32 = 1 << 7
+	CapPeerMesh      uint32 = 1 << 6
+	CapHelloUpdate   uint32 = 1 << 7
+	CapTransferOffer uint32 = 1 << 8
 )
 
-const DefaultCapabilities = CapSmallFile | CapResume | CapLargeChunk | CapSmallBatch | CapMediaBatch | CapEndpointMap | CapPeerMesh | CapHelloUpdate
+const DefaultCapabilities = CapSmallFile | CapResume | CapLargeChunk | CapSmallBatch | CapMediaBatch | CapEndpointMap | CapPeerMesh | CapHelloUpdate | CapTransferOffer
 
 type pooledSlice struct {
 	buf  []byte
@@ -205,15 +208,17 @@ type HelloPayload struct {
 	Model      string   `json:"model"`
 	Platform   string   `json:"platform"`
 	ListenPort int      `json:"port"`
-	Endpoints  []string `json:"endpoints,omitempty"` // v3: self physical LAN + overlay/Tailnet/ULA "host:port" addresses
+	Endpoints  []string `json:"endpoints,omitempty"`  // v3: self physical LAN + overlay/Tailnet/ULA "host:port" addresses
+	TrustsPeer *bool    `json:"trustsPeer,omitempty"` // v3.1: whether sender currently trusts receiver (enables single-side trust request)
 }
 
-// HelloUpdatePayload carries live alias, receive-pause, or newly learned local interface endpoints
+// HelloUpdatePayload carries live alias, receive-pause, trust state, or newly learned local interface endpoints
 // over ctrlCh without tearing down or restarting the persistent TLS 1.3 tunnel (AirPipe v3).
 type HelloUpdatePayload struct {
 	Alias      string   `json:"alias,omitempty"`
 	Endpoints  []string `json:"endpoints,omitempty"`
 	AutoAccept *bool    `json:"autoAccept,omitempty"`
+	TrustsPeer *bool    `json:"trustsPeer,omitempty"`
 }
 
 // MeshPeerHint shares encrypted peer-to-peer endpoint hints across connected AirPipe v3 nodes
@@ -225,6 +230,25 @@ type MeshPeerHint struct {
 
 type PeerMeshPayload struct {
 	Peers []MeshPeerHint `json:"peers"`
+}
+
+// TransferOfferPayload asks an untrusted receiver for one-tap confirmation before
+// streaming bytes or touching clipboard/disk. Trusted peers skip this round-trip (0-RTT).
+type TransferOfferPayload struct {
+	OfferID   string `json:"offerId"`
+	Kind      string `json:"kind"` // "text", "files", "photos", "image"
+	Count     int    `json:"count"`
+	TotalSize int64  `json:"totalSize,omitempty"`
+	Preview   string `json:"preview,omitempty"`
+}
+
+// TransferReplyPayload carries the receiver's decision on a TransferOfferPayload.
+// Setting Trust=true upgrades the sender to a trusted peer for future zero-confirm transfers.
+type TransferReplyPayload struct {
+	OfferID string `json:"offerId"`
+	Accept  bool   `json:"accept"`
+	Trust   bool   `json:"trust,omitempty"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 type StreamMeta struct {

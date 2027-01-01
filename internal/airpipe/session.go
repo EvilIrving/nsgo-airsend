@@ -29,15 +29,17 @@ const (
 )
 
 type PeerInfo struct {
-	ID         NodeID
-	Alias      string
-	Model      string
-	Platform   string
-	IP         string
-	ListenPort int
-	Proto      int
-	RTT        time.Duration
-	Connected  time.Time
+	ID           NodeID
+	Alias        string
+	Model        string
+	Platform     string
+	IP           string
+	ListenPort   int
+	Proto        int
+	RTT          time.Duration
+	Connected    time.Time
+	HasTrustInfo bool
+	TrustsMe     bool
 }
 
 type ReceivedFile struct {
@@ -87,6 +89,7 @@ type sessionCallbacks struct {
 	onFileDone       func(PeerInfo, ReceivedFile)
 	onBatchDone      func(PeerInfo, []ReceivedFile)
 	onPublish        func(PeerInfo, PublishRequest)
+	onTransferOffer  func(PeerInfo, TransferOfferPayload, func(accept, trust bool, reason string))
 	onClosed         func(*PeerSession)
 }
 
@@ -133,6 +136,7 @@ type PeerSession struct {
 	nextStreamID   atomic.Uint32
 	retiring       atomic.Bool
 	pendingCommits atomic.Int32
+	grantUntilNano atomic.Int64
 
 	// Three-tier priority queues:
 	// 1. ctrlCh (PING/PONG, CLIP_TEXT, ACK, ABORT, RESUME, PUBLISH) — immediate preemption
@@ -153,6 +157,7 @@ type PeerSession struct {
 	ackWait    map[uint32]chan StreamAck
 	resumeWait map[uint32]chan StreamResume
 	pubAckWait map[uint32]chan PublishAck
+	offerWait  map[string]chan TransferReplyPayload
 	pubMedia   map[string]string
 }
 
@@ -180,6 +185,7 @@ func newPeerSession(selfID, id NodeID, wireVer uint8, hello HelloPayload, ip str
 		ackWait:    map[uint32]chan StreamAck{},
 		resumeWait: map[uint32]chan StreamResume{},
 		pubAckWait: map[uint32]chan PublishAck{},
+		offerWait:  map[string]chan TransferReplyPayload{},
 		pubMedia:   map[string]string{},
 	}
 	s.lastRecvNano.Store(now.UnixNano())
@@ -212,6 +218,33 @@ func (s *PeerSession) supportsPeerMesh() bool {
 
 func (s *PeerSession) supportsHelloUpdate() bool {
 	return s.hello.Caps&CapHelloUpdate != 0
+}
+
+func (s *PeerSession) supportsTransferOffer() bool {
+	return s.hello.Caps&CapTransferOffer != 0
+}
+
+func (s *PeerSession) GrantTransferWindow(d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	until := time.Now().Add(d).UnixNano()
+	for {
+		cur := s.grantUntilNano.Load()
+		if cur >= until {
+			return
+		}
+		if s.grantUntilNano.CompareAndSwap(cur, until) {
+			return
+		}
+	}
+}
+
+func (s *PeerSession) hasTransferGrant() bool {
+	if s.grantUntilNano.Load() > time.Now().UnixNano() {
+		return true
+	}
+	return false
 }
 
 func (s *PeerSession) chunkSize() int {
@@ -254,16 +287,20 @@ func (s *PeerSession) Info() PeerInfo {
 	if h.Proto > proto {
 		proto = h.Proto
 	}
+	hasTrust := h.TrustsPeer != nil
+	trustsMe := hasTrust && *h.TrustsPeer
 	return PeerInfo{
-		ID:         s.id,
-		Alias:      h.Alias,
-		Model:      h.Model,
-		Platform:   h.Platform,
-		IP:         s.ip,
-		ListenPort: h.ListenPort,
-		Proto:      proto,
-		RTT:        time.Duration(s.rttMicros.Load()) * time.Microsecond,
-		Connected:  s.connected,
+		ID:           s.id,
+		Alias:        h.Alias,
+		Model:        h.Model,
+		Platform:     h.Platform,
+		IP:           s.ip,
+		ListenPort:   h.ListenPort,
+		Proto:        proto,
+		RTT:          time.Duration(s.rttMicros.Load()) * time.Microsecond,
+		Connected:    s.connected,
+		HasTrustInfo: hasTrust,
+		TrustsMe:     trustsMe,
 	}
 }
 
@@ -324,7 +361,7 @@ func (s *PeerSession) HasActiveTransfers() bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.inStreams) > 0 || len(s.ackWait) > 0 || len(s.resumeWait) > 0 || len(s.pubAckWait) > 0 || len(s.pubMedia) > 0
+	return len(s.inStreams) > 0 || len(s.ackWait) > 0 || len(s.resumeWait) > 0 || len(s.pubAckWait) > 0 || len(s.offerWait) > 0 || len(s.pubMedia) > 0
 }
 
 // RetireWhenIdle keeps a replaced lower-tier session alive just long enough for any
@@ -379,6 +416,10 @@ func (s *PeerSession) Close() {
 		for id, ch := range s.pubAckWait {
 			close(ch)
 			delete(s.pubAckWait, id)
+		}
+		for id, ch := range s.offerWait {
+			close(ch)
+			delete(s.offerWait, id)
 		}
 		s.mu.Unlock()
 
@@ -604,6 +645,13 @@ func (s *PeerSession) dispatchFrame(f Frame) {
 			if len(upd.Endpoints) > 0 {
 				s.hello.Endpoints = upd.Endpoints
 			}
+			if upd.TrustsPeer != nil {
+				v := *upd.TrustsPeer
+				if s.hello.TrustsPeer == nil || *s.hello.TrustsPeer != v {
+					s.hello.TrustsPeer = &v
+					changed = true
+				}
+			}
 			s.mu.Unlock()
 			if s.cb.onHelloUpdate != nil {
 				s.cb.onHelloUpdate(s, upd)
@@ -698,6 +746,20 @@ func (s *PeerSession) dispatchFrame(f Frame) {
 			s.mu.Unlock()
 			if ch != nil {
 				ch <- ack
+				close(ch)
+			}
+		}
+	case FrameTransferOffer:
+		s.handleTransferOffer(f)
+	case FrameTransferReply:
+		var reply TransferReplyPayload
+		if json.Unmarshal(f.Payload, &reply) == nil {
+			s.mu.Lock()
+			ch := s.offerWait[reply.OfferID]
+			delete(s.offerWait, reply.OfferID)
+			s.mu.Unlock()
+			if ch != nil {
+				ch <- reply
 				close(ch)
 			}
 		}
@@ -873,10 +935,117 @@ func (s *PeerSession) acceptsIncoming() (bool, string) {
 	if s.cb.autoAccept != nil && !s.cb.autoAccept() {
 		return false, "auto-receive paused"
 	}
-	if s.cb.canAcceptPeer != nil && !s.cb.canAcceptPeer(s.Info()) {
+	if s.cb.canAcceptPeer != nil && !s.cb.canAcceptPeer(s.Info()) && !s.hasTransferGrant() {
 		return false, "peer not trusted"
 	}
 	return true, ""
+}
+
+func (s *PeerSession) replyTransferOffer(reply TransferReplyPayload) {
+	select {
+	case <-s.done:
+	case s.ctrlCh <- Frame{Type: FrameTransferReply, Payload: mustJSON(reply)}:
+	default:
+	}
+}
+
+func (s *PeerSession) handleTransferOffer(f Frame) {
+	var offer TransferOfferPayload
+	if err := json.Unmarshal(f.Payload, &offer); err != nil || offer.OfferID == "" {
+		return
+	}
+	if s.cb.autoAccept != nil && !s.cb.autoAccept() {
+		s.replyTransferOffer(TransferReplyPayload{OfferID: offer.OfferID, Accept: false, Reason: "auto-receive paused"})
+		return
+	}
+	if s.cb.canAcceptPeer == nil || s.cb.canAcceptPeer(s.Info()) {
+		s.replyTransferOffer(TransferReplyPayload{OfferID: offer.OfferID, Accept: true, Trust: true})
+		return
+	}
+	if s.cb.onTransferOffer == nil {
+		s.replyTransferOffer(TransferReplyPayload{OfferID: offer.OfferID, Accept: false, Reason: "peer not trusted"})
+		return
+	}
+	var once sync.Once
+	replyFn := func(accept, trust bool, reason string) {
+		once.Do(func() {
+			if accept {
+				s.GrantTransferWindow(2 * time.Minute)
+			}
+			s.replyTransferOffer(TransferReplyPayload{
+				OfferID: offer.OfferID,
+				Accept:  accept,
+				Trust:   trust,
+				Reason:  reason,
+			})
+		})
+	}
+	s.cb.onTransferOffer(s.Info(), offer, replyFn)
+}
+
+func (s *PeerSession) RequestTransferOffer(ctx context.Context, offer TransferOfferPayload) (TransferReplyPayload, error) {
+	info := s.Info()
+	if !info.HasTrustInfo || info.TrustsMe {
+		return TransferReplyPayload{OfferID: offer.OfferID, Accept: true, Trust: info.TrustsMe}, nil
+	}
+	if !s.supportsTransferOffer() {
+		return TransferReplyPayload{OfferID: offer.OfferID, Accept: true}, nil
+	}
+	if offer.OfferID == "" {
+		offer.OfferID = fmt.Sprintf("of-%d-%d", s.allocStreamID(), time.Now().UnixNano()&0xffff)
+	}
+	ch := make(chan TransferReplyPayload, 1)
+	s.mu.Lock()
+	select {
+	case <-s.done:
+		s.mu.Unlock()
+		return TransferReplyPayload{}, errors.New("airpipe: session closed")
+	default:
+	}
+	s.offerWait[offer.OfferID] = ch
+	s.mu.Unlock()
+
+	cleanup := func() {
+		s.mu.Lock()
+		delete(s.offerWait, offer.OfferID)
+		s.mu.Unlock()
+	}
+
+	frame := Frame{Type: FrameTransferOffer, Payload: mustJSON(offer)}
+	select {
+	case <-ctx.Done():
+		cleanup()
+		return TransferReplyPayload{}, ctx.Err()
+	case <-s.done:
+		cleanup()
+		return TransferReplyPayload{}, errors.New("airpipe: session closed")
+	case s.ctrlCh <- frame:
+	}
+
+	timer := time.NewTimer(60 * time.Second)
+	defer timer.Stop()
+	select {
+	case reply, ok := <-ch:
+		if !ok {
+			return TransferReplyPayload{}, errors.New("airpipe: connection closed while waiting for acceptance")
+		}
+		if reply.Accept && reply.Trust {
+			s.mu.Lock()
+			t := true
+			s.hello.TrustsPeer = &t
+			s.mu.Unlock()
+		}
+		return reply, nil
+	case <-timer.C:
+		cleanup()
+		return TransferReplyPayload{}, errors.New("airpipe: timed out waiting for peer acceptance")
+	case <-ctx.Done():
+		cleanup()
+		return TransferReplyPayload{}, ctx.Err()
+	case <-s.done:
+		cleanup()
+		return TransferReplyPayload{}, errors.New("airpipe: session closed")
+	}
 }
 
 func (s *PeerSession) handleSmallFile(f Frame) {

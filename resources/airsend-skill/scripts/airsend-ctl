@@ -85,7 +85,7 @@ def main() -> int:
         res = rpc(
             {"op": "send_text", "peer": args.peer, "text": text, "quiet": not args.notify},
             sock_path,
-            timeout=15.0,
+            timeout=70.0,
         )
     elif args.cmd == "photos":
         abs_paths = [str(Path(p).expanduser().resolve()) for p in args.paths]

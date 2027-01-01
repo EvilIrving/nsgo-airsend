@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
@@ -45,6 +46,8 @@ type BusConfig struct {
 	PublishDir           func() string // private staging for draft media; falls back to ReceiveDir
 	AutoAccept           func() bool
 	CanAcceptPeer        func(peer PeerInfo) bool
+	IsTrustedPeer        func(peer PeerInfo) bool
+	TrustsPeer           func(peerID NodeID) bool
 	BatchSubdirThreshold int // when > 1, auto-groups >= N loose top-level incoming files into "<Peer> YYYY-MM-DD HH.MM.SS/"
 	DisableRadar         bool
 	KnownEndpoints       []string // persisted "ip:port" hints for instant <5ms reconnect
@@ -62,6 +65,9 @@ type BusConfig struct {
 	OnFileReceived   func(PeerInfo, ReceivedFile)
 	OnBatchReceived  func(PeerInfo, []ReceivedFile) // optional coalesced callback for FrameSmallBatch; falls back to OnFileReceived per file
 	OnPublish        func(PeerInfo, PublishRequest)
+	OnTransferOffer  func(PeerInfo, TransferOfferPayload, func(accept, trust bool, reason string))
+	OnOfferWaiting   func(PeerInfo, TransferOfferPayload)
+	OnOfferResolved  func(PeerInfo, TransferOfferPayload)
 }
 
 type Bus struct {
@@ -385,6 +391,11 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 	}
 
 	// Simultaneous full-duplex HELLO exchange inside mutual-TLS 1.3 encrypted tunnel
+	var trustsPeerPtr *bool
+	if b.cfg.TrustsPeer != nil {
+		v := b.cfg.TrustsPeer(peerID)
+		trustsPeerPtr = &v
+	}
 	myHello := HelloPayload{
 		Proto:      ProtocolVersion,
 		Caps:       caps,
@@ -394,6 +405,7 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 		Platform:   b.cfg.Platform,
 		ListenPort: b.Port(),
 		Endpoints:  selfEps,
+		TrustsPeer: trustsPeerPtr,
 	}
 	helloPayload := padJSONPayload(mustJSON(myHello))
 	_ = tlsConn.SetDeadline(time.Now().Add(4 * time.Second))
@@ -436,6 +448,7 @@ func (b *Bus) handshakeAndAdmit(tlsConn *tls.Conn, outbound bool) {
 		lowPower:         b.LowPowerMode,
 		onFilesRelocated: b.cfg.OnFilesRelocated,
 		onPublish:        b.cfg.OnPublish,
+		onTransferOffer:  b.cfg.OnTransferOffer,
 		onRTT:            b.emitPeers,
 		onHelloUpdate: func(ps *PeerSession, upd HelloUpdatePayload) {
 			b.ingestPeerEndpoints(ps.ip, ps.Info().ListenPort, upd.Endpoints)
@@ -669,7 +682,12 @@ func (b *Bus) NotifyHelloUpdate() {
 	}
 	b.mu.Unlock()
 	for _, s := range list {
-		s.SendHelloUpdate(upd)
+		perPeerUpd := upd
+		if b.cfg.TrustsPeer != nil {
+			v := b.cfg.TrustsPeer(s.id)
+			perPeerUpd.TrustsPeer = &v
+		}
+		s.SendHelloUpdate(perPeerUpd)
 	}
 }
 
@@ -952,26 +970,101 @@ func (b *Bus) TrustedPeers() []PeerInfo {
 	return out
 }
 
+func (b *Bus) IsPeerTrusted(p PeerInfo) bool {
+	if b.cfg.IsTrustedPeer != nil {
+		return b.cfg.IsTrustedPeer(p)
+	}
+	if b.cfg.CanAcceptPeer != nil {
+		return b.cfg.CanAcceptPeer(p)
+	}
+	return true
+}
+
 func (b *Bus) targetSessions(target NodeID) []*PeerSession {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !target.IsZero() {
 		if s := b.sessions[target]; s != nil {
-			if b.cfg.CanAcceptPeer != nil && !b.cfg.CanAcceptPeer(s.Info()) {
-				return nil
-			}
 			return []*PeerSession{s}
 		}
 		return nil
 	}
 	out := make([]*PeerSession, 0, len(b.sessions))
 	for _, s := range b.sessions {
-		if b.cfg.CanAcceptPeer != nil && !b.cfg.CanAcceptPeer(s.Info()) {
+		info := s.Info()
+		if b.cfg.CanAcceptPeer != nil && !b.cfg.CanAcceptPeer(info) {
+			continue
+		}
+		if b.cfg.IsTrustedPeer != nil && !b.cfg.IsTrustedPeer(info) {
 			continue
 		}
 		out = append(out, s)
 	}
 	return out
+}
+
+func clipOfferPreview(text string) string {
+	s := strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(text, "\r", " "), "\n", " "))
+	r := []rune(s)
+	if len(r) > 72 {
+		return string(r[:72]) + "…"
+	}
+	return s
+}
+
+func buildFilesOffer(files []OutgoingFile) TransferOfferPayload {
+	var total int64
+	allMedia := len(files) > 0
+	for _, f := range files {
+		if f.Size > 0 {
+			total += f.Size
+		}
+		if !f.Gallery && !strings.HasPrefix(f.MIME, "image/") && !strings.HasPrefix(f.MIME, "video/") {
+			allMedia = false
+		}
+	}
+	kind := "files"
+	if allMedia {
+		kind = "photos"
+	}
+	preview := ""
+	if len(files) > 0 {
+		preview = filepath.Base(files[0].Name)
+	}
+	return TransferOfferPayload{
+		Kind:      kind,
+		Count:     len(files),
+		TotalSize: total,
+		Preview:   preview,
+	}
+}
+
+func (b *Bus) ensureTransferAccepted(ctx context.Context, s *PeerSession, offer TransferOfferPayload) error {
+	if s == nil || !s.supportsTransferOffer() {
+		return nil
+	}
+	info := s.Info()
+	if !info.HasTrustInfo || info.TrustsMe {
+		return nil
+	}
+	if b.cfg.OnOfferWaiting != nil {
+		b.cfg.OnOfferWaiting(info, offer)
+	}
+	reply, err := s.RequestTransferOffer(ctx, offer)
+	if b.cfg.OnOfferResolved != nil {
+		b.cfg.OnOfferResolved(info, offer)
+	}
+	if err != nil {
+		return err
+	}
+	if !reply.Accept {
+		reason := strings.TrimSpace(reply.Reason)
+		if reason == "" {
+			reason = "peer declined transfer"
+		}
+		return fmt.Errorf("airpipe: %s", reason)
+	}
+	return nil
 }
 
 func (b *Bus) waitForPeerSession(ctx context.Context, peerID NodeID, maxWait time.Duration) *PeerSession {
@@ -1077,6 +1170,19 @@ func (b *Bus) PushClipText(ctx context.Context, target NodeID, text string, auto
 	}
 	var firstErr error
 	for _, s := range targets {
+		if !autoSync && !target.IsZero() {
+			if err := b.ensureTransferAccepted(ctx, s, TransferOfferPayload{
+				Kind:      "text",
+				Count:     1,
+				TotalSize: int64(len(text)),
+				Preview:   clipOfferPreview(text),
+			}); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+		}
 		if err := s.SendClipText(ctx, text); err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -1094,6 +1200,19 @@ func (b *Bus) PushClipTextWait(ctx context.Context, target NodeID, text string, 
 	}
 	var firstErr error
 	for _, s := range targets {
+		if !target.IsZero() {
+			if err := b.ensureTransferAccepted(ctx, s, TransferOfferPayload{
+				Kind:      "text",
+				Count:     1,
+				TotalSize: int64(len(text)),
+				Preview:   clipOfferPreview(text),
+			}); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+		}
 		if err := s.SendClipTextWait(ctx, text, quiet); err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -1118,6 +1237,19 @@ func (b *Bus) PushClipImage(ctx context.Context, target NodeID, pngData []byte, 
 	}
 	var firstErr error
 	for _, s := range targets {
+		if !autoSync && !target.IsZero() {
+			if err := b.ensureTransferAccepted(ctx, s, TransferOfferPayload{
+				Kind:      "image",
+				Count:     1,
+				TotalSize: int64(len(pngData)),
+				Preview:   "clipboard.png",
+			}); err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+		}
 		if _, err := s.SendStream(ctx, meta, 0, bytes.NewReader(pngData), nil); err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -1457,6 +1589,11 @@ func (b *Bus) SendFilesAck(ctx context.Context, target NodeID, files []OutgoingF
 	for _, initialSess := range targets {
 		s := initialSess
 		peerID := s.id
+		if !target.IsZero() && len(files) > 0 {
+			if err := b.ensureTransferAccepted(ctx, s, buildFilesOffer(files)); err != nil {
+				return saved, err
+			}
+		}
 		isDesktopPeer := strings.EqualFold(s.hello.Platform, "macOS") ||
 			strings.EqualFold(s.hello.Platform, "Windows") ||
 			strings.EqualFold(s.hello.Platform, "Linux")
