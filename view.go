@@ -346,13 +346,12 @@ func (a *airApp) renderSurface(cx *core.Scope, compactPanel bool) core.Node {
 		// Allow Cmd+V / Ctrl+V anywhere outside focused text inputs to paste & send files, images, or text.
 		cx.OnKey("mod+v", a.manualPushClipboard)
 		cx.OnKey("mod+q", a.quitApp)
-		cx.OnKey("escape", func() {
+		cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() {
 			switch {
 			case a.settingsOpen.GetUntracked():
 				a.settingsOpen.Set(false)
-			case a.composerOpen.GetUntracked():
-				a.setDraftText("")
-				a.composerOpen.Set(false)
+			case a.isWritingUntracked():
+				a.closeTextComposer(true)
 			case a.feedSearchOpen.GetUntracked() || a.feedSearch.GetUntracked() != "":
 				a.feedSearch.Set("")
 				a.feedSearchOpen.Set(false)
@@ -360,7 +359,7 @@ func (a *airApp) renderSurface(cx *core.Scope, compactPanel bool) core.Node {
 		})
 		if desktop.CanQuickLook(cx) {
 			cx.OnKey("space", func() {
-				if a.settingsOpen.GetUntracked() || a.composerOpen.GetUntracked() || a.feedSearchOpen.GetUntracked() {
+				if a.settingsOpen.GetUntracked() || a.isWritingUntracked() || a.feedSearchOpen.GetUntracked() {
 					return
 				}
 				for _, it := range a.feed.GetUntracked() {
@@ -1811,303 +1810,412 @@ func (a *airApp) renderMobileBottomDock(cx *core.Scope, m uiMetrics) core.Node {
 		return a.renderRecentPhotosStrip(cx, m)
 	})
 
-	composerBar := core.Dynamic(func(cx *core.Scope) core.Node {
-		if isWriting() {
-			// Exact vertical alignment: 1-line ui.Input box is 1pt border + 7pt top + 20pt line + 7pt bottom + 1pt border = 36pt,
-			// matching the 36pt outer flex slot of both [✕] and [↑] (centerline = 20.0pt in dock coordinates).
-			const slotH = core.Points(36)
-			slotBleed := -(m.iconBtnSz - slotH) / 2
-			return core.View{
-				TestID: "mobile-composer-dock",
-				Style: core.Style{
-					Direction:    core.Row,
-					AlignItems:   core.AlignEnd,
-					Gap:          4,
-					Padding:      core.Symmetric(2, 5),
-					CornerRadius: 20,
-					BorderCurve:  core.BorderCurveContinuous,
-					BorderWidth:  1,
-					Transition:   tactileTransition(cx),
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{
-						Background:  colors.Surface(),
-						BorderColor: colors.Text().Faded(0.26),
-					}
-				},
-				Children: []core.Node{
-					base.Button{
-						TestID:    "btn-close-text-composer",
-						LabelFunc: func() string { return locales.CancelBtn(cx) },
-						OnPress: func(core.PressEvent) {
-							a.haptic(core.HapticSelection)
-							a.setDraftText("")
-							a.composerOpen.Set(false)
-						},
-						Style: core.Style{
-							Width:          core.Pt(m.iconBtnSz),
-							Height:         core.Pt(m.iconBtnSz),
-							Margin:         core.Edges{Top: slotBleed, Bottom: slotBleed, Left: -4, Right: -4},
-							CornerRadius:   999,
-							AlignItems:     core.AlignCenter,
-							JustifyContent: core.JustifyCenter,
-							FlexShrink:     core.NoShrink,
-						},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{
-									Width:          core.Pt(28),
-									Height:         core.Pt(28),
-									CornerRadius:   999,
-									AlignItems:     core.AlignCenter,
-									JustifyContent: core.JustifyCenter,
-								},
-								StyleFunc: func() core.Style {
-									return core.Style{Background: colors.Text().Faded(0.06)}
-								},
-								Children: []core.Node{ui.IconOf(lucide.X, 14, colors.Muted)},
-							},
-						},
-					},
-					ui.Input{
-						TestID:          "quick-text-input",
-						Multiline:       true,
-						AutoFocus:       true,
-						SubmitBehavior:  core.SubmitBehaviorSubmit,
-						OnPaste:         a.handleComposerPaste,
-						Value:           a.draftText.Get,
-						OnChange:        a.setDraftText,
-						PlaceholderFunc: func() string { return locales.QuickTextPlaceholderMobile(cx) },
-						LabelFunc:       func() string { return locales.QuickTextPlaceholderMobile(cx) },
-						OnSubmit:        func(string) { a.submitDraftText() },
-						Style: core.Style{
-							FontSize:    14,
-							LineHeight:  20,
-							MinHeight:   core.Pt(slotH),
-							MaxHeight:   core.Pt(116),
-							Padding:     core.Symmetric(7, 4),
-							FlexGrow:    1,
-							FlexShrink:  core.Shrink(1),
-							MinWidth:    core.Pt(0),
-							Background:  core.Transparent,
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Background:  core.Transparent,
-								BorderColor: core.Transparent,
-								Color:       colors.Text(),
-							}
-						},
-					},
-					base.Button{
-						TestID:    "btn-send-text",
-						LabelFunc: func() string { return locales.SendBtn(cx) },
-						Disabled:  func() bool { return noTarget() || !hasDraft() },
-						OnPress: func(core.PressEvent) {
-							if noTarget() || !hasDraft() {
-								return
-							}
-							a.haptic(core.HapticSelection)
-							a.submitDraftText()
-						},
-						Style: core.Style{
-							Width:          core.Pt(m.iconBtnSz),
-							Height:         core.Pt(m.iconBtnSz),
-							Margin:         core.Edges{Top: slotBleed, Bottom: slotBleed, Left: -4, Right: -4},
-							CornerRadius:   999,
-							AlignItems:     core.AlignCenter,
-							JustifyContent: core.JustifyCenter,
-							FlexShrink:     core.NoShrink,
-							Transition:     expressiveTransition(cx),
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{
-								Active: &core.Style{Transform: tactilePressTransform(cx)},
-							}
-						},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{
-									Width:          core.Pt(28),
-									Height:         core.Pt(28),
-									CornerRadius:   999,
-									AlignItems:     core.AlignCenter,
-									JustifyContent: core.JustifyCenter,
-								},
-								StyleFunc: func() core.Style {
-									if noTarget() || !hasDraft() {
-										return core.Style{Background: colors.Text().Faded(0.16)}
-									}
-									return core.Style{Background: colors.Text()}
-								},
-								Children: []core.Node{
-									ui.IconOf(lucide.ArrowUp, 14, colors.Background),
-								},
-							},
-						},
-					},
-				},
-			}
+	cx.OnBackPressWith(func() bool {
+		if !a.isWritingUntracked() {
+			return false
 		}
+		a.haptic(core.HapticSelection)
+		a.closeTextComposer(true)
+		return true
+	}, core.BackOptions{
+		Takes: isWriting,
+	})
 
-		if selCount := len(a.selectedRecentIDs.Get()); selCount > 0 {
-			// In-place morph inside the exact same 38pt dock bar so the photo strip above never jumps!
-			return core.View{
-				TestID: "mobile-composer-dock",
-				Style: core.Style{
-					Direction:    core.Row,
-					AlignItems:   core.AlignCenter,
-					Height:       core.Pt(dockBarH),
-					Padding:      core.Symmetric(0, 4),
-					Gap:          4,
-					CornerRadius: 999,
-					BorderWidth:  1,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{
-						Background:  colors.Surface(),
-						BorderColor: colors.Border(),
-					}
-				},
-				Children: []core.Node{
-					base.Button{
-						TestID:    "btn-clear-selected-photos",
-						LabelFunc: func() string { return locales.CancelBtn(cx) },
-						OnPress:   func(core.PressEvent) { a.clearRecentPhotoSelection() },
+	// Persistent outer dock container ensures neither opening nor closing the composer ever wraps
+	// the matched Hero element inside a newly-inserted fading parent view.
+	composerBar := core.View{
+		TestID: "mobile-composer-dock",
+		Style: core.Style{
+			Direction:  core.Row,
+			AlignItems: core.AlignCenter,
+			Gap:        6,
+		},
+		Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if isWriting() {
+					// Exact vertical alignment: 1-line ui.Input box is 1pt border + 7pt top + 20pt line + 7pt bottom + 1pt border = 36pt,
+					// matching the 36pt outer flex slot of both [✕] and [↑] (centerline = 20.0pt in card coordinates).
+					const slotH = core.Points(36)
+					slotBleed := -(m.iconBtnSz - slotH) / 2
+					return core.View{
+						TestID:  "composer-hero-card",
+						MatchID: composerHeroShellMatchID,
 						Style: core.Style{
-							MinHeight:      core.Pt(m.btnHeight),
-							MinWidth:       core.Pt(m.btnHeight),
-							Margin:         core.Edges{Top: dockBleed, Bottom: dockBleed},
-							AlignItems:     core.AlignCenter,
-							JustifyContent: core.JustifyCenter,
-							FlexShrink:     core.NoShrink,
+							FlexGrow:     1,
+							FlexShrink:   core.Shrink(1),
+							MinWidth:     core.Pt(0),
+							Direction:    core.Row,
+							AlignItems:   core.AlignEnd,
+							Gap:          4,
+							Padding:      core.Symmetric(2, 5),
+							CornerRadius: 20,
+							BorderCurve:  core.BorderCurveContinuous,
+							BorderWidth:  1,
+							Overflow:     core.Hidden,
+							Transition:   tactileTransition(cx),
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Background:  colors.Surface(),
+								BorderColor: colors.Text().Faded(0.26),
+							}
 						},
 						Children: []core.Node{
-							core.View{
+							base.Button{
+								TestID:    "btn-close-text-composer",
+								LabelFunc: func() string { return locales.CancelBtn(cx) },
+								OnPress: func(core.PressEvent) {
+									a.haptic(core.HapticSelection)
+									a.closeTextComposer(true)
+								},
 								Style: core.Style{
-									Direction:      core.Row,
+									Width:          core.Pt(m.iconBtnSz),
+									Height:         core.Pt(m.iconBtnSz),
+									Margin:         core.Edges{Top: slotBleed, Bottom: slotBleed, Left: -4, Right: -4},
+									CornerRadius:   999,
 									AlignItems:     core.AlignCenter,
 									JustifyContent: core.JustifyCenter,
-									Gap:            3,
-									Height:         core.Pt(30),
-									Padding:        core.Symmetric(0, 11),
-									CornerRadius:   999,
+									FlexShrink:     core.NoShrink,
 								},
 								Children: []core.Node{
-									ui.IconOf(lucide.X, 13, colors.Muted),
-									core.Text{
-										ContentFunc: func() string { return locales.CancelBtn(cx) },
-										MaxLines:    1,
-										Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium},
-										StyleFunc:   ui.Colored(colors.Muted),
+									core.View{
+										Style: core.Style{
+											Width:          core.Pt(28),
+											Height:         core.Pt(28),
+											CornerRadius:   999,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyCenter,
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{Background: colors.Text().Faded(0.06)}
+										},
+										Children: []core.Node{ui.IconOf(lucide.X, 14, colors.Muted)},
+									},
+								},
+							},
+							ui.Input{
+								TestID:          "quick-text-input",
+								Multiline:       true,
+								AutoFocus:       true,
+								SubmitBehavior:  core.SubmitBehaviorSubmit,
+								OnPaste:         a.handleComposerPaste,
+								Value:           a.draftText.Get,
+								OnChange:        a.setDraftText,
+								PlaceholderFunc: func() string { return locales.QuickTextPlaceholderMobile(cx) },
+								LabelFunc:       func() string { return locales.QuickTextPlaceholderMobile(cx) },
+								OnSubmit:        func(string) { a.submitDraftText() },
+								Style: core.Style{
+									FontSize:   14,
+									LineHeight: 20,
+									MinHeight:  core.Pt(slotH),
+									MaxHeight:  core.Pt(116),
+									Padding:    core.Symmetric(7, 4),
+									FlexGrow:   1,
+									FlexShrink: core.Shrink(1),
+									MinWidth:   core.Pt(0),
+									Background: core.Transparent,
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Background:  core.Transparent,
+										BorderColor: core.Transparent,
+										Color:       colors.Text(),
+									}
+								},
+							},
+							base.Button{
+								TestID:    "btn-send-text",
+								LabelFunc: func() string { return locales.SendBtn(cx) },
+								Disabled:  func() bool { return noTarget() || !hasDraft() },
+								OnPress: func(core.PressEvent) {
+									if noTarget() || !hasDraft() {
+										return
+									}
+									a.haptic(core.HapticSelection)
+									a.submitDraftText()
+								},
+								Style: core.Style{
+									Width:          core.Pt(m.iconBtnSz),
+									Height:         core.Pt(m.iconBtnSz),
+									Margin:         core.Edges{Top: slotBleed, Bottom: slotBleed, Left: -4, Right: -4},
+									CornerRadius:   999,
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+									FlexShrink:     core.NoShrink,
+									Transition:     expressiveTransition(cx),
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{
+										Active: &core.Style{Transform: tactilePressTransform(cx)},
+									}
+								},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{
+											Width:          core.Pt(28),
+											Height:         core.Pt(28),
+											CornerRadius:   999,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyCenter,
+										},
+										StyleFunc: func() core.Style {
+											if noTarget() || !hasDraft() {
+												return core.Style{Background: colors.Text().Faded(0.16)}
+											}
+											return core.Style{Background: colors.Text()}
+										},
+										Children: []core.Node{
+											ui.IconOf(lucide.ArrowUp, 14, colors.Background),
+										},
 									},
 								},
 							},
 						},
-					},
-					base.Button{
-						TestID:    "btn-send-selected-photos",
-						LabelFunc: func() string { return locales.SendSelectedPhotosBtn(cx, fmt.Sprintf("%d", selCount)) },
-						OnPress:   func(core.PressEvent) { a.sendSelectedRecentPhotos() },
+					}
+				}
+
+				if selCount := len(a.selectedRecentIDs.Get()); selCount > 0 {
+					// In-place morph inside the exact same 38pt dock height so the photo strip above never jumps!
+					return core.View{
 						Style: core.Style{
-							MinHeight:      core.Pt(m.btnHeight),
-							Margin:         core.Edges{Top: dockBleed, Bottom: dockBleed},
+							FlexGrow:     1,
+							FlexShrink:   core.Shrink(1),
+							MinWidth:     core.Pt(0),
+							Direction:    core.Row,
+							AlignItems:   core.AlignCenter,
+							Height:       core.Pt(dockBarH),
+							Padding:      core.Symmetric(0, 4),
+							Gap:          4,
+							CornerRadius: 999,
+							BorderWidth:  1,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Background:  colors.Surface(),
+								BorderColor: colors.Border(),
+							}
+						},
+						Children: []core.Node{
+							base.Button{
+								TestID:    "btn-clear-selected-photos",
+								LabelFunc: func() string { return locales.CancelBtn(cx) },
+								OnPress:   func(core.PressEvent) { a.clearRecentPhotoSelection() },
+								Style: core.Style{
+									MinHeight:      core.Pt(m.btnHeight),
+									MinWidth:       core.Pt(m.btnHeight),
+									Margin:         core.Edges{Top: dockBleed, Bottom: dockBleed},
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+									FlexShrink:     core.NoShrink,
+								},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{
+											Direction:      core.Row,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyCenter,
+											Gap:            3,
+											Height:         core.Pt(30),
+											Padding:        core.Symmetric(0, 11),
+											CornerRadius:   999,
+										},
+										Children: []core.Node{
+											ui.IconOf(lucide.X, 13, colors.Muted),
+											core.Text{
+												ContentFunc: func() string { return locales.CancelBtn(cx) },
+												MaxLines:    1,
+												Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium},
+												StyleFunc:   ui.Colored(colors.Muted),
+											},
+										},
+									},
+								},
+							},
+							base.Button{
+								TestID:    "btn-send-selected-photos",
+								LabelFunc: func() string { return locales.SendSelectedPhotosBtn(cx, fmt.Sprintf("%d", selCount)) },
+								OnPress:   func(core.PressEvent) { a.sendSelectedRecentPhotos() },
+								Style: core.Style{
+									MinHeight:      core.Pt(m.btnHeight),
+									Margin:         core.Edges{Top: dockBleed, Bottom: dockBleed},
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+									FlexGrow:       1,
+									Transition:     tactileTransition(cx),
+								},
+								StyleFunc: func() core.Style {
+									return core.Style{Active: &core.Style{Transform: tactilePressTransform(cx)}}
+								},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{
+											Direction:      core.Row,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyCenter,
+											Gap:            5,
+											Height:         core.Pt(30),
+											Width:          core.Pct(100),
+											Padding:        core.Symmetric(0, 14),
+											CornerRadius:   999,
+										},
+										StyleFunc: ui.Filled(colors.Text),
+										Children: []core.Node{
+											core.Text{
+												ContentFunc: func() string { return locales.SendSelectedPhotosBtn(cx, fmt.Sprintf("%d", selCount)) },
+												MaxLines:    1,
+												Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums},
+												StyleFunc:   ui.Colored(colors.Background),
+											},
+											ui.IconOf(lucide.ArrowUp, 13.5, colors.Background),
+										},
+									},
+								},
+							},
+						},
+					}
+				}
+
+				var pasteNode core.Node
+				if a.composerSentOK.Get() {
+					pasteNode = core.View{
+						TestID: "btn-send-ok",
+						Style: core.Style{
+							Height:         core.Pt(30),
+							CornerRadius:   999,
 							AlignItems:     core.AlignCenter,
 							JustifyContent: core.JustifyCenter,
 							FlexGrow:       1,
-							Transition:     tactileTransition(cx),
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{Active: &core.Style{Transform: tactilePressTransform(cx)}}
+							FlexShrink:     core.Shrink(1),
+							MinWidth:       core.Pt(0),
+							Background:     core.RGB(0x28cd41),
+							Transition:     expressiveTransition(cx),
 						},
 						Children: []core.Node{
-							core.View{
+							ui.IconOf(lucide.Check, 15, func() core.Color { return core.RGB(0xffffff) }),
+						},
+					}
+				} else {
+					pasteNode = dockSegmentBtn("btn-send-clipboard", true, lucide.ClipboardPaste, func() string { return locales.MobilePasteBtn(cx) }, a.manualPushClipboard)
+				}
+
+				return core.Group{
+					core.View{
+						TestID: "mobile-dock-actions",
+						Style: core.Style{
+							FlexGrow:     1,
+							FlexShrink:   core.Shrink(1),
+							MinWidth:     core.Pt(0),
+							Direction:    core.Row,
+							AlignItems:   core.AlignCenter,
+							Height:       core.Pt(dockBarH),
+							Padding:      core.Symmetric(0, 4),
+							Gap:          2,
+							CornerRadius: 999,
+							BorderWidth:  1,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Background:  colors.Surface(),
+								BorderColor: colors.Border(),
+							}
+						},
+						Children: []core.Node{
+							dockSegmentBtn("btn-send-photos", false, lucide.Images, func() string { return locales.MobilePhotosBtn(cx) }, a.pickAndSendPhotos),
+							dockSegmentBtn("btn-send-files", false, lucide.FolderOpen, func() string { return locales.MobileFilesBtn(cx) }, a.pickAndSendFiles),
+							pasteNode,
+						},
+					},
+					core.View{
+						TestID:  "composer-hero-pill",
+						MatchID: composerHeroShellMatchID,
+						HitSlop: core.Edges{Top: -dockBleed, Bottom: -dockBleed},
+						Style: core.Style{
+							Direction:      core.Row,
+							AlignItems:     core.AlignCenter,
+							JustifyContent: core.JustifyCenter,
+							Height:         core.Pt(dockBarH),
+							CornerRadius:   999,
+							BorderWidth:    1,
+							FlexShrink:     core.NoShrink,
+						},
+						StyleFunc: func() core.Style {
+							return core.Style{
+								Background:  colors.Surface(),
+								BorderColor: colors.Border(),
+							}
+						},
+						Children: []core.Node{
+							base.Button{
+								TestID:    "btn-open-text-composer",
+								LabelFunc: func() string { return locales.ComposeTextBtn(cx) },
+								Disabled:  noTarget,
+								OnPress: func(core.PressEvent) {
+									if noTarget() {
+										return
+									}
+									a.haptic(core.HapticSelection)
+									a.openTextComposer()
+								},
 								Style: core.Style{
 									Direction:      core.Row,
 									AlignItems:     core.AlignCenter,
 									JustifyContent: core.JustifyCenter,
-									Gap:            5,
-									Height:         core.Pt(30),
-									Width:          core.Pct(100),
-									Padding:        core.Symmetric(0, 14),
-									CornerRadius:   999,
+									Gap:            4,
+									MinHeight:      core.Pt(m.btnHeight),
+									MinWidth:       core.Pt(m.btnHeight),
+									Margin:         core.Edges{Top: dockBleed, Bottom: dockBleed},
+									Padding:        core.Symmetric(0, 13),
+									Transition:     tactileTransition(cx),
 								},
-								StyleFunc: ui.Filled(colors.Text),
+								StyleFunc: func() core.Style {
+									if noTarget() {
+										return core.Style{Opacity: core.Alpha(0.42)}
+									}
+									return core.Style{
+										Active: &core.Style{Transform: tactilePressTransform(cx)},
+									}
+								},
 								Children: []core.Node{
+									ui.IconOf(lucide.PenLine, 14, func() core.Color {
+										if noTarget() {
+											return colors.Muted()
+										}
+										return colors.Text()
+									}),
 									core.Text{
-										ContentFunc: func() string { return locales.SendSelectedPhotosBtn(cx, fmt.Sprintf("%d", selCount)) },
+										ContentFunc: func() string { return locales.ComposeTextBtn(cx) },
 										MaxLines:    1,
-										Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FontVariant: core.FontTabularNums},
-										StyleFunc:   ui.Colored(colors.Background),
+										Style: core.Style{
+											FontSize:   12.5,
+											FontWeight: core.FontWeightMedium,
+										},
+										StyleFunc: func() core.Style {
+											if noTarget() {
+												return core.Style{Color: colors.Muted()}
+											}
+											return core.Style{Color: colors.Text()}
+										},
 									},
-									ui.IconOf(lucide.ArrowUp, 13.5, colors.Background),
 								},
 							},
 						},
 					},
-				},
-			}
-		}
-
-		var pasteNode core.Node
-		if a.composerSentOK.Get() {
-			pasteNode = core.View{
-				TestID: "btn-send-ok",
-				Style: core.Style{
-					Height:         core.Pt(30),
-					CornerRadius:   999,
-					AlignItems:     core.AlignCenter,
-					JustifyContent: core.JustifyCenter,
-					FlexGrow:       1,
-					FlexShrink:     core.Shrink(1),
-					MinWidth:       core.Pt(0),
-					Background:     core.RGB(0x28cd41),
-					Transition:     expressiveTransition(cx),
-				},
-				Children: []core.Node{
-					ui.IconOf(lucide.Check, 15, func() core.Color { return core.RGB(0xffffff) }),
-				},
-			}
-		} else {
-			pasteNode = dockSegmentBtn("btn-send-clipboard", true, lucide.ClipboardPaste, func() string { return locales.MobilePasteBtn(cx) }, a.manualPushClipboard)
-		}
-
-		return core.View{
-			TestID: "mobile-composer-dock",
-			Style: core.Style{
-				Direction:    core.Row,
-				AlignItems:   core.AlignCenter,
-				Height:       core.Pt(dockBarH),
-				Padding:      core.Symmetric(0, 4),
-				Gap:          2,
-				CornerRadius: 999,
-				BorderWidth:  1,
-			},
-			StyleFunc: func() core.Style {
-				return core.Style{
-					Background:  colors.Surface(),
-					BorderColor: colors.Border(),
 				}
-			},
-			Children: []core.Node{
-				dockSegmentBtn("btn-send-photos", false, lucide.Images, func() string { return locales.MobilePhotosBtn(cx) }, a.pickAndSendPhotos),
-				dockSegmentBtn("btn-send-files", false, lucide.FolderOpen, func() string { return locales.MobileFilesBtn(cx) }, a.pickAndSendFiles),
-				pasteNode,
-				dockSegmentBtn("btn-open-text-composer", false, lucide.PenLine, func() string { return locales.ComposeTextBtn(cx) }, func() {
-					a.composerOpen.Set(true)
-				}),
-			},
-		}
-	})
+			}),
+		},
+	}
 
 	return core.View{
-		Style: core.Style{Gap: 6},
+		Style: core.Style{
+			Gap:        6,
+			PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard},
+		},
 		StyleFunc: func() core.Style {
-			kb := cx.Env().KeyboardHeight()
-			if kb > 0 {
-				return core.Style{Padding: core.Edges{Bottom: kb}}
+			rem := cx.Env().SafeArea().Bottom - cx.Env().KeyboardHeight()
+			if rem < 0 {
+				rem = 0
 			}
-			return core.Style{Padding: core.Edges{Bottom: cx.Env().SafeArea().Bottom}}
+			return core.Style{Padding: core.Edges{Bottom: rem}}
 		},
 		Children: []core.Node{
 			statusLine,

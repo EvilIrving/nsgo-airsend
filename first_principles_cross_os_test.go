@@ -817,3 +817,158 @@ func TestRecentPhotoStripZeroSquishZeroJumpAndInputCaretCenterline(t *testing.T)
 		t.Fatalf("quick-text-input centerline %.1f misaligned with close button %.1f (in=%+v close=%+v)", inCenterY, closeCenterY, inFrame, closeFrame)
 	}
 }
+
+func TestComposerSharedElementHeroTransitionAcrossAllPlatforms(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless ManualFrames mid-flight Shared Element Hero interpolation test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	cases := []struct {
+		name           string
+		os             core.OS
+		w, h           core.Points
+		mobile         bool
+		wantOpenCurve  core.LayoutCurve
+		wantCloseCurve core.LayoutCurve
+		wantOpenDamp   float64
+	}{
+		{name: "ios_uikit_spring", os: core.OSIOS, w: 393, h: 852, mobile: true, wantOpenCurve: core.LayoutSpring, wantCloseCurve: core.LayoutSpring, wantOpenDamp: 0.84},
+		{name: "android_m3_container_transform", os: core.OSAndroid, w: 412, h: 915, mobile: true, wantOpenCurve: core.LayoutSpring, wantCloseCurve: core.LayoutSpring, wantOpenDamp: 0.86},
+		{name: "macos_appkit_spring", os: core.OSMacOS, w: 430, h: 540, mobile: false, wantOpenCurve: core.LayoutSpring, wantCloseCurve: core.LayoutSpring, wantOpenDamp: 0.88},
+		{name: "windows_fluent_decel", os: core.OSWindows, w: 430, h: 540, mobile: false, wantOpenCurve: core.LayoutSpring, wantCloseCurve: core.LayoutSpring, wantOpenDamp: 1.08},
+		{name: "linux_adwaita_ease", os: core.OSLinux, w: 430, h: 540, mobile: false, wantOpenCurve: core.LayoutEaseOut, wantCloseCurve: core.LayoutEaseInEaseOut, wantOpenDamp: 0},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var inst *airApp
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				inst = newAirApp(cx)
+				return inst.renderSurface(cx, false)
+			}, nsgotest.Environment(core.Environment{OS: tc.os}), nsgotest.Size(tc.w, tc.h), nsgotest.ManualFrames())
+
+			peerID := airpipe.NodeID{0x88}
+			app.Post(func() {
+				inst.trustPeer(peerID.Hex(), "Peer")
+				inst.onPeersUpdated([]airpipe.PeerInfo{{ID: peerID, Alias: "Peer", Platform: "macOS", IP: "127.0.0.1"}})
+			})
+			app.Settle()
+
+			idleHeroSel := "id:btn-open-text-composer"
+			if tc.mobile {
+				idleHeroSel = "id:composer-hero-pill"
+			}
+			pillBefore := app.Find(idleHeroSel).ShownFrame
+			if pillBefore.Size.Width <= 0 || pillBefore.Size.Height <= 0 {
+				t.Fatalf("%s: expected non-empty idle hero pill frame, got %+v", tc.name, pillBefore)
+			}
+
+			// 1. Open composer: t=0ms ShownFrame must match idle hero pill bounds; t=80ms must interpolate smoothly leftward/wider.
+			app.Press("id:btn-open-text-composer")
+			if app.LayoutAnimation == nil || app.LayoutAnimation.Update == nil {
+				t.Fatalf("%s: opening composer did not trigger LayoutAnimation", tc.name)
+			}
+			if app.LayoutAnimation.Update.Curve != tc.wantOpenCurve {
+				t.Fatalf("%s: open curve = %v, want %v", tc.name, app.LayoutAnimation.Update.Curve, tc.wantOpenCurve)
+			}
+			if tc.wantOpenDamp > 0 && app.LayoutAnimation.Update.DampingRatio != tc.wantOpenDamp {
+				t.Fatalf("%s: open damping ratio = %v, want %v", tc.name, app.LayoutAnimation.Update.DampingRatio, tc.wantOpenDamp)
+			}
+			cardNode := app.Find("id:composer-hero-card")
+			cardAtZero := cardNode.ShownFrame
+			cardTarget := cardNode.Frame
+			if diffW := cardAtZero.Size.Width - pillBefore.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%s: hero card at t=0ms width %.1f did not start from pill width %.1f", tc.name, cardAtZero.Size.Width, pillBefore.Size.Width)
+			}
+			if diffX := cardAtZero.Origin.X - pillBefore.Origin.X; diffX < -1.0 || diffX > 1.0 {
+				t.Fatalf("%s: hero card at t=0ms X %.1f did not start from pill X %.1f", tc.name, cardAtZero.Origin.X, pillBefore.Origin.X)
+			}
+
+			app.Advance(80 * time.Millisecond)
+			cardMid := app.Find("id:composer-hero-card").ShownFrame
+			if !(cardMid.Size.Width > pillBefore.Size.Width+10 && cardMid.Size.Width < cardTarget.Size.Width-5) {
+				t.Fatalf("%s: expected smooth mid-flight width interpolation at t=80ms: pill=%.1f mid=%.1f target=%.1f",
+					tc.name, pillBefore.Size.Width, cardMid.Size.Width, cardTarget.Size.Width)
+			}
+			if !(cardMid.Origin.X < pillBefore.Origin.X-10 && cardMid.Origin.X > cardTarget.Origin.X+2) {
+				t.Fatalf("%s: expected smooth mid-flight X interpolation at t=80ms: pillX=%.1f midX=%.1f targetX=%.1f",
+					tc.name, pillBefore.Origin.X, cardMid.Origin.X, cardTarget.Origin.X)
+			}
+
+			app.Advance(900 * time.Millisecond)
+			cardSettled := app.Find("id:composer-hero-card").ShownFrame
+			if diffW := cardSettled.Size.Width - cardTarget.Size.Width; diffW < -0.5 || diffW > 0.5 {
+				t.Fatalf("%s: settled card width %.1f != target %.1f", tc.name, cardSettled.Size.Width, cardTarget.Size.Width)
+			}
+
+			// 2. Close via Cancel / ✕: t=0ms ShownFrame of restored pill starts at full card width and contracts smoothly at t=70ms.
+			app.Press("id:btn-close-text-composer")
+			if app.LayoutAnimation == nil || app.LayoutAnimation.Update == nil || app.LayoutAnimation.Update.Curve != tc.wantCloseCurve {
+				t.Fatalf("%s: close curve mismatch: %+v", tc.name, app.LayoutAnimation)
+			}
+			pillCloseZero := app.Find(idleHeroSel).ShownFrame
+			if diffW := pillCloseZero.Size.Width - cardTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%s: closing hero pill at t=0ms width %.1f did not start from expanded card width %.1f", tc.name, pillCloseZero.Size.Width, cardTarget.Size.Width)
+			}
+			app.Advance(70 * time.Millisecond)
+			pillCloseMid := app.Find(idleHeroSel).ShownFrame
+			if !(pillCloseMid.Size.Width < cardTarget.Size.Width-10 && pillCloseMid.Size.Width > pillBefore.Size.Width+4) {
+				t.Fatalf("%s: expected smooth reverse contraction at t=70ms: full=%.1f mid=%.1f pill=%.1f",
+					tc.name, cardTarget.Size.Width, pillCloseMid.Size.Width, pillBefore.Size.Width)
+			}
+			app.Advance(900 * time.Millisecond)
+
+			// 3. Re-open via programmatic setDraftText and close via Send (submitDraftText) + Escape/Back.
+			app.Post(func() { inst.setDraftText("shared-element-msg") })
+			app.Settle()
+			if openMidW := app.Find("id:composer-hero-card").ShownFrame.Size.Width; openMidW > pillBefore.Size.Width+2 {
+				t.Fatalf("%s: programmatic setDraftText skipped t=0 hero start: got %.1f want %.1f", tc.name, openMidW, pillBefore.Size.Width)
+			}
+			app.Advance(900 * time.Millisecond)
+
+			app.Press("id:btn-send-text")
+			sendCloseZero := app.Find(idleHeroSel).ShownFrame
+			if diffW := sendCloseZero.Size.Width - cardTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%s: submitting draft skipped reverse hero start: got %.1f want %.1f", tc.name, sendCloseZero.Size.Width, cardTarget.Size.Width)
+			}
+			app.Advance(1200 * time.Millisecond)
+
+			// Verify Escape (Desktop) and System Back (Android/Mobile) also trigger reverse Hero transition.
+			app.Press("id:btn-open-text-composer")
+			app.Advance(900 * time.Millisecond)
+			if tc.mobile {
+				app.Back()
+			} else {
+				app.Key("Escape")
+			}
+			backCloseZero := app.Find(idleHeroSel).ShownFrame
+			if diffW := backCloseZero.Size.Width - cardTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%s: Escape/Back dismiss skipped reverse hero start: got %.1f want %.1f", tc.name, backCloseZero.Size.Width, cardTarget.Size.Width)
+			}
+			app.Advance(900 * time.Millisecond)
+		})
+	}
+
+	// 4. ReduceMotion must snap immediately with zero mid-flight motion.
+	t.Run("reduce_motion_snaps_cleanly", func(t *testing.T) {
+		var inst *airApp
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			inst = newAirApp(cx)
+			return inst.renderSurface(cx, false)
+		}, nsgotest.Environment(core.Environment{OS: core.OSIOS, ReduceMotion: true}), nsgotest.Size(393, 852), nsgotest.ManualFrames())
+
+		peerID := airpipe.NodeID{0x89}
+		app.Post(func() {
+			inst.trustPeer(peerID.Hex(), "Mac")
+			inst.onPeersUpdated([]airpipe.PeerInfo{{ID: peerID, Alias: "Mac", Platform: "macOS", IP: "127.0.0.1"}})
+		})
+		app.Settle()
+
+		app.Press("id:btn-open-text-composer")
+		card := app.Find("id:composer-hero-card")
+		if card.ShownFrame != card.Frame {
+			t.Fatalf("ReduceMotion must snap ShownFrame %+v directly to target Frame %+v", card.ShownFrame, card.Frame)
+		}
+	})
+}

@@ -2440,9 +2440,50 @@ func (a *airApp) prependFeedBatch(items []feedItem) {
 	a.feedTopSeq.Set(a.feedTopSeq.GetUntracked() + 1)
 }
 
+func (a *airApp) isWritingUntracked() bool {
+	return a.composerOpen.GetUntracked() || strings.TrimSpace(a.draftText.GetUntracked()) != ""
+}
+
+func (a *airApp) openTextComposer() {
+	if !a.isWritingUntracked() {
+		triggerComposerHeroTransition(a.cx, true)
+	}
+	if !a.composerOpen.GetUntracked() {
+		a.composerOpen.Set(true)
+	}
+}
+
+func (a *airApp) closeTextComposer(clearDraft bool) {
+	wasWriting := a.isWritingUntracked()
+	nextDraft := a.draftText.GetUntracked()
+	if clearDraft {
+		nextDraft = ""
+	}
+	nowWriting := strings.TrimSpace(nextDraft) != ""
+	if wasWriting && !nowWriting {
+		triggerComposerHeroTransition(a.cx, false)
+	}
+	if clearDraft && a.draftText.GetUntracked() != "" {
+		a.draftText.Set("")
+	}
+	if a.composerOpen.GetUntracked() {
+		a.composerOpen.Set(false)
+	}
+}
+
 func (a *airApp) setDraftText(v string) {
-	if strings.TrimSpace(v) != "" {
+	trimmed := strings.TrimSpace(v)
+	if trimmed != "" {
 		a.clearComposerSent()
+	}
+	wasWriting := a.isWritingUntracked()
+	openLatch := a.composerOpen.GetUntracked() || trimmed != ""
+	nowWriting := openLatch || trimmed != ""
+	if wasWriting != nowWriting {
+		triggerComposerHeroTransition(a.cx, nowWriting)
+	}
+	if openLatch && !a.composerOpen.GetUntracked() {
+		a.composerOpen.Set(true)
 	}
 	a.draftText.Set(v)
 }
@@ -2461,8 +2502,7 @@ func (a *airApp) submitDraftText() {
 	}
 	if !a.hasReadyTargetUntracked() {
 		if a.queuePendingForTargetChoice(nil, []string{txt}) {
-			a.draftText.Set("")
-			a.composerOpen.Set(false)
+			a.closeTextComposer(true)
 			return
 		}
 		a.requireReadyTarget(true)
@@ -2471,8 +2511,7 @@ func (a *airApp) submitDraftText() {
 	if !a.clip.AllowManualSend(canonicalTextDigest(txt), false) {
 		return
 	}
-	a.draftText.Set("")
-	a.composerOpen.Set(false)
+	a.closeTextComposer(true)
 	a.flashComposerSent()
 	a.pushTextNow(txt, true, false)
 }
