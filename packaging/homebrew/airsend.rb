@@ -10,7 +10,7 @@ cask "airsend" do
   desc "Local file, Live Photo, and clipboard transfer over mutual TLS 1.3"
   homepage "https://airsend.onecat.work/"
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "AirSend.app"
 

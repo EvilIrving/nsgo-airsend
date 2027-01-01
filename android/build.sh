@@ -53,4 +53,5 @@ else
     --out dist/releases/airsend-$VER-android-arm64.apk "$OUT/aligned.apk"
 fi
 "$BT/apksigner" verify dist/releases/airsend-$VER-android-arm64.apk
-ls -lh dist/releases/airsend-$VER-android-arm64.apk
+(cd dist/releases && shasum -a 256 "airsend-$VER-android-arm64.apk" > "airsend-$VER-android-arm64.apk.sha256")
+ls -lh dist/releases/airsend-$VER-android-arm64.apk*
