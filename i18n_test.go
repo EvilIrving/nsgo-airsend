@@ -161,7 +161,7 @@ func TestInAppLanguageSwitcherLiveUpdateAndSystemRestore(t *testing.T) {
 }
 
 func TestStoreListingsAndSiteDictionariesValid(t *testing.T) {
-	storeLocales := []string{"en-US", "zh-Hans", "zh-Hant", "ja", "ko", "de-DE", "fr-FR", "es-ES"}
+	storeLocales := []string{"en-US", "en-GB", "es-MX", "zh-Hans", "zh-Hant", "ja", "ko", "de-DE", "fr-FR", "es-ES"}
 	type storeListing struct {
 		Title           string `yaml:"title"`
 		Subtitle        string `yaml:"subtitle"`

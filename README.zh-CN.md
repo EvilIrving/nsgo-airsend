@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  同一 Wi-Fi 或个人热点下，跨设备直接传送文件与剪贴板，不扫码，不登录。
+  同一 Wi-Fi、个人热点、USB 数据线或同账号 Tailscale 下，跨设备直传原图、实况与动态照片、4K 视频、文件夹与剪贴板，免扫码、免登录、无云端。
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@ AirSend 支持 macOS、Windows、Linux、Android、iOS 和 Web。它使用 Go �
 
 ## 功能
 
-- 同一 Wi-Fi、个人热点、Apple 点对点无线直连（AWDL）或桌面 USB ADB 数据线下自动发现附近设备，不扫码、不登录、无云端中转。
+- 同一 Wi-Fi、个人热点、Apple 点对点无线直连（AWDL）、桌面 USB ADB 数据线或本机同账号 Tailscale 下自动发现设备，不扫码、不登录、无云端中转。
 - 「我的设备」无感互通与附近设备克制隔离：通过 USB ADB 数据线或本机同账号 Tailscale 连接的个人设备零点击自动识别为「我的设备」；同一 Wi-Fi 下的附近设备连上后直接出现在顶栏且不弹打扰提示，来件经顶部单卡确认（「接收」「始终自动接收」「拒绝」），未确认前零写盘、零改写剪贴板，点一次「始终自动接收」即可同时完成双端双向绑定，连续拒绝两次自动在当前会话静默屏蔽骚扰。成为「我的设备」后自动开启免确认 0-RTT 直收直发、后台双向剪贴板同步、桌面端收到照片或文件自动写入系统文件剪贴板以供 `⌘V` / `Ctrl+V` 直接粘贴、以及锁屏休眠本地待发信箱（对端唤醒即自动送达）；公共网络下可开启「仅连接我的设备」隐藏并隔离陌生节点。
 - 信任设备间双向同步剪贴板文字、截图与文件，支持 15 分钟暂停同步、macOS 通用剪贴板回环过滤，以及复制超过 25 MiB 大文件时的边缘轻提示发送。
 - 2.5 秒重连宽限期避免切网时设备闪跳掉选，按目标设备隔离的并行发送队列让多设备传输互不阻塞，发送失败原位显示重试胶囊，长文本点开全文抽屉查看与复制。
@@ -44,7 +44,13 @@ AirSend 支持 macOS、Windows、Linux、Android、iOS 和 Web。它使用 Go �
 
 ## 安装
 
-macOS、Linux（Debian/Ubuntu 与 Arch）或 Windows 可以在终端直接安装：
+macOS 可直接使用 Homebrew Cask 安装：
+
+```sh
+brew trust evilirving/tap && brew install --cask evilirving/tap/airsend
+```
+
+macOS、Linux（Debian/Ubuntu 与 Arch）或 Windows 也可以在终端直接运行脚本安装：
 
 ```sh
 curl -fsSL https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.sh | sh
@@ -137,12 +143,13 @@ IOS_IDENTITY="Apple Development: You (TEAMID)" \
 - `publish_route.go`、`publish_rules.go`、`agent_kit.go`：发布草稿路由、可编辑的填框规则文件（`publish-rules.json`）以及 Agent Skill 安装器。
 - `android/`：Android 宿主清单、Java 桥接与发布页无障碍服务。
 - `resources/airsend-skill/`：内置的 `SKILL.md` 与 `airsend-ctl`。
-- `locales/`：中英文文案目录。
-- `site/`：[airsend.onecat.work](https://airsend.onecat.work/) 静态站点源码。
+- `locales/`：8 种语言（简中、繁中、英、日、韩、德、法、西）文案目录。
+- `store/`：10 个语种与地区的 App Store Connect 元数据、预览截图与审核说明。
+- `site/`：[airsend.onecat.work](https://airsend.onecat.work/) 8 语种静态站点源码。
 
 ## 隐私
 
-所有数据只在同一个局域网或个人热点内的设备间直接传输，没有云端服务器，不设账号，应用与静态站点都不包含统计代码。详见 [site/privacy.html](site/privacy.html)。
+所有数据只在连接同一局域网、个人热点、Apple 点对点无线、USB 数据线或本人同账号 Tailscale 的设备间通过双向 TLS 1.3（`AirPipe v3`）与 22 字节盲化信标直接点对点传输，没有云端服务器，不设账号，应用与静态站点均无广告且零统计埋点（iOS 设置页内的自愿一次性支持者徽章由 Apple StoreKit 2 原生处理）。详见 [site/privacy.html](site/privacy.html)。
 
 ## 参与贡献与安全反馈
 
@@ -154,4 +161,4 @@ AirSend 基于 [NSGo](https://github.com/nsgo-dev/nsgo)（`v0.7.0`，Copyright 2
 
 ## 许可协议
 
-[MIT](LICENSE)，Copyright (c) 2026 EvilIrving。
+[MIT](LICENSE)，Copyright (c) 2026-2027 EvilIrving。

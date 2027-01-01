@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  Direct file transfer and clipboard sync across devices on the same Wi-Fi or personal hotspot, with no QR codes and no accounts.
+  Direct photo, file, and clipboard transfer across iPhone, iPad, macOS, Windows, Linux, and Android over Wi-Fi, personal hotspot, USB, or Tailscale, with no QR codes, no accounts, and no cloud.
 </p>
 
 <p align="center">
@@ -30,7 +30,7 @@ AirSend runs on macOS, Windows, Linux, Android, iOS, and Web. It is written in G
 
 ## Features
 
-- Automatic peer discovery over Wi-Fi, personal hotspot, Apple AWDL peer-to-peer Wi-Fi, and desktop USB ADB wired tunneling, with no QR codes, accounts, or cloud relay.
+- Automatic peer discovery over Wi-Fi, personal hotspot, Apple AWDL peer-to-peer Wi-Fi, desktop USB ADB wired tunneling, and same-account Tailscale, with no QR codes, accounts, or cloud relay.
 - Zero-ceremony "My Devices" continuity with restrained nearby safety: USB ADB wired tunnels and same-account Tailscale peers pair automatically with zero clicks. On shared Wi-Fi, nearby devices appear immediately in the peer bar without nag banners; incoming transfers show a single inline card (`Accept`, `Always Accept`, `Decline`) with zero disk or clipboard writes before acceptance, where tapping `Always Accept` once pairs both devices bidirectionally (and declining twice mutes repeat offers for the session). Paired devices enjoy 0-RTT zero-confirm receiving, automatic bidirectional clipboard sync, direct `⌘V` / `Ctrl+V` file-paste on desktop upon arrival, and a durable local outbox for sleeping devices that delivers automatically on wake. An optional `My devices only` toggle provides complete isolation on public networks.
 - Bidirectional clipboard sync for text, screenshots, and files between trusted devices, with a 15-minute pause toggle, macOS Handoff echo filtering, and a one-tap edge prompt when copying files over 25 MiB.
 - Resilient transfers: 2.5-second reconnect grace window that preserves peer selection across brief network hops, per-target isolated concurrent queues so large video uploads to one device never block sends to another, inline one-tap retry pills on failure, and a full-text sheet for long messages.
@@ -44,7 +44,13 @@ AirSend runs on macOS, Windows, Linux, Android, iOS, and Web. It is written in G
 
 ## Install
 
-Install from a terminal on macOS, Linux (Debian/Ubuntu or Arch), or Windows:
+On macOS, install with Homebrew Cask:
+
+```sh
+brew trust evilirving/tap && brew install --cask evilirving/tap/airsend
+```
+
+Or install from a terminal on macOS, Linux (Debian/Ubuntu or Arch), or Windows:
 
 ```sh
 curl -fsSL https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.sh | sh
@@ -136,12 +142,13 @@ Set `IOS_DEVICE` instead of passing `<device-udid>` if preferred. `IOS_TEAM_ID` 
 - `publish_route.go`, `publish_rules.go`, `agent_kit.go`: draft routing, editable editor rules (`publish-rules.json`), and Agent Skill installer.
 - `android/`: Android host manifest, Java bridge, and accessibility service for filling publish editors.
 - `resources/airsend-skill/`: bundled `SKILL.md` and `airsend-ctl`.
-- `locales/`: English and Simplified Chinese string catalogs.
+- `locales/`: 8-language string catalogs (Simplified Chinese, Traditional Chinese, English, Japanese, Korean, German, French, and Spanish).
+- `store/`: App Store Connect listings, screenshots, and review metadata across 10 storefronts.
 - `site/`: static website sources for [airsend.onecat.work](https://airsend.onecat.work/).
 
 ## Privacy
 
-Transfers stay on the local network or personal hotspot between peers. There is no cloud server, no account system, and no analytics in the app or static website. See [site/privacy.html](site/privacy.html).
+Transfers run directly peer-to-peer over your local network, personal hotspot, Apple peer-to-peer Wi-Fi, USB cable, or own Tailscale network over mutual TLS 1.3 (`AirPipe v3`) with 22-byte blinded LAN beacons. There is no cloud server, no account system, and zero analytics or ads in the app or static website (optional one-time Supporter badges in iOS Settings are processed natively via Apple StoreKit 2). See [site/privacy.html](site/privacy.html).
 
 ## Contributing and security
 
@@ -153,4 +160,4 @@ AirSend uses [NSGo](https://github.com/nsgo-dev/nsgo) (`v0.7.0`, Copyright 2026 
 
 ## License
 
-[MIT](LICENSE), Copyright (c) 2026 EvilIrving.
+[MIT](LICENSE), Copyright (c) 2026-2027 EvilIrving.

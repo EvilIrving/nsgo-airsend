@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Confidentialité | AirSend</title>
   <link rel="canonical" href="https://airsend.onecat.work/fr/privacy.html" />
-  <meta name="description" content="AirSend transfère les données directement entre appareils sur le même réseau local ou partage de connexion. Aucun serveur cloud, aucun compte et aucune collecte de vos fichiers ou de votre presse-papiers." />
+  <meta name="description" content="AirSend transfère les données directement en pair-à-pair entre appareils sur le même Wi-Fi, partage de connexion, Wi-Fi direct Apple, câble USB ou réseau Tailscale du même compte. Aucun serveur cloud, aucun compte et aucune collecte de vos fichiers ou presse-papiers." />
   <meta name="theme-color" content="#faf8f6" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)" />
   <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png" />
@@ -52,16 +52,16 @@
 
   <main class="wrap prose-page">
     <h1 data-i18n="pTitle">Confidentialité</h1>
-    <p data-i18n="pLead">AirSend transfère les données directement entre appareils sur le même réseau local ou partage de connexion. Aucun serveur cloud, aucun compte et aucune collecte de vos fichiers ou de votre presse-papiers.</p>
+    <p data-i18n="pLead">AirSend transfère les données directement en pair-à-pair entre appareils sur le même Wi-Fi, partage de connexion, Wi-Fi direct Apple, câble USB ou réseau Tailscale du même compte. Aucun serveur cloud, aucun compte et aucune collecte de vos fichiers ou presse-papiers.</p>
 
-    <h2 data-i18n="pSec1Title">Transfert direct chiffré et confirmation</h2>
-    <p data-i18n="pSec1Body">Chaque appareil génère localement une clé d’identité au premier lancement. Les connexions vérifient l’identité des appareils et chiffrent les échanges de bout en bout. Les envois provenant d’appareils non associés demandent votre confirmation avant d’écrire un fichier ou de modifier le presse-papiers, et la synchronisation automatique ne s’active qu’entre vos appareils associés. Chaque fichier reçu est vérifié avant l’enregistrement.</p>
+    <h2 data-i18n="pSec1Title">TLS 1.3 mutuel, balises anonymisées et confirmation</h2>
+    <p data-i18n="pSec1Body">Chaque appareil génère localement une clé Ed25519 au premier lancement et chiffre tous les échanges de bout en bout via TLS 1.3 mutuel (AirPipe v3). La découverte LAN n’émet que des balises UDP anonymisées de 22 octets sans nom d’appareil en clair. Les appareils non associés n’écrivent rien sur le disque avant votre accord (avec mode « Mes appareils uniquement ») et chaque fichier est vérifié par SHA-256.</p>
 
     <h2 data-i18n="pSec2Title">Autorisations système</h2>
     <p data-i18n="pSec2Body">L’accès au réseau local permet de détecter les appareils sur le même Wi-Fi ou partage de connexion. L’accès d’ajout à la photothèque enregistre les photos, vidéos et Live Photos reçues. Les notifications maintiennent les transferts en arrière-plan sur Android et affichent la progression. Vous pouvez désactiver ces autorisations à tout moment.</p>
 
-    <h2 data-i18n="pSec3Title">Site web, téléchargements et assistance</h2>
-    <p data-i18n="pSec3Body">Ce site sert uniquement des pages statiques et les installateurs, sans outil d’analyse tiers ni cookie de suivi. Pour toute question, écrivez à 894985722@qq.com.</p>
+    <h2 data-i18n="pSec3Title">Open source MIT, site statique et assistance</h2>
+    <p data-i18n="pSec3Body">AirSend est open source sous licence MIT. Ce site sert uniquement des pages statiques et les installateurs, sans publicité, sans analyse tierce ni cookie de suivi. Les badges uniques facultatifs de soutien sur iOS sont gérés nativement par Apple StoreKit 2. Pour toute question, écrivez à 894985722@qq.com.</p>
   </main>
 
   <footer>
@@ -79,35 +79,35 @@
     (function () {
       var dict = {
         "zh-CN": {
-          title: "隐私说明 | 快传",
+          title: "隐私说明 | 快传 AirSend",
           brand: "快传",
           navDownloads: "下载",
           navPrivacy: "隐私",
           navHome: "首页",
           pTitle: "隐私说明",
-          pLead: "快传只在同一个局域网或个人热点内的设备之间直接传送数据，不经过云端服务器，不设账号，也不收集文件与剪贴板内容。",
-          pSec1Title: "本地直传、加密与确认",
-          pSec1Body: "每台设备在首次打开时生成本地密钥与设备身份，设备之间建连时直接校验身份并全程加密传输。附近未配对设备发来内容前会先弹出单次确认，不会静默写入文件或改写剪贴板；剪贴板自动同步只对你的已配对设备开启。每个文件经完整性校验后才保存到你的下载目录或相册。",
+          pLead: "快传（AirSend）只在连接同一 Wi-Fi、个人热点、Apple 点对点无线、USB 数据线或本人同账号 Tailscale 的设备之间直接点对点传送数据，不经过云端中转服务器，不设账号，也不收集文件与剪贴板内容。",
+          pSec1Title: "本地直传、双向 TLS 1.3 加密与来件确认",
+          pSec1Body: "每台设备首次打开时在本地生成 Ed25519 密钥与设备身份，建连时通过双向 TLS 1.3（AirPipe v3）校验身份并全程加密传输；局域网发现仅发送 22 字节盲化 UDP 信标，不在公共 Wi-Fi 上广播明文设备名。未绑定的附近设备发来内容前会先弹出单卡确认，确认前零写盘、零改写剪贴板，也可开启「仅连接我的设备」完全隔离公共网络；剪贴板自动同步只对已绑定的「我的设备」开启。所有文件经 SHA-256 完整性校验后才保存到下载目录或相册。",
           pSec2Title: "系统权限",
-          pSec2Body: "本地网络权限用于发现同一 Wi-Fi 或热点下的其他设备。相册写入权限用于将收到的照片、视频和实况照片保存到系统相册。通知权限用于 Android 后台接收与传输进度显示。你可以随时在系统设置中关闭这些权限或暂停接收。",
-          pSec3Title: "官网、安装包与支持",
-          pSec3Body: "本网站仅提供静态页面和各平台安装包下载，不使用第三方统计代码，不写入跟踪 Cookie。如有问题或建议，请发邮件至 894985722@qq.com。",
+          pSec2Body: "本地网络权限用于发现同一 Wi-Fi、热点或点对点直连下的设备。相册写入权限用于将收到的照片、视频与合成后的实况照片保存到系统相册。通知权限用于 Android 后台接收保活与传输进度显示。你可以随时在系统设置中关闭这些权限或暂停接收。",
+          pSec3Title: "官网、MIT 开源安装包与支持",
+          pSec3Body: "本应用与静态网站均基于 MIT 协议开源，仅提供静态页面和各平台安装包下载，无广告、无第三方统计代码、不写入跟踪 Cookie；iOS 设置页内的自愿一次性支持者徽章由 Apple StoreKit 2 原生处理，开发者不接触任何支付账单信息。如有问题或建议，请发邮件至 894985722@qq.com。",
           copyright: "快传 · onecat.work"
         },
         "zh-TW": {
-          title: "隱私說明 | 快傳",
+          title: "隱私說明 | 快傳 AirSend",
           brand: "快傳",
           navDownloads: "下載",
           navPrivacy: "隱私",
           navHome: "首頁",
           pTitle: "隱私說明",
-          pLead: "快傳只在同一個區域網路或個人熱點內的裝置之間直接傳送資料，不經過雲端伺服器，不設帳號，也不收集檔案與剪貼簿內容。",
-          pSec1Title: "本機直傳、加密與確認",
-          pSec1Body: "每台裝置在首次開啟時於本機產生金鑰與裝置身分，連線時雙向驗證身分並全程加密傳送。未配對的附近裝置傳來內容前會先顯示確認卡片，不會靜默寫入檔案或改寫剪貼簿；剪貼簿自動同步只對已配對的個人裝置開啟。每個檔案通過完整性校驗後才會儲存至下載目錄或相簿。",
+          pLead: "快傳（AirSend）只在連線同一 Wi-Fi、個人熱點、Apple 點對點無線、USB 傳輸線或本人同帳號 Tailscale 的裝置之間直接點對點傳送資料，不經過雲端中轉伺服器，不設帳號，也不收集檔案與剪貼簿內容。",
+          pSec1Title: "本機直傳、雙向 TLS 1.3 加密與來件確認",
+          pSec1Body: "每台裝置首次開啟時於本機產生 Ed25519 金鑰與裝置身分，連線時透過雙向 TLS 1.3（AirPipe v3）驗證身分並全程加密傳送；區域網路探索僅發送 22 位元組盲化 UDP 信標，不在公共 Wi-Fi 廣播明文裝置名稱。未綁定的附近裝置傳來內容前會先顯示確認卡，確認前零寫入磁碟、零改寫剪貼簿，亦可開啟「僅連線我的裝置」隔離公共網路；剪貼簿自動同步只對已綁定的「我的裝置」開啟。每個檔案通過 SHA-256 完整性校驗後才會儲存至下載目錄或相簿。",
           pSec2Title: "系統權限",
-          pSec2Body: "本地網路權限用於尋找同一 Wi-Fi 或熱點下的其他裝置。相簿寫入權限用於將收到的照片、影片與原況照片儲存至系統相簿。通知權限用於 Android 背景接收與傳送進度顯示。你可以隨時在系統設定中關閉這些權限或暫停接收。",
-          pSec3Title: "官網、安裝包與支援",
-          pSec3Body: "本網站僅提供靜態頁面與各平台安裝包下載，不使用第三方統計程式碼，不寫入追蹤 Cookie。如有問題或建議，請寄信至 894985722@qq.com。",
+          pSec2Body: "本地網路權限用於尋找同一 Wi-Fi、熱點或點對點連線下的其他裝置。相簿寫入權限用於將收到的照片、影片與原況照片儲存至系統相簿。通知權限用於 Android 背景接收與傳送進度顯示。你可以隨時在系統設定中關閉這些權限或暫停接收。",
+          pSec3Title: "官網、MIT 開源安裝包與支援",
+          pSec3Body: "本應用與靜態網站均以 MIT 授權開源，僅提供靜態頁面與各平台安裝包下載，無廣告、無第三方統計程式碼、不寫入追蹤 Cookie；iOS 設定頁內的自願一次性支持徽章由 Apple StoreKit 2 原生處理，開發者不接觸任何付款資料。如有問題或建議，請寄信至 894985722@qq.com。",
           copyright: "快傳 · onecat.work"
         },
         en: {
@@ -117,13 +117,13 @@
           navPrivacy: "Privacy",
           navHome: "Home",
           pTitle: "Privacy",
-          pLead: "AirSend transfers data directly between devices on the same local network or personal hotspot. No cloud servers, no accounts, and no collection of your files or clipboard.",
-          pSec1Title: "Direct encrypted transfer and confirmation",
-          pSec1Body: "Each device creates a local identity key on first launch. Connections verify device identity and encrypt traffic end to end. Transfers from unpaired nearby devices ask for your confirmation before writing files or changing the clipboard, and automatic clipboard sync only runs between your paired devices. Received files pass integrity checks before saving.",
+          pLead: "AirSend transfers data directly peer-to-peer across devices on the same Wi-Fi, personal hotspot, Apple peer-to-peer Wi-Fi, desktop USB cable, or your own Tailscale network. No cloud relay servers, no accounts, and zero collection of your files or clipboard.",
+          pSec1Title: "Mutual TLS 1.3 encryption, blinded beacons, and confirmation",
+          pSec1Body: "Each device generates a local Ed25519 identity key on first launch. Connections verify device identity and encrypt all traffic end to end over mutual TLS 1.3 (AirPipe v3), while LAN discovery broadcasts only 22-byte blinded UDP beacons with no cleartext device names on public Wi-Fi. Unpaired nearby devices show a confirmation card with zero disk or clipboard writes before approval (with an optional My devices only isolation toggle), and automatic clipboard sync runs exclusively between your paired My Devices. Files pass SHA-256 integrity checks before saving.",
           pSec2Title: "Permissions",
-          pSec2Body: "Local network access finds nearby devices on the same Wi-Fi or hotspot. Photo Library add-only access saves received photos, videos, and Live Photos to Photos. Notifications keep background transfers running on Android and show progress. You can disable any permission or pause receiving at any time.",
-          pSec3Title: "Website, downloads, and support",
-          pSec3Body: "This site serves static pages and installer files only, with no third-party analytics and no tracking cookies. For support or questions, contact 894985722@qq.com.",
+          pSec2Body: "Local network access discovers nearby devices on the same Wi-Fi, hotspot, or peer-to-peer link. Photo Library add-only access saves received photos, videos, and converted Live Photos to Photos. Notifications keep background transfers running on Android and display progress. You can revoke any permission or pause receiving anytime.",
+          pSec3Title: "Open source, static website, and support",
+          pSec3Body: "AirSend is MIT open source. This website serves static pages and release installers only, with zero ads, zero third-party analytics, and zero tracking cookies. Optional one-time Supporter badges on iOS are processed natively by Apple StoreKit 2 with no billing data collected by the developer. For support or questions, contact 894985722@qq.com.",
           copyright: "AirSend · onecat.work"
         },
         ja: {
@@ -133,13 +133,13 @@
           navPrivacy: "プライバシー",
           navHome: "ホーム",
           pTitle: "プライバシー",
-          pLead: "AirSend は同じローカルネットワークまたはテザリング上のデバイス間でのみデータを直接転送します。クラウドサーバーやアカウントは使用せず、ファイルやクリップボードの内容も一切収集しません。",
-          pSec1Title: "ローカル直接転送・暗号化・受信確認",
-          pSec1Body: "各デバイスは初回起動時にローカルで識別鍵を生成し、接続時に相互認証とエンドツーエンド暗号化を行います。未ペアリングの端末からの送信は確認カードが表示されるまでファイルの書き込みやクリップボード変更を行いません。自動クリップボード同期はマイデバイス間でのみ動作し、すべてのファイルは整合性チェック後に保存されます。",
+          pLead: "AirSend は同じ Wi-Fi、テザリング、Apple P2P Wi-Fi、USB ケーブル、または同一アカウントの Tailscale 上の端末間でのみデータを直接 P2P 転送します。クラウド中継サーバーやアカウントは一切使用せず、ファイルやクリップボードの内容も収集しません。",
+          pSec1Title: "相互 TLS 1.3 暗号化・ブラインドビーコン・受信確認",
+          pSec1Body: "各端末は初回起動時にローカルで Ed25519 識別鍵を生成し、接続時に相互 TLS 1.3（AirPipe v3）で相互認証とエンドツーエンド暗号化を行います。LAN 検出は 22 バイトのブラインド UDP ビーコンのみを使用し、公共 Wi-Fi 上に端末名を平文送信しません。未登録端末からの送信は承認までディスク書き込みもクリップボード変更も行わず、「マイデバイスのみ」隔離モードも選択できます。すべてのファイルは SHA-256 整合性検証後に保存されます。",
           pSec2Title: "システム権限",
-          pSec2Body: "ローカルネットワーク権限は同じ Wi-Fi やテザリング上のデバイス検出に使用します。写真ライブラリの追加権限は受信した写真・動画・Live Photos の保存に使用します。通知権限は Android でのバックグラウンド受信と進捗表示に使用します。いずれもシステム設定からいつでもオフにできます。",
-          pSec3Title: "ウェブサイト・インストーラ・サポート",
-          pSec3Body: "本サイトは静的ページと各 OS 向けインストーラのみを配信しており、外部アクセス解析や追跡 Cookie は使用していません。お問い合わせは 894985722@qq.com までご連絡ください。",
+          pSec2Body: "ローカルネットワーク権限は同じ Wi-Fi やテザリング上の端末検出に使用します。写真ライブラリの追加権限は受信した写真・動画・Live Photos の保存に使用します。通知権限は Android でのバックグラウンド受信と進捗表示に使用します。いずれもシステム設定からいつでもオフにできます。",
+          pSec3Title: "MIT オープンソース・静的サイト・サポート",
+          pSec3Body: "AirSend は MIT ライセンスのオープンソースであり、本サイトも静的ページと各 OS 向けインストーラのみを配信しています（広告・外部アクセス解析・追跡 Cookie なし）。iOS 設定内の任意買い切りサポーターバッジは Apple StoreKit 2 で処理され、決済情報は開発者に送信されません。お問い合わせは 894985722@qq.com までご連絡ください。",
           copyright: "AirSend · onecat.work"
         },
         ko: {
@@ -149,13 +149,13 @@
           navPrivacy: "개인정보",
           navHome: "홈",
           pTitle: "개인정보 처리방침",
-          pLead: "AirSend는 같은 로컬 네트워크나 개인용 핫스팟에 연결된 기기 사이에서만 데이터를 직접 전송합니다. 클라우드 서버나 계정을 사용하지 않으며 파일과 클립보드 내용을 수집하지 않습니다.",
-          pSec1Title: "로컬 직접 전송, 암호화 및 수신 확인",
-          pSec1Body: "모든 기기는 처음 실행할 때 로컬 식별 키를 생성하며, 연결 시 상호 인증과 종단간 암호화를 수행합니다. 등록되지 않은 주변 기기에서 보낸 항목은 사용자가 수락하기 전까지 파일을 저장하거나 클립보드를 변경하지 않으며, 자동 클립보드 동기화는 내 기기 사이에서만 작동합니다. 모든 파일은 무결성 검증을 거친 뒤 저장됩니다.",
+          pLead: "AirSend는 같은 Wi-Fi, 개인용 핫스팟, Apple P2P Wi-Fi, USB 케이블 또는 본인 동일 계정 Tailscale에 연결된 기기 사이에서만 데이터를 직접 P2P 전송합니다. 클라우드 서버나 계정을 사용하지 않으며 파일과 클립보드 내용을 일절 수집하지 않습니다.",
+          pSec1Title: "상호 TLS 1.3 암호화, 블라인드 비콘 및 수신 확인",
+          pSec1Body: "모든 기기는 첫 실행 시 로컬 Ed25519 식별 키를 생성하며 상호 TLS 1.3(AirPipe v3)으로 기기 인증과 종단간 암호화를 수행합니다. 로컬 탐색은 기기 이름을 평문으로 노출하지 않는 22바이트 블라인드 UDP 비콘만 사용합니다. 등록되지 않은 주변 기기의 전송은 수락 전까지 디스크나 클립보드에 아무것도 기록하지 않으며(내 기기만 연결 격리 모드 지원), 자동 클립보드 동기화는 내 기기 사이에서만 작동합니다. 모든 파일은 SHA-256 무결성 검증 후 저장됩니다.",
           pSec2Title: "시스템 권한",
-          pSec2Body: "로컬 네트워크 권한은 같은 Wi-Fi 또는 핫스팟의 주변 기기를 찾는 데 사용됩니다. 사진 보관함 추가 권한은 받은 사진, 동영상, Live Photo를 저장하는 데 사용됩니다. 알림 권한은 Android 백그라운드 수신 유지와 전송 진행률 표시에 사용됩니다. 모든 권한은 시스템 설정에서 언제든 끌 수 있습니다.",
-          pSec3Title: "웹사이트, 설치 파일 및 지원",
-          pSec3Body: "이 웹사이트는 정적 페이지와 설치 파일만 제공하며 제3자 분석 스크립트나 추적 쿠키를 사용하지 않습니다. 문의 사항은 894985722@qq.com으로 보내주세요.",
+          pSec2Body: "로컬 네트워크 권한은 같은 Wi-Fi 또는 핫스팟의 주변 기기를 찾는 데 사용됩니다. 사진 보관함 추가 권한은 받은 사진, 동영상, 변환된 Live Photo를 저장하는 데 사용됩니다. 알림 권한은 Android 백그라운드 수신 유지와 진행률 표시에 사용됩니다. 모든 권한은 시스템 설정에서 언제든 끌 수 있습니다.",
+          pSec3Title: "MIT 오픈소스, 정적 웹사이트 및 지원",
+          pSec3Body: "AirSend는 MIT 오픈소스이며 이 웹사이트는 광고, 제3자 분석 스크립트, 추적 쿠키 없이 정적 페이지와 설치 파일만 제공합니다. iOS 설정 내 선택형 일회성 후원 배지는 Apple StoreKit 2에서 직접 처리되며 개발자는 결제 정보를 수집하지 않습니다. 문의 사항은 894985722@qq.com으로 보내주세요.",
           copyright: "AirSend · onecat.work"
         },
         de: {
@@ -165,13 +165,13 @@
           navPrivacy: "Datenschutz",
           navHome: "Startseite",
           pTitle: "Datenschutz",
-          pLead: "AirSend überträgt Daten direkt zwischen Geräten im selben lokalen Netzwerk oder persönlichen Hotspot. Keine Cloud-Server, keine Benutzerkonten und keine Erfassung deiner Dateien oder Zwischenablage.",
-          pSec1Title: "Direkte verschlüsselte Übertragung und Bestätigung",
-          pSec1Body: "Jedes Gerät erzeugt beim ersten Start lokal einen eigenen Identitätsschlüssel. Verbindungen prüfen die Geräteidentität gegenseitig und verschlüsseln den gesamten Datenverkehr Ende-zu-Ende. Ungekoppelte Geräte in der Nähe erfordern deine Bestätigung, bevor Dateien gespeichert oder die Zwischenablage geändert werden. Alle empfangenen Dateien werden vor dem Speichern auf Integrität geprüft.",
+          pLead: "AirSend überträgt Daten direkt Peer-to-Peer zwischen Geräten im selben WLAN, persönlichen Hotspot, Apple P2P-WLAN, per USB-Kabel oder im eigenen Tailscale-Netzwerk. Keine Cloud-Server, keine Benutzerkonten und keinerlei Erfassung deiner Dateien oder Zwischenablage.",
+          pSec1Title: "Gegenseitiges TLS 1.3, anonymisierte Beacons und Bestätigung",
+          pSec1Body: "Jedes Gerät erzeugt beim ersten Start lokal einen Ed25519-Identitätsschlüssel und verschlüsselt alle Verbindungen Ende-zu-Ende über gegenseitiges TLS 1.3 (AirPipe v3). Die LAN-Erkennung nutzt anonymisierte 22-Byte-UDP-Beacons ohne Klartext-Gerätenamen. Ungekoppelte Geräte schreiben vor deiner Bestätigung keine Daten auf die Festplatte oder in die Zwischenablage (inklusive Modus „Nur meine Geräte“), und empfangene Dateien werden per SHA-256 geprüft.",
           pSec2Title: "Berechtigungen",
           pSec2Body: "Der Zugriff auf das lokale Netzwerk dient zum Finden von Geräten im selben WLAN oder Hotspot. Der Schreibzugriff auf die Fotomediathek sichert empfangene Fotos, Videos und Live Photos. Mitteilungen halten unter Android Hintergrundübertragungen aktiv und zeigen den Fortschritt an. Du kannst jede Berechtigung jederzeit in den Systemeinstellungen deaktivieren.",
-          pSec3Title: "Webseite, Downloads und Support",
-          pSec3Body: "Diese Webseite liefert ausschließlich statische Seiten und Installationspakete ohne Drittanbieter-Analysen und ohne Tracking-Cookies. Bei Fragen erreichst du uns unter 894985722@qq.com.",
+          pSec3Title: "MIT Open Source, statische Webseite und Support",
+          pSec3Body: "AirSend ist MIT Open Source. Diese Webseite liefert ausschließlich statische Seiten und Installationspakete ohne Werbung, Drittanbieter-Analysen oder Tracking-Cookies. Optionale einmalige Supporter-Abzeichen unter iOS werden direkt über Apple StoreKit 2 abgewickelt. Kontakt: 894985722@qq.com.",
           copyright: "AirSend · onecat.work"
         },
         fr: {
@@ -181,13 +181,13 @@
           navPrivacy: "Confidentialité",
           navHome: "Accueil",
           pTitle: "Confidentialité",
-          pLead: "AirSend transfère les données directement entre appareils sur le même réseau local ou partage de connexion. Aucun serveur cloud, aucun compte et aucune collecte de vos fichiers ou de votre presse-papiers.",
-          pSec1Title: "Transfert direct chiffré et confirmation",
-          pSec1Body: "Chaque appareil génère localement une clé d’identité au premier lancement. Les connexions vérifient l’identité des appareils et chiffrent les échanges de bout en bout. Les envois provenant d’appareils non associés demandent votre confirmation avant d’écrire un fichier ou de modifier le presse-papiers, et la synchronisation automatique ne s’active qu’entre vos appareils associés. Chaque fichier reçu est vérifié avant l’enregistrement.",
+          pLead: "AirSend transfère les données directement en pair-à-pair entre appareils sur le même Wi-Fi, partage de connexion, Wi-Fi direct Apple, câble USB ou réseau Tailscale du même compte. Aucun serveur cloud, aucun compte et aucune collecte de vos fichiers ou presse-papiers.",
+          pSec1Title: "TLS 1.3 mutuel, balises anonymisées et confirmation",
+          pSec1Body: "Chaque appareil génère localement une clé Ed25519 au premier lancement et chiffre tous les échanges de bout en bout via TLS 1.3 mutuel (AirPipe v3). La découverte LAN n’émet que des balises UDP anonymisées de 22 octets sans nom d’appareil en clair. Les appareils non associés n’écrivent rien sur le disque avant votre accord (avec mode « Mes appareils uniquement ») et chaque fichier est vérifié par SHA-256.",
           pSec2Title: "Autorisations système",
           pSec2Body: "L’accès au réseau local permet de détecter les appareils sur le même Wi-Fi ou partage de connexion. L’accès d’ajout à la photothèque enregistre les photos, vidéos et Live Photos reçues. Les notifications maintiennent les transferts en arrière-plan sur Android et affichent la progression. Vous pouvez désactiver ces autorisations à tout moment.",
-          pSec3Title: "Site web, téléchargements et assistance",
-          pSec3Body: "Ce site sert uniquement des pages statiques et les installateurs, sans outil d’analyse tiers ni cookie de suivi. Pour toute question, écrivez à 894985722@qq.com.",
+          pSec3Title: "Open source MIT, site statique et assistance",
+          pSec3Body: "AirSend est open source sous licence MIT. Ce site sert uniquement des pages statiques et les installateurs, sans publicité, sans analyse tierce ni cookie de suivi. Les badges uniques facultatifs de soutien sur iOS sont gérés nativement par Apple StoreKit 2. Pour toute question, écrivez à 894985722@qq.com.",
           copyright: "AirSend · onecat.work"
         },
         es: {
@@ -197,13 +197,13 @@
           navPrivacy: "Privacidad",
           navHome: "Inicio",
           pTitle: "Privacidad",
-          pLead: "AirSend transfiere datos directamente entre dispositivos conectados a la misma red local o punto de acceso personal. Sin servidores en la nube, sin cuentas y sin recopilar tus archivos ni tu portapapeles.",
-          pSec1Title: "Transferencia directa cifrada y confirmación",
-          pSec1Body: "Cada dispositivo genera localmente una clave de identidad al abrirse por primera vez. Las conexiones verifican la identidad y cifran el tráfico de extremo a extremo. Los envíos desde dispositivos cercanos no vinculados piden confirmación antes de guardar archivos o modificar el portapapeles, y la sincronización automática solo funciona entre tus dispositivos vinculados. Cada archivo recibido supera una comprobación de integridad antes de guardarse.",
+          pLead: "AirSend transfiere datos directamente punto a punto entre dispositivos conectados a la misma red Wi-Fi, hotspot personal, Wi-Fi directo Apple, cable USB o red Tailscale de la misma cuenta. Sin servidores en la nube, sin cuentas y sin recopilar tus archivos ni tu portapapeles.",
+          pSec1Title: "TLS 1.3 mutuo, balizas anónimas y confirmación",
+          pSec1Body: "Cada dispositivo genera localmente una clave Ed25519 al abrirse por primera vez y cifra todo el tráfico de extremo a extremo sobre TLS 1.3 mutuo (AirPipe v3). El descubrimiento LAN emite únicamente balizas UDP ciegas de 22 bytes sin exponer el nombre del equipo en redes públicas. Los equipos no vinculados no escriben en disco antes de tu confirmación (con modo «Solo mis dispositivos») y cada archivo se verifica con SHA-256.",
           pSec2Title: "Permisos del sistema",
           pSec2Body: "El acceso a la red local descubre dispositivos cercanos en la misma red Wi-Fi o punto de acceso. El permiso de añadir a la fototeca guarda las fotos, vídeos y Live Photos recibidos. Las notificaciones mantienen activas las transferencias en segundo plano en Android y muestran el progreso. Puedes desactivar cualquier permiso en los ajustes del sistema en cualquier momento.",
-          pSec3Title: "Sitio web, descargas y soporte",
-          pSec3Body: "Este sitio ofrece únicamente páginas estáticas e instaladores, sin analíticas de terceros ni cookies de seguimiento. Para soporte o consultas, escribe a 894985722@qq.com.",
+          pSec3Title: "Código abierto MIT, sitio estático y soporte",
+          pSec3Body: "AirSend es código abierto MIT. Este sitio ofrece únicamente páginas estáticas e instaladores, sin anuncios, sin analíticas de terceros ni cookies de seguimiento. Las insignias únicas opcionales de apoyo en iOS se procesan de forma nativa mediante Apple StoreKit 2. Para soporte o consultas, escribe a 894985722@qq.com.",
           copyright: "AirSend · onecat.work"
         }
       };
@@ -250,6 +250,8 @@
         var d = dict[lang];
         document.documentElement.lang = lang;
         document.title = d.title;
+        var metaDesc = document.querySelector('meta[name="description"]');
+        if (metaDesc && d.pLead) metaDesc.setAttribute("content", d.pLead);
         var sel = document.getElementById("langSelect");
         if (sel && sel.value !== lang) sel.value = lang;
         document.querySelectorAll("[data-i18n]").forEach(function (el) {
