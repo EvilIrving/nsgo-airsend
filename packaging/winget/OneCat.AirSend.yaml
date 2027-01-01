@@ -1,0 +1,19 @@
+PackageIdentifier: OneCat.AirSend
+PackageVersion: 1.1.0
+PackageLocale: en-US
+Publisher: EvilIrving
+PublisherUrl: https://onecat.work
+PackageName: AirSend
+PackageUrl: https://airsend.onecat.work/en/
+License: MIT
+LicenseUrl: https://github.com/EvilIrving/nsgo-airsend/blob/main/LICENSE
+ShortDescription: Local file, Live Photo, and clipboard transfer over mutual TLS 1.3.
+Installers:
+  - Architecture: x64
+    InstallerType: nullsoft
+    InstallerUrl: https://github.com/EvilIrving/nsgo-airsend/releases/download/v1.1.0/airsend-1.1.0-windows-x64-setup.exe
+    InstallerSha256: 6C6C9B40F684A63683546C7F3998C79F38E2A9FCCF90243CDA5B742CFDB661BD
+    InstallerSwitches:
+      Silent: /S
+ManifestType: singleton
+ManifestVersion: 1.6.0

@@ -4,14 +4,16 @@ All notable changes to AirSend are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.0] - 2027-01-01
 
 ### Added
-- Untrusted-by-default nearby transfer model with Trusted Device privileges: added `FrameTransferOffer (0x32)` and `FrameTransferReply (0x33)` (`CapTransferOffer`) so untrusted nearby devices are visible and selectable right away with a one-tap receiver confirmation card (`Accept`, `Trust & Accept`, `Decline`) and zero disk or clipboard writes before acceptance; trusted devices skip confirmation (0-RTT), receive automatic bidirectional clipboard sync, act as default send targets, and support sleeping-peer outbox queuing.
-- 2.5-second peer reconnect grace window and sleeping trusted-peer local outbox (`outbox.go`) that automatically delivers queued text and files as soon as a backgrounded or locked device wakes.
-- Per-target isolated concurrent transfer queues (`transfer_queue.go`) so bulk transfers to one device never block sends to other devices.
-- macOS `NSPasteboard` drag-content verification (`portal_drag_darwin.go`) preventing notch drop-island misfires when dragging regular windows or browser tabs, plus a 6-second one-tap send prompt when copying files larger than 25 MiB.
-- Inline obsidian failure retry bar (`view_v5.go`), long-text full-content sheet, ordered multi-select mobile Recent Photos strip with 10-minute inbound photo echo filtering, and `trusted` peer status reporting in `ctl.sock` / `airsend-ctl peers`.
+- Zero-ceremony "My Devices" pairing (`FrameTransferOffer` `0x32` / `FrameTransferReply` `0x33`): USB ADB wired tunnels and same-account Tailscale peers pair automatically with zero clicks; nearby shared-Wi-Fi peers prompt a single inline confirmation card (`Accept`, `Always Accept`, `Decline`) with zero disk or clipboard writes prior to acceptance, where tapping `Always Accept` once binds both devices bidirectionally.
+- 2.5-second peer reconnect grace window and persistent sleeping-device local outbox (`outbox.go`) that automatically delivers queued text and files as soon as a locked or backgrounded device wakes.
+- Per-target isolated concurrent transfer queues (`transfer_queue.go`), zero-copy streaming direct transfers for Android Recent Photos with incremental `MediaStore` refresh (`MediaHost.java`), and cross-OS shared-element fluid transitions across top peer chips, bottom composer dock, search bar, and desktop floating island.
+- Localized in 8 languages (`en`, `zh-Hans`, `zh-Hant`, `ja`, `ko`, `de`, `fr`, `es`) across the app UI, desktop right-click integration, App Store metadata/screenshots, and website, with an in-app language override in Settings.
+- Expanded local control IPC (`ctl.sock` on macOS/Linux, authenticated loopback `ctl.endpoint.json` on Windows) and `airsend-ctl` commands (`status`, `peers --wait`, `pair`, `untrust`, `image`, `feed`, `outbox`, recursive folder `files`, and ordered Live/Motion `photos`).
+- macOS `NSPasteboard` drag-content verification (`portal_drag_darwin.go`) preventing notch drop-island misfires when dragging regular windows, plus a one-tap edge prompt when copying files over 25 MiB.
+- Optional one-time StoreKit 2 non-consumable Supporter badge tiers (`Coffee`, `Lunch`, `Patron`) with `Restore Purchases` in iOS Settings while keeping 100% of features free and open source.
 
 ### Changed
 - Replaced the tall desktop dashed `drop-hero` box with a compact 44px unified composer bar and always-visible recent transfer stream; aligned mobile touch targets to `>= 44pt` (iOS) and `46–48dp` (Android) and docked mobile live progress below top peer chips so switching devices mid-transfer remains accessible.

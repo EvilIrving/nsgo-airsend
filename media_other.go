@@ -17,17 +17,6 @@ import (
 	"work.onecat.airsend/internal/airpipe"
 )
 
-type pickedMediaFile struct {
-	Path    string
-	Name    string
-	MIME    string
-	Size    int64
-	ModUnix int64
-	GroupID string
-	SubRole string
-	Cleanup func()
-}
-
 func hasNativeIOSMediaPicker() bool { return false }
 
 func pickIOSLibraryMediaStream(_ *core.Scope, onPicked func(totalAssets int, start func(ctx context.Context) <-chan pickedMediaFile, err error)) {

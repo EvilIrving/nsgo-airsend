@@ -4,12 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>隐私说明 | 快传</title>
+  <link rel="canonical" href="https://airsend.onecat.work/privacy.html" />
+  <meta name="description" content="快传只在同一个局域网或个人热点内的设备之间直接传送数据，不经过云端服务器，不设账号，也不收集文件与剪贴板内容。" />
   <meta name="theme-color" content="#faf8f6" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)" />
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
   <link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png" />
   <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
   <link rel="stylesheet" href="styles.css" />
+  <!-- SEO_HEAD_START -->
+  <link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/privacy.html" />
+  <link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/privacy.html" />
+  <link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/privacy.html" />
+  <link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/privacy.html" />
+  <link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/privacy.html" />
+  <link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/privacy.html" />
+  <link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/privacy.html" />
+  <link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/privacy.html" />
+  <link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/privacy.html" />
+  <!-- SEO_HEAD_END -->
 </head>
 <body>
   <header class="nav" id="nav">
@@ -210,6 +223,9 @@
       }
 
       function detectInitialLang() {
+        if (window.__AIRSEND_PAGE_LANG__ && dict[window.__AIRSEND_PAGE_LANG__]) {
+          return window.__AIRSEND_PAGE_LANG__;
+        }
         try {
           var q = new URLSearchParams(window.location.search).get("lang");
           var nq = normalizeLang(q);
@@ -241,8 +257,28 @@
         });
       }
 
+      var langRoutes = {
+        "zh-CN": "/privacy.html",
+        "zh-TW": "/zh-tw/privacy.html",
+        "en": "/en/privacy.html",
+        "ja": "/ja/privacy.html",
+        "ko": "/ko/privacy.html",
+        "de": "/de/privacy.html",
+        "fr": "/fr/privacy.html",
+        "es": "/es/privacy.html"
+      };
+
       document.getElementById("langSelect").addEventListener("change", function (e) {
-        apply(e.target.value);
+        var next = e.target.value;
+        localStorage.setItem("airsend_lang", next);
+        if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+          var targetPath = langRoutes[next] || "/en/privacy.html";
+          if (window.location.pathname !== targetPath) {
+            window.location.href = targetPath;
+            return;
+          }
+        }
+        apply(next);
       });
 
       window.addEventListener("scroll", function () {

@@ -1214,7 +1214,7 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 					}
 					return core.Style{Color: colors.Text()}
 				}
-				return core.Style{Color: colors.Muted()}
+				return core.Style{Color: colors.Text()}
 			},
 		})
 		if peer != nil {
@@ -1444,7 +1444,7 @@ func (a *airApp) renderDirectPeerPills(cx *core.Scope, m uiMetrics) core.Node {
 									if sleepActive() && m.touch {
 										return core.Style{Color: colors.Background()}
 									}
-									return core.Style{Color: colors.Text()}
+									return core.Style{Color: colors.Muted()}
 								},
 							},
 							core.Text{
@@ -1985,7 +1985,7 @@ func (a *airApp) renderMobileBottomDock(cx, surfCx *core.Scope, m uiMetrics) cor
 			},
 			StyleFunc: func() core.Style {
 				if noTarget() {
-					return core.Style{Opacity: core.Alpha(0.42)}
+					return core.Style{Opacity: core.Alpha(0.56)}
 				}
 				return core.Style{
 					Active: &core.Style{Transform: tactilePressTransform(cx)},
@@ -2011,7 +2011,7 @@ func (a *airApp) renderMobileBottomDock(cx, surfCx *core.Scope, m uiMetrics) cor
 					Children: []core.Node{
 						ui.IconOf(icon, 14, func() core.Color {
 							if noTarget() {
-								return colors.Muted()
+								return colors.Text()
 							}
 							if primary {
 								return colors.Background()
@@ -2029,7 +2029,7 @@ func (a *airApp) renderMobileBottomDock(cx, surfCx *core.Scope, m uiMetrics) cor
 							},
 							StyleFunc: func() core.Style {
 								if noTarget() {
-									return core.Style{Color: colors.Muted()}
+									return core.Style{Color: colors.Text()}
 								}
 								if primary {
 									return core.Style{Color: colors.Background(), FontWeight: core.FontWeightSemibold}
@@ -2445,7 +2445,7 @@ func (a *airApp) renderMobileBottomDock(cx, surfCx *core.Scope, m uiMetrics) cor
 									},
 									StyleFunc: func() core.Style {
 										if noTarget() {
-											return core.Style{Opacity: core.Alpha(0.42)}
+											return core.Style{Opacity: core.Alpha(0.56)}
 										}
 										return core.Style{Background: colors.Text()}
 									},
@@ -2489,7 +2489,7 @@ func (a *airApp) renderMobileBottomDock(cx, surfCx *core.Scope, m uiMetrics) cor
 													Children: []core.Node{
 														ui.IconOf(lucide.ClipboardPaste, 14, func() core.Color {
 															if noTarget() {
-																return colors.Muted()
+																return colors.Text()
 															}
 															return colors.Background()
 														}),
@@ -2499,7 +2499,7 @@ func (a *airApp) renderMobileBottomDock(cx, surfCx *core.Scope, m uiMetrics) cor
 															Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 															StyleFunc: func() core.Style {
 																if noTarget() {
-																	return core.Style{Color: colors.Muted()}
+																	return core.Style{Color: colors.Text()}
 																}
 																return core.Style{Color: colors.Background()}
 															},
@@ -2557,7 +2557,7 @@ func (a *airApp) renderMobileBottomDock(cx, surfCx *core.Scope, m uiMetrics) cor
 								},
 								StyleFunc: func() core.Style {
 									if noTarget() {
-										return core.Style{Opacity: core.Alpha(0.42)}
+										return core.Style{Opacity: core.Alpha(0.56)}
 									}
 									return core.Style{
 										Active: &core.Style{Transform: tactilePressTransform(cx)},
@@ -2573,12 +2573,7 @@ func (a *airApp) renderMobileBottomDock(cx, surfCx *core.Scope, m uiMetrics) cor
 											Animated:       heroContentRevealAnimated(cx, a.composerHeroSeq.Load() > 0, false),
 										},
 										Children: []core.Node{
-											ui.IconOf(lucide.PenLine, 14, func() core.Color {
-												if noTarget() {
-													return colors.Muted()
-												}
-												return colors.Text()
-											}),
+											ui.IconOf(lucide.PenLine, 14, colors.Text),
 											core.Text{
 												ContentFunc: func() string { return locales.ComposeTextBtn(cx) },
 												MaxLines:    1,
@@ -2587,9 +2582,6 @@ func (a *airApp) renderMobileBottomDock(cx, surfCx *core.Scope, m uiMetrics) cor
 													FontWeight: core.FontWeightMedium,
 												},
 												StyleFunc: func() core.Style {
-													if noTarget() {
-														return core.Style{Color: colors.Muted()}
-													}
 													return core.Style{Color: colors.Text()}
 												},
 											},
@@ -4401,6 +4393,7 @@ func (a *airApp) renderSettingsBodyNodes(cx *core.Scope, m uiMetrics) []core.Nod
 						a.renderSettingsAgentSection(cx, m),
 						a.renderSettingsSystemSection(cx, m),
 						a.renderSettingsNetworkSection(cx, m),
+						a.renderSettingsSupportSection(cx, m),
 					},
 				},
 			},

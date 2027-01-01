@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +22,8 @@ import (
 	"work.onecat.airsend/internal/airpipe"
 	"work.onecat.airsend/locales"
 )
+
+var exportRecentPhotoByIDFn = exportRecentPhotoByID
 
 type recentPhotoItem struct {
 	ID        string
@@ -639,48 +642,65 @@ func (a *airApp) sendSelectedRecentPhotos() {
 		return
 	}
 
-	// iOS PhotoKit PHAsset IDs: export all selected assets (preserving original creationDate and Live Photo pairs)
-	// and send them together as ONE single FrameMediaBatch transfer!
-	a.transferring.Set(&activeProgress{Preparing: true, Index: 1, Total: len(chosen), Outgoing: true})
-	go func() {
-		var out []airpipe.OutgoingFile
-		var paths []string
-		var cleanups []func()
-		for _, item := range chosen {
-			if item.ID == "" {
-				continue
-			}
-			exported := exportRecentPhotoByID(item.ID, a.tempDir)
-			for _, f := range exported {
-				fp := f.Path
-				paths = append(paths, fp)
-				if f.Cleanup != nil {
-					cleanups = append(cleanups, f.Cleanup)
-				}
-				out = append(out, airpipe.OutgoingFile{
-					Name:    f.Name,
-					Size:    f.Size,
-					ModUnix: f.ModUnix,
-					MIME:    f.MIME,
-					GroupID: f.GroupID,
-					SubRole: f.SubRole,
-					Open:    func() (io.ReadCloser, error) { return os.Open(fp) },
-				})
-			}
+	// iOS PhotoKit PHAsset IDs: export up to 3 items concurrently and stream each photo
+	// (plus Live Photo companion video) immediately via sendPickedMediaPipeline, reusing
+	// cached ThumbPath, preserving AssetID, and marking sentRecentIDs only upon ACK.
+	a.sendPickedMediaPipeline(len(chosen), func(ctx context.Context) <-chan pickedMediaFile {
+		outCh := make(chan pickedMediaFile, 8)
+		slots := make([]chan []pickedMediaFile, len(chosen))
+		for i := range slots {
+			slots[i] = make(chan []pickedMediaFile, 1)
 		}
-		a.cx.Post(func() {
-			if len(out) == 0 {
-				a.transferring.Set(nil)
-				a.toaster.Show(ui.ToastContent{Type: ui.ToastWarning, Title: locales.ErrFailed(a.cx)})
-				return
-			}
-			a.sendOutgoingFilesWithPaths(out, paths, func() {
-				for _, fn := range cleanups {
-					fn()
+		sem := make(chan struct{}, 3)
+		for idx, item := range chosen {
+			idx, item := idx, item
+			go func() {
+				if item.ID == "" {
+					slots[idx] <- nil
+					return
 				}
-			})
-		})
-	}()
+				select {
+				case sem <- struct{}{}:
+				case <-ctx.Done():
+					slots[idx] <- nil
+					return
+				}
+				exported := exportRecentPhotoByIDFn(item.ID, a.tempDir)
+				<-sem
+				photoID := item.ID
+				for j := range exported {
+					if exported[j].SubRole != airpipe.MediaRoleLiveVideo {
+						if exported[j].ThumbPath == "" {
+							exported[j].ThumbPath = item.ThumbPath
+						}
+						if exported[j].AssetID == "" {
+							exported[j].AssetID = photoID
+						}
+						exported[j].OnAck = func() {
+							a.cx.Post(func() { a.markRecentPhotoSent(photoID) })
+						}
+					}
+				}
+				slots[idx] <- exported
+			}()
+		}
+		go func() {
+			defer close(outCh)
+			for _, slot := range slots {
+				exported := <-slot
+				for _, f := range exported {
+					select {
+					case <-ctx.Done():
+						if f.Cleanup != nil {
+							f.Cleanup()
+						}
+					case outCh <- f:
+					}
+				}
+			}
+		}()
+		return outCh
+	})
 }
 
 func (a *airApp) sendRecentPhoto(it recentPhotoItem) {

@@ -15,6 +15,7 @@
 <p align="center">
   <a href="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/EvilIrving/nsgo-airsend/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/EvilIrving/nsgo-airsend"></a>
+  <a href="https://apps.apple.com/app/id6852307996"><img alt="App Store" src="https://img.shields.io/badge/App_Store-iOS_%26_iPadOS-0D96F6"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <a href="https://airsend.onecat.work/"><img alt="Website" src="https://img.shields.io/badge/website-airsend.onecat.work-ff3b00"></a>
 </p>
@@ -38,7 +39,7 @@ AirSend runs on macOS, Windows, Linux, Android, iOS, and Web. It is written in G
 - Background receiving on Android using a `data_sync` foreground service, `PARTIAL_WAKE_LOCK`, `MulticastLock`, Direct Share targets, `PROCESS_TEXT` selection sending, and a translucent Quick Settings clipboard tile.
 - iOS Share Extension (`mobile.OnShared`), `BGTaskScheduler` refresh, `KeepAwake`, and a background task lease that closes the socket cleanly before suspension and reconnects on return.
 - Localized in 8 languages (Simplified Chinese, Traditional Chinese, English, Japanese, Korean, German, French, and Spanish) across the app UI, Android system integrations, desktop right-click menus, App Store listings, and website, following the system language by default with an in-app override in Settings.
-- Local Unix domain socket (`ctl.sock`, mode `0600`) with the `airsend-ctl` CLI and an Agent Skill (`SKILL.md`) for pushing text, files, ordered gallery photos, and structured post drafts.
+- Local control endpoint (`ctl.sock` mode `0600` on macOS/Linux, `ctl.endpoint.json` authenticated loopback TCP on Windows) with the `airsend-ctl` CLI and an Agent Skill (`SKILL.md`) for inspecting node status and recent incoming transfers (`feed`), pairing devices, queuing to the sleeping-device outbox, and pushing text, clipboard images, files, recursive folders, ordered Live/Motion Photos, and structured post drafts.
 - Structured publish drafts (`FramePublishDraft`, `FramePublishAck`, `StreamPublishMedia`). Threads and X open official web intents with text filled in. On Android, the optional host accessibility service opens supported editors such as Xiaohongshu and Jike, fills title and body, hands off media, and stops before the publish button.
 
 ## Install
@@ -55,13 +56,13 @@ irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.
 
 Both scripts verify SHA-256 checksums before installing. You can also download installers directly from the [latest release](https://github.com/EvilIrving/nsgo-airsend/releases/latest) or from [airsend.onecat.work](https://airsend.onecat.work/).
 
-Available builds in `v1.0.0`:
+Available builds in `v1.1.0`:
 
-- macOS Apple Silicon (`airsend-1.0.0-macos-arm64.dmg`) and Intel (`airsend-1.0.0-macos-x64.dmg`)
-- Windows x64 (`airsend-1.0.0-windows-x64-setup.exe`)
-- Linux x64 (`airsend-1.0.0-linux-x64.deb`, `airsend-1.0.0-linux-x64.AppImage`, `airsend-1.0.0-linux-x64.pkg.tar.gz`)
-- Android arm64 (`airsend-1.0.0-android-arm64.apk`)
-- iOS (`airsend-1.0.0-ios.ipa`, unsigned, sideload with your own signing identity)
+- iOS and iPadOS on the [Apple App Store](https://apps.apple.com/app/id6852307996) (plus unsigned `airsend-1.1.0-ios.ipa` for custom developer signing)
+- macOS Apple Silicon (`airsend-1.1.0-macos-arm64.dmg`) and Intel (`airsend-1.1.0-macos-x64.dmg`)
+- Windows x64 (`airsend-1.1.0-windows-x64-setup.exe`)
+- Linux x64 (`airsend-1.1.0-linux-x64.deb`, `airsend-1.1.0-linux-x64.AppImage`, `airsend-1.1.0-linux-x64.pkg.tar.gz`)
+- Android arm64 (`airsend-1.1.0-android-arm64.apk`)
 
 ## How AirPipe v3 works
 
@@ -82,13 +83,17 @@ When both sides dial at once, connections deduplicate deterministically by `Node
 
 ## CLI and Agent Skill
 
-On desktop, AirSend opens `<DataDir>/ctl.sock` with mode `0600` (on macOS, `~/Library/Application Support/work.onecat.airsend/ctl.sock`). Settings includes a CLI & Agent section that installs `SKILL.md` to `~/.agents/skills/airsend/` and `airsend-ctl` to `~/.local/bin/airsend-ctl`. You can also invoke `tools/airsend-ctl` from the repository.
+On desktop, AirSend opens `<DataDir>/ctl.sock` with mode `0600` on macOS and Linux (`~/Library/Application Support/work.onecat.airsend/ctl.sock` on macOS), and writes an authenticated loopback endpoint `<DataDir>/ctl.endpoint.json` on Windows. Settings includes a CLI & Agent section that installs `SKILL.md` to `~/.agents/skills/airsend/` and `airsend-ctl` to `~/.local/bin/airsend-ctl`. You can also invoke `tools/airsend-ctl` from the repository.
 
 ```sh
-airsend-ctl peers
-airsend-ctl text "hello" --peer android
-airsend-ctl files /abs/path/video.mp4 --peer android
-airsend-ctl photos /abs/path/01.jpg /abs/path/02.jpg --peer android
+airsend-ctl status
+airsend-ctl peers --wait 5
+airsend-ctl pair --peer android
+airsend-ctl text "hello" --peer android --queue
+airsend-ctl image /abs/path/shot.png --peer ios
+airsend-ctl files /abs/path/video.mp4 /abs/path/folder --peer android
+airsend-ctl photos /abs/path/01.jpg /abs/path/02.jpg --peer ios
+airsend-ctl feed --direction in --limit 5
 airsend-ctl publish --peer android --target threads \
   --title "Title" --body "Body" --tag "topic"
 ```

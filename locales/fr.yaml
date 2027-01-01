@@ -200,6 +200,16 @@ searchBtn: Rechercher
 feedSearchEmpty: Aucun transfert correspondant
 languageLabel: Langue
 languageSystem: Langue du système
+settingsSectionSupport: Soutenir le développement
+supportDesc: Toutes les fonctions sont gratuites et open source. Un pourboire unique active le badge Supporter.
+supportThanksDesc: Badge Supporter actif. Merci de soutenir la maintenance d’AirSend.
+supportBadge: Supporter
+supportTierCoffee: Pourboire café
+supportTierMeal: Pourboire repas
+supportTierPatron: Mécène
+supportRestoreBtn: Restaurer les achats
+supportRestoredToast: Badge Supporter restauré
+supportThanksToast: Merci de soutenir AirSend
 NSLocalNetworkUsageDescription: Détecte les appareils proches sur le même Wi-Fi ou partage de connexion pour transférer directement des fichiers et le presse-papiers.
 NSPhotoLibraryUsageDescription: Affiche vos photos récentes dans AirSend afin de les envoyer en un geste aux appareils proches.
 NSPhotoLibraryAddUsageDescription: Enregistre les photos, vidéos et Live Photos reçues dans votre photothèque.

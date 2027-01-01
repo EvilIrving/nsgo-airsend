@@ -200,6 +200,16 @@ searchBtn: 検索
 feedSearchEmpty: 一致する履歴がありません
 languageLabel: 言語
 languageSystem: システム設定に従う
+settingsSectionSupport: 開発を応援
+supportDesc: すべての機能は無料でオープンソースです。買い切りのチップでサポーターバッジが点灯します。
+supportThanksDesc: サポーターバッジが有効です。AirSend の開発継続へのご支援ありがとうございます。
+supportBadge: サポーター
+supportTierCoffee: コーヒー応援
+supportTierMeal: ランチ応援
+supportTierPatron: パトロン応援
+supportRestoreBtn: 購入を復元
+supportRestoredToast: サポーターバッジを復元しました
+supportThanksToast: AirSend へのご支援ありがとうございます
 NSLocalNetworkUsageDescription: 同じ Wi-Fi またはパーソナルホットスポット上の近くのデバイスを見つけ、ファイルやクリップボードを直接転送するために使用します。
 NSPhotoLibraryUsageDescription: 最近撮影した写真のサムネイルを AirSend 内に表示し、近くのデバイスへすぐ送信できるようにするために使用します。
 NSPhotoLibraryAddUsageDescription: 受信した写真、動画、Live Photos を写真ライブラリに保存するために使用します。

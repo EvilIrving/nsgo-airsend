@@ -233,7 +233,7 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 					return core.Style{
 						Background:  colors.Surface(),
 						BorderColor: colors.Border(),
-						Opacity:     core.Alpha(0.45),
+						Opacity:     core.Alpha(0.58),
 					}
 				}
 				if primary {
@@ -253,10 +253,14 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 				}
 			},
 			Children: func() []core.Node {
-				fg := colors.Text
+				fg := func() core.Color {
+					if primary && !noTarget() {
+						return colors.Background()
+					}
+					return colors.Text()
+				}
 				weight := core.FontWeightMedium
 				if primary {
-					fg = colors.Background
 					weight = core.FontWeightSemibold
 				}
 				nodes := []core.Node{
@@ -274,8 +278,8 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 						MaxLines: 1,
 						Style:    core.Style{FontSize: 10, FontWeight: core.FontWeightMedium, FlexShrink: core.NoShrink},
 						StyleFunc: ui.Colored(func() core.Color {
-							if primary {
-								return colors.Background().Faded(0.72)
+							if primary && !noTarget() {
+								return colors.Background().Faded(0.74)
 							}
 							return colors.Muted()
 						}),
@@ -443,7 +447,7 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 								return core.Style{
 									Background:  colors.Surface(),
 									BorderColor: colors.Border(),
-									Opacity:     core.Alpha(0.45),
+									Opacity:     core.Alpha(0.58),
 									Cursor:      core.CursorDefault,
 								}
 							}
@@ -456,18 +460,33 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 							}
 						},
 						Children: []core.Node{
-							ui.IconOf(lucide.ClipboardPaste, 13, colors.Background),
+							ui.IconOf(lucide.ClipboardPaste, 13, func() core.Color {
+								if noTarget() {
+									return colors.Text()
+								}
+								return colors.Background()
+							}),
 							core.Text{
 								ContentFunc: pasteLabel,
 								MaxLines:    1,
 								Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-								StyleFunc:   ui.Colored(colors.Background),
+								StyleFunc: ui.Colored(func() core.Color {
+									if noTarget() {
+										return colors.Text()
+									}
+									return colors.Background()
+								}),
 							},
 							core.Text{
-								Content:   pasteBadge,
-								MaxLines:  1,
-								Style:     core.Style{FontSize: 10, FontWeight: core.FontWeightMedium, FlexShrink: core.NoShrink},
-								StyleFunc: ui.Colored(func() core.Color { return colors.Background().Faded(0.72) }),
+								Content:  pasteBadge,
+								MaxLines: 1,
+								Style:    core.Style{FontSize: 10, FontWeight: core.FontWeightMedium, FlexShrink: core.NoShrink},
+								StyleFunc: ui.Colored(func() core.Color {
+									if noTarget() {
+										return colors.Muted()
+									}
+									return colors.Background().Faded(0.74)
+								}),
 							},
 						},
 					}

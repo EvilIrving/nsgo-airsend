@@ -200,6 +200,16 @@ searchBtn: 搜尋
 feedSearchEmpty: 沒有符合的紀錄
 languageLabel: 介面語言
 languageSystem: 跟隨系統
+settingsSectionSupport: 支持獨立開發
+supportDesc: 全部功能免費開源無限制，一次性支持可點亮支持者雨燕徽章。
+supportThanksDesc: 已點亮支持者徽章，感謝支持快傳持續維護。
+supportBadge: 支持者
+supportTierCoffee: 咖啡支持
+supportTierMeal: 簡餐支持
+supportTierPatron: 贊助支持
+supportRestoreBtn: 恢復購買
+supportRestoredToast: 已恢復支持者徽章
+supportThanksToast: 感謝支持快傳
 NSLocalNetworkUsageDescription: 用於尋找同一 Wi-Fi 或個人熱點下的附近裝置，直接傳送檔案與剪貼簿內容。
 NSPhotoLibraryUsageDescription: 用於在快傳內展示最近拍攝的照片縮圖，點一下即可傳給附近裝置。
 NSPhotoLibraryAddUsageDescription: 用於將收到的照片、影片與原況照片儲存到系統相簿。

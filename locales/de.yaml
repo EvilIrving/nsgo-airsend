@@ -200,6 +200,16 @@ searchBtn: Suchen
 feedSearchEmpty: Keine passenden Einträge
 languageLabel: Sprache
 languageSystem: Systemstandard
+settingsSectionSupport: Entwicklung unterstützen
+supportDesc: Alle Funktionen sind kostenlos und Open Source. Ein einmaliges Trinkgeld schaltet das Supporter-Abzeichen frei.
+supportThanksDesc: Supporter-Abzeichen aktiv. Danke für deine Unterstützung von AirSend.
+supportBadge: Supporter
+supportTierCoffee: Kaffee-Tipp
+supportTierMeal: Lunch-Tipp
+supportTierPatron: Patron-Tipp
+supportRestoreBtn: Käufe wiederherstellen
+supportRestoredToast: Supporter-Abzeichen wiederhergestellt
+supportThanksToast: Danke für deine Unterstützung von AirSend
 NSLocalNetworkUsageDescription: Findet Geräte im selben WLAN oder persönlichen Hotspot, um Dateien und Inhalte der Zwischenablage direkt zu übertragen.
 NSPhotoLibraryUsageDescription: Zeigt deine neuesten Fotos direkt in AirSend an, damit du sie mit einem Tippen senden kannst.
 NSPhotoLibraryAddUsageDescription: Sichert empfangene Fotos, Videos und Live Photos in deiner Fotomediathek.

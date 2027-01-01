@@ -54,6 +54,7 @@ type prefs struct {
 	ReceiveFolderName        string            `json:"receiveFolderName,omitempty"`
 	KnownEndpoints           []string          `json:"knownEndpoints,omitempty"`
 	ShowRecent               bool              `json:"showRecent"`
+	SupporterTier            string            `json:"supporterTier,omitempty"`
 }
 
 func (p prefs) saveMediaToGalleryEnabled() bool {
@@ -165,6 +166,9 @@ type airApp struct {
 	batteryOptRestricted *core.Signal[bool]
 	bgRestricted         *core.Signal[bool]
 	settingsOpen         *core.Signal[bool]
+	supporterPrices      *core.Signal[map[string]string]
+	supporterBusy        *core.Signal[string]
+	forceShowPatronage   bool
 	keepAlive            *keepAliveManager
 
 	dropPanel            *core.Window
@@ -420,6 +424,8 @@ func newAirApp(cx *core.Scope) *airApp {
 	a.batteryOptRestricted = core.NewSignal(cx, false)
 	a.bgRestricted = core.NewSignal(cx, false)
 	a.settingsOpen = core.NewSignal(cx, false)
+	a.supporterPrices = core.NewSignalFunc(cx, map[string]string{}, nil)
+	a.supporterBusy = core.NewSignal(cx, "")
 	a.keepAlive = newKeepAliveManager()
 	a.pendingPublishes = map[string]*pendingPublish{}
 	a.initPublishRules()
@@ -437,6 +443,7 @@ func newAirApp(cx *core.Scope) *airApp {
 		}
 	}
 	a.reopenAndroidReceiveFolder()
+	a.initPatronage(cx)
 
 	a.identityDir = filepath.Join(cx.DataDir(), "identity")
 	if cx.DataDir() == "" {
@@ -796,6 +803,7 @@ func (a *airApp) startBus() {
 		}
 		if desktop.IsAvailable(a.cx) && a.cx.DataDir() != "" {
 			if srv, ipcErr := bus.StartIPCServer(filepath.Join(a.cx.DataDir(), "ctl.sock")); ipcErr == nil {
+				srv.SetHooks(a.ipcHooks())
 				a.ipc = srv
 			}
 		}
@@ -2929,6 +2937,30 @@ func (a *airApp) pickAndSendPhotos() {
 					if !ok {
 						continue
 					}
+					if uri, _ := em["uri"].(string); uri != "" {
+						if sz, ok := jsonInt64(em["size"]); ok && sz > 0 {
+							name, _ := em["name"].(string)
+							if name == "" {
+								name = "media"
+							}
+							mime, _ := em["mime"].(string)
+							if mime == "" {
+								mime = airpipe.GuessMIME(name)
+							}
+							modUnix, _ := jsonInt64(em["modUnix"])
+							streamURI := uri
+							streamName := name
+							picked = append(picked, pickedMediaFile{
+								URI:     streamURI,
+								Name:    streamName,
+								MIME:    mime,
+								Size:    sz,
+								ModUnix: modUnix,
+								Open:    func() (io.ReadCloser, error) { return a.openAndroidMediaURI(streamURI, streamName) },
+							})
+							continue
+						}
+					}
 					p, _ := em["path"].(string)
 					if p == "" {
 						continue
@@ -3005,6 +3037,22 @@ func (a *airApp) pickAndSendPhotos() {
 	})
 }
 
+type pickedMediaFile struct {
+	Path      string
+	URI       string
+	AssetID   string
+	ThumbPath string
+	Name      string
+	MIME      string
+	Size      int64
+	ModUnix   int64
+	GroupID   string
+	SubRole   string
+	Open      func() (io.ReadCloser, error)
+	OnAck     func()
+	Cleanup   func()
+}
+
 func (a *airApp) sendPickedMediaFiles(picked []pickedMediaFile) {
 	a.sendPickedMediaPipeline(len(picked), func(ctx context.Context) <-chan pickedMediaFile {
 		ch := make(chan pickedMediaFile, len(picked))
@@ -3053,6 +3101,10 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 					if mime == "" {
 						mime = airpipe.GuessMIME(name)
 					}
+					openFn := it.Open
+					if openFn == nil {
+						openFn = func() (io.ReadCloser, error) { return os.Open(fp) }
+					}
 					out = append(out, airpipe.OutgoingFile{
 						Name:    name,
 						Size:    it.Size,
@@ -3060,7 +3112,8 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 						MIME:    mime,
 						GroupID: it.GroupID,
 						SubRole: it.SubRole,
-						Open:    func() (io.ReadCloser, error) { return os.Open(fp) },
+						Open:    openFn,
+						OnAck:   it.OnAck,
 					})
 				}
 				a.cx.Post(func() {
@@ -3093,14 +3146,27 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 	}
 	a.enqueueTransferJobFor(queueKey, func(jobCtx context.Context) {
 		ctx, cancel := context.WithTimeout(jobCtx, 4*time.Hour)
+		jobStart := time.Now()
+		var firstItemReady atomic.Bool
+		var pipelineDone atomic.Bool
 		stream := start(ctx)
-		a.cx.Post(func() {
-			a.transferring.Set(&activeProgress{Preparing: true, Index: 1, Total: expectedTotal, Outgoing: true, Queued: a.queuedTransferCount()})
+		prepTimer := time.AfterFunc(180*time.Millisecond, func() {
+			if firstItemReady.Load() || pipelineDone.Load() {
+				return
+			}
+			a.cx.Post(func() {
+				if firstItemReady.Load() || pipelineDone.Load() || a.transferring.GetUntracked() != nil {
+					return
+				}
+				a.transferring.Set(&activeProgress{Preparing: true, Index: 1, Total: expectedTotal, Outgoing: true, Queued: a.queuedTransferCount()})
+			})
 		})
 
 		var cleanMu sync.Mutex
 		var fallbackCleanups []func()
 		defer func() {
+			pipelineDone.Store(true)
+			prepTimer.Stop()
 			for leftover := range stream {
 				if leftover.Cleanup != nil {
 					leftover.Cleanup()
@@ -3122,6 +3188,8 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 			name      string
 			size      int64
 			thumbPath string
+			uri       string
+			assetID   string
 			subRole   string
 		}
 		var (
@@ -3140,7 +3208,14 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 		go func() {
 			defer close(outCh)
 			for it := range stream {
+				if firstItemReady.CompareAndSwap(false, true) {
+					prepTimer.Stop()
+				}
 				fp := it.Path
+				itemThumb := it.ThumbPath
+				itemURI := it.URI
+				itemAssetID := it.AssetID
+				itemAck := it.OnAck
 				name := it.Name
 				if name == "" {
 					name = filepath.Base(fp)
@@ -3159,6 +3234,10 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 					fallbackCleanups = append(fallbackCleanups, cleanFn)
 					cleanMu.Unlock()
 				}
+				openFn := it.Open
+				if openFn == nil {
+					openFn = func() (io.ReadCloser, error) { return os.Open(fp) }
+				}
 				of := airpipe.OutgoingFile{
 					Name:       name,
 					Size:       it.Size,
@@ -3168,20 +3247,32 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 					SubRole:    subRole,
 					BatchID:    batchID,
 					BatchTotal: expectedTotal,
-					Open:       func() (io.ReadCloser, error) { return os.Open(fp) },
+					Open:       openFn,
 					OnAck: func() {
 						thumb := ""
-						if subRole != airpipe.MediaRoleLiveVideo && isImagePath(name) && fp != "" {
-							if thumbsGenerated.Add(1) <= 4 {
+						if subRole != airpipe.MediaRoleLiveVideo && isImagePath(name) {
+							if hasLocalFile(itemThumb) {
+								thumb = itemThumb
+							} else if fp != "" && thumbsGenerated.Add(1) <= 4 {
 								thumb = generateImageThumbnail(thumbCache, fp, nil)
 							}
 						}
 						if cleanFn != nil {
 							cleanFn()
 						}
+						if itemAck != nil {
+							itemAck()
+						}
 						if subRole != airpipe.MediaRoleLiveVideo {
 							sentMu.Lock()
-							sentItems = append(sentItems, sentMeta{name: filepath.Base(name), size: it.Size, thumbPath: thumb, subRole: subRole})
+							sentItems = append(sentItems, sentMeta{
+								name:      filepath.Base(name),
+								size:      it.Size,
+								thumbPath: thumb,
+								uri:       itemURI,
+								assetID:   itemAssetID,
+								subRole:   subRole,
+							})
 							sentMu.Unlock()
 						}
 					},
@@ -3197,7 +3288,6 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 			}
 		}()
 
-		var pipelineDone atomic.Bool
 		upfrontOffer := &airpipe.TransferOfferPayload{
 			Kind:  "photos",
 			Count: expectedTotal,
@@ -3205,6 +3295,9 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 		sendErr := b.SendFileChannelWithOffer(ctx, targetID, upfrontOffer, outCh, func(curIdx int, of airpipe.OutgoingFile) {
 			curTotal := max(total, curIdx)
 			if curIdx >= curTotal {
+				return
+			}
+			if curTotal == 1 && time.Since(jobStart) < 180*time.Millisecond {
 				return
 			}
 			curName := filepath.Base(of.Name)
@@ -3223,6 +3316,7 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 			})
 		})
 		pipelineDone.Store(true)
+		prepTimer.Stop()
 
 		sentMu.Lock()
 		completed := slices.Clone(sentItems)
@@ -3255,6 +3349,8 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 					Direction: "out",
 					PeerAlias: targetLabel,
 					Title:     f.name,
+					URI:       f.uri,
+					AssetID:   f.assetID,
 					ThumbPath: f.thumbPath,
 					Size:      f.size,
 					At:        now,
@@ -3283,6 +3379,8 @@ func (a *airApp) sendPickedMediaPipeline(expectedTotal int, start func(ctx conte
 				}
 				children = append(children, feedChild{
 					Title:     f.name,
+					URI:       f.uri,
+					AssetID:   f.assetID,
 					ThumbPath: f.thumbPath,
 					Kind:      kind,
 					Size:      f.size,

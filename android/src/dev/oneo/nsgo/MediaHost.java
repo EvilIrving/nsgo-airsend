@@ -434,13 +434,9 @@ final class MediaHost {
 
     private List<Map<String, Object>> stagePickedUris(List<Uri> uris) throws IOException {
         ContentResolver resolver = appContext.getContentResolver();
-        File base = new File(appContext.getCacheDir(), "airsend-picked");
-        if (!base.isDirectory() && !base.mkdirs()) {
-            throw new IOException("cannot create cache dir");
-        }
-        File batchDir = Files.createTempDirectory(base.toPath(), "batch-").toFile();
         List<Map<String, Object>> out = new ArrayList<>(uris.size());
-        byte[] buf = new byte[65536];
+        File batchDir = null;
+        byte[] buf = null;
         boolean ok = false;
         try {
             for (int i = 0; i < uris.size(); i++) {
@@ -449,6 +445,27 @@ final class MediaHost {
                 long captureSec = queryCaptureSeconds(resolver, u);
                 String mime = resolver.getType(u);
                 if (mime == null) mime = "";
+                long size = queryOpenableSize(resolver, u);
+                if (size > 0) {
+                    Map<String, Object> item = new HashMap<>();
+                    item.put("uri", u.toString());
+                    item.put("name", name);
+                    item.put("mime", mime);
+                    item.put("size", size);
+                    if (captureSec > 0) {
+                        item.put("modUnix", captureSec);
+                    }
+                    out.add(item);
+                    continue;
+                }
+                if (batchDir == null) {
+                    File base = new File(appContext.getCacheDir(), "airsend-picked");
+                    if (!base.isDirectory() && !base.mkdirs()) {
+                        throw new IOException("cannot create cache dir");
+                    }
+                    batchDir = Files.createTempDirectory(base.toPath(), "batch-").toFile();
+                    buf = new byte[65536];
+                }
                 File dst = new File(batchDir, String.format(Locale.ROOT, "%04d-%s", i, name));
                 try (InputStream in = resolver.openInputStream(u);
                         OutputStream os = new FileOutputStream(dst)) {
@@ -477,7 +494,7 @@ final class MediaHost {
             ok = true;
             return out;
         } finally {
-            if (!ok || out.isEmpty()) {
+            if (batchDir != null && (!ok || out.isEmpty())) {
                 File[] children = batchDir.listFiles();
                 if (children != null) {
                     for (File f : children) f.delete();
@@ -485,6 +502,16 @@ final class MediaHost {
                 batchDir.delete();
             }
         }
+    }
+
+    private static long queryOpenableSize(ContentResolver resolver, Uri uri) {
+        try (Cursor c = resolver.query(uri, new String[] {OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) {
+                return c.getLong(0);
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return -1L;
     }
 
     private static long queryCaptureSeconds(ContentResolver resolver, Uri uri) {

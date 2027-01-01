@@ -1,7 +1,7 @@
 name: AirSend
 id: work.onecat.airsend
-version: 1.0.0
-build_number: 100
+version: 1.1.0
+build_number: 101
 
 store:
   dir: store
@@ -49,6 +49,10 @@ windows:
   before_uninstall:
     - --uninstall-cleanup
 
+linux:
+  summary: Local file, Live Photo, and clipboard sharing over mutual TLS 1.3
+  license: MIT
+
 dev:
   target: native
 
@@ -63,6 +67,7 @@ build:
     - android_arm64
 
 apple:
+  purchases: true
   requires_full_screen: false
   share_open_app: true
   info:

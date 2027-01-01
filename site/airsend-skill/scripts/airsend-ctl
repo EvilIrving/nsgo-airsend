@@ -1,27 +1,144 @@
 #!/usr/bin/env python3
-"""Minimal local CLI client for AirSend's Unix-socket control interface (ctl.sock)."""
+"""Local CLI client for AirSend's desktop control interface (ctl.sock / ctl.endpoint.json)."""
 
 import argparse
+import base64
 import json
 import os
 import socket
+import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
-DEFAULT_SOCK = Path.home() / "Library" / "Application Support" / "work.onecat.airsend" / "ctl.sock"
+
+def default_data_dir() -> Path:
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "work.onecat.airsend"
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            return Path(appdata) / "work.onecat.airsend"
+        return Path.home() / "AppData" / "Roaming" / "work.onecat.airsend"
+    xdg = os.environ.get("XDG_DATA_HOME")
+    if xdg:
+        return Path(xdg) / "work.onecat.airsend"
+    return Path.home() / ".local" / "share" / "work.onecat.airsend"
+
+
+DEFAULT_SOCK = default_data_dir() / "ctl.sock"
+
+ADB_TARGET_LAUNCH = {
+    "xhs": ("action_view_pkg", "xhsdiscover://post_note", "com.xingin.xhs"),
+    "douyin": ("component", "com.ss.android.ugc.aweme/com.ss.android.ugc.aweme.splash.SplashActivity", ""),
+    "wechat_timeline": ("component", "com.tencent.mm/com.tencent.mm.ui.LauncherUI", ""),
+    "ig": ("component", "com.instagram.android/com.instagram.mainactivity.InstagramMainActivity", ""),
+    "jike": ("component", "com.ruguoapp.jike/com.ruguoapp.jike.business.main.ui.MainActivity", ""),
+    "reddit": ("component", "com.reddit.frontpage/com.reddit.launch.main.MainActivity", ""),
+}
+
+
+def build_safe_adb_argv(target: str, user_id: int, title: str = "", body: str = "", url: str = "") -> list[str] | None:
+    if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id < 0 or user_id > 9999:
+        return None
+    text = "\n\n".join(part for part in (title.strip(), body.strip(), url.strip()) if part)
+    if target == "threads":
+        intent_url = "https://www.threads.net/intent/post?text=" + quote(text, safe="")
+        return [
+            "adb", "shell", "am", "start", "--user", str(user_id),
+            "-a", "android.intent.action.VIEW", "-d", intent_url, "com.instagram.barcelona",
+        ]
+    if target == "x":
+        intent_url = "https://x.com/intent/post?text=" + quote(text, safe="")
+        return [
+            "adb", "shell", "am", "start", "--user", str(user_id),
+            "-a", "android.intent.action.VIEW", "-d", intent_url, "com.twitter.android",
+        ]
+    spec = ADB_TARGET_LAUNCH.get(target)
+    if not spec:
+        return None
+    kind, val, pkg = spec
+    if kind == "action_view_pkg":
+        argv = ["adb", "shell", "am", "start", "--user", str(user_id), "-a", "android.intent.action.VIEW", "-d", val]
+        if pkg:
+            argv.append(pkg)
+        return argv
+    return ["adb", "shell", "am", "start", "--user", str(user_id), "-n", val]
+
+
+def estimate_transfer_timeout(paths: list[str], floor: float = 80.0) -> float:
+    total_bytes = 0
+    file_count = 0
+    skip_dirs = {".git", ".svn", ".hg"}
+    for raw in paths:
+        p = Path(raw)
+        try:
+            if p.is_file():
+                total_bytes += max(p.stat().st_size, 0)
+                file_count += 1
+            elif p.is_dir():
+                for root, dirs, files in os.walk(p):
+                    dirs[:] = [d for d in dirs if d.lower() not in skip_dirs]
+                    for name in files:
+                        if name.startswith("._") or name.lower() in {".ds_store", "thumbs.db", "desktop.ini"}:
+                            continue
+                        fp = Path(root) / name
+                        try:
+                            if fp.is_file():
+                                total_bytes += max(fp.stat().st_size, 0)
+                                file_count += 1
+                        except OSError:
+                            pass
+        except OSError:
+            pass
+    min_bytes_per_sec = 1536 * 1024  # 1.5 MiB/s conservative hotspot floor
+    per_file = min(file_count * 2.0, 1200.0) if file_count > 16 else file_count * 12.0
+    budget = floor + per_file + (total_bytes / min_bytes_per_sec) + 15.0
+    return min(max(floor, budget), 21600.0)
+
+
+def resolve_endpoint(sock_path: Path) -> tuple[str, str, str]:
+    endpoint_file = sock_path.parent / "ctl.endpoint.json"
+    if sock_path.exists() and hasattr(socket, "AF_UNIX") and sys.platform != "win32":
+        return ("unix", str(sock_path), "")
+    if endpoint_file.exists():
+        try:
+            meta = json.loads(endpoint_file.read_text(encoding="utf-8"))
+            net = str(meta.get("network") or "")
+            addr = str(meta.get("addr") or "")
+            tok = str(meta.get("token") or "")
+            if net == "tcp" and addr:
+                return ("tcp", addr, tok)
+            if net == "unix" and addr and hasattr(socket, "AF_UNIX"):
+                return ("unix", addr, tok)
+        except Exception:
+            pass
+    if sock_path.exists() and hasattr(socket, "AF_UNIX"):
+        return ("unix", str(sock_path), "")
+    raise SystemExit(f"AirSend control endpoint not found at {sock_path}. Is AirSend running?")
 
 
 def rpc(req: dict, sock_path: Path, timeout: float) -> dict:
-    if not sock_path.exists():
-        raise SystemExit(f"AirSend control socket not found at {sock_path}. Is AirSend.app running?")
-    payload = (json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8")
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.settimeout(timeout)
-        s.connect(str(sock_path))
-        s.sendall(payload)
+    net_kind, addr, token = resolve_endpoint(sock_path)
+    req_to_send = dict(req)
+    if token and "token" not in req_to_send:
+        req_to_send["token"] = token
+    payload = (json.dumps(req_to_send, ensure_ascii=False) + "\n").encode("utf-8")
+
+    if net_kind == "tcp":
+        host, port_str = addr.rsplit(":", 1)
+        conn = socket.create_connection((host, int(port_str)), timeout=timeout)
+    else:
+        conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        conn.settimeout(timeout)
+        conn.connect(addr)
+
+    with conn:
+        conn.settimeout(timeout)
+        conn.sendall(payload)
         chunks = []
         while True:
-            buf = s.recv(65536)
+            buf = conn.recv(65536)
             if not buf:
                 break
             chunks.append(buf)
@@ -34,28 +151,61 @@ def rpc(req: dict, sock_path: Path, timeout: float) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Control a running AirSend desktop instance over ctl.sock")
+    ap = argparse.ArgumentParser(description="Control a running AirSend desktop instance")
     ap.add_argument("--sock", default=os.environ.get("AIRSEND_SOCK", str(DEFAULT_SOCK)))
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("peers", help="List connected AirPipe peers")
+    sub.add_parser("status", help="Show local AirSend node status, receive folder, privacy state, and connected/sleeping peers")
+
+    p_peers = sub.add_parser("peers", help="List connected AirPipe peers (with link kind & endpoints) and sleeping trusted devices")
+    p_peers.add_argument("--peer", default="", help="Wait for a specific peer alias, ID prefix, or platform")
+    p_peers.add_argument("--wait", type=float, default=0.0, help="Seconds to roam and wait if matching peer is not yet online")
+
+    p_conn = sub.add_parser("connect", help="Dial a peer by LAN IP, Tailscale/WireGuard IP, or .local host (default port 53319)")
+    p_conn.add_argument("addr", help="Target host or host:port (e.g. 192.168.1.23 or 100.64.0.8:53319)")
+    p_conn.add_argument("--wait", type=float, default=5.0, help="Seconds to wait for TLS 1.3 handshake (default 5)")
+
+    p_roam = sub.add_parser("roam", help="Trigger an immediate UDP/AWDL/USB-ADB/Tailnet/subnet discovery sweep")
+    p_roam.add_argument("--peer", default="", help="Optional peer query to wait for")
+    p_roam.add_argument("--wait", type=float, default=1.5, help="Seconds to wait after triggering discovery (default 1.5)")
+
+    p_pair = sub.add_parser("pair", help="Bidirectionally pair an online device into My Devices (or remove trust with --untrust)")
+    p_pair.add_argument("--peer", required=True, help="Peer alias, ID prefix, or platform")
+    p_pair.add_argument("--untrust", action="store_true", help="Remove the device from My Devices instead of pairing")
+    p_pair.add_argument("--wait", type=float, default=65.0, help="Seconds to wait for 1-tap acceptance on peer (default 65)")
 
     p_txt = sub.add_parser("text", help="Push UTF-8 text to a peer's clipboard with ACK")
     p_txt.add_argument("text", nargs="?", help="Text to push (or pass --file / stdin)")
     p_txt.add_argument("--file", help="Read UTF-8 text from file")
     p_txt.add_argument("--peer", default="", help="Peer alias, ID prefix, or platform (e.g. android, ios)")
     p_txt.add_argument("--notify", action="store_true", help="Show feed/toast/notification on peer")
+    p_txt.add_argument("--queue", action="store_true", help="Queue in durable local outbox if target is a sleeping trusted device")
 
-    p_ph = sub.add_parser("photos", help="Push ordered images into mobile Photos / MediaStore")
-    p_ph.add_argument("paths", nargs="+", help="Ordered image paths (01 02 ...)")
+    p_img = sub.add_parser("image", help="Push a PNG/JPEG/GIF image directly into a peer's system clipboard")
+    p_img.add_argument("path", help="Image file path, or '-' to read image bytes from stdin")
+    p_img.add_argument("--peer", default="", help="Peer alias, ID prefix, or platform")
+
+    p_ph = sub.add_parser("photos", help="Push ordered photos, Live/Motion Photos, RAWs, videos, or media folders into mobile Photos / MediaStore")
+    p_ph.add_argument("paths", nargs="+", help="Ordered image/video/folder paths (01 02 ...)")
     p_ph.add_argument("--peer", default="", help="Peer alias, ID prefix, or platform")
-    p_ph.add_argument("--no-reverse", action="store_true", help="Insert in given order instead of reversed")
+    p_ph.add_argument("--no-reverse", action="store_true", help="Insert in given order instead of reversed camera-roll order")
     p_ph.add_argument("--notify", action="store_true", help="Show feed/toast/notification on peer")
 
-    p_fl = sub.add_parser("files", help="Push arbitrary files (e.g. .mp4) to peer receive folder")
-    p_fl.add_argument("paths", nargs="+", help="File paths")
+    p_fl = sub.add_parser("files", help="Push files or recursive directories to a peer's receive folder (or OS file clipboard)")
+    p_fl.add_argument("paths", nargs="+", help="File or directory paths")
     p_fl.add_argument("--peer", default="", help="Peer alias, ID prefix, or platform")
     p_fl.add_argument("--notify", action="store_true", help="Show feed/toast/notification on peer")
+    p_fl.add_argument("--clipboard", action="store_true", help="Write directly to desktop peer's OS file pasteboard for Cmd+V / Ctrl+V")
+    p_fl.add_argument("--queue", action="store_true", help="Queue in durable local outbox if target is a sleeping trusted device")
+
+    p_feed = sub.add_parser("feed", help="List recent incoming/outgoing transfers on this desktop (files, screenshots, texts, links)")
+    p_feed.add_argument("--direction", default="", choices=["", "in", "out"], help="Filter by direction (in = received from peer, out = sent)")
+    p_feed.add_argument("--kind", default="", choices=["", "text", "image", "video", "file"], help="Filter by item kind")
+    p_feed.add_argument("--peer", default="", help="Filter by peer alias substring")
+    p_feed.add_argument("--limit", type=int, default=10, help="Maximum items to return (default 10)")
+
+    p_ob = sub.add_parser("outbox", help="List or cancel items queued in the sleeping-device outbox")
+    p_ob.add_argument("--cancel", default="", help="Outbox item ID (e.g. ob-...) to cancel and remove")
 
     p_pub = sub.add_parser("publish", help="Send a structured post draft (text + media) to a peer")
     p_pub.add_argument("--target", required=True, help="xhs | douyin | threads | x | ig | jike | reddit | wechat_timeline")
@@ -68,25 +218,60 @@ def main() -> int:
     p_pub.add_argument("--mode", default="", choices=["", "auto", "scheme", "share", "clipboard"], help="Delivery mode")
     p_pub.add_argument("--user-id", type=int, default=0, help="Android user id (999 for cloned apps)")
     p_pub.add_argument("--copy-field", default="", choices=["", "both", "title", "body"], help="Clipboard field")
-    p_pub.add_argument("--adb", action="store_true", help="Run the returned adb hint when the peer asks for it")
+    p_pub.add_argument("--adb", action="store_true", help="Launch cloned Android target app via local safe adb arguments when needed")
 
     args = ap.parse_args()
     sock_path = Path(args.sock)
 
-    if args.cmd == "peers":
-        res = rpc({"op": "peers"}, sock_path, timeout=5.0)
+    if args.cmd == "status":
+        res = rpc({"op": "status"}, sock_path, timeout=8.0)
+    elif args.cmd == "peers":
+        wait_ms = max(0, int(args.wait * 1000))
+        res = rpc({"op": "peers", "peer": args.peer, "waitMs": wait_ms}, sock_path, timeout=max(8.0, args.wait + 5.0))
+    elif args.cmd == "connect":
+        wait_ms = max(0, int(args.wait * 1000))
+        res = rpc({"op": "connect", "addr": args.addr, "waitMs": wait_ms}, sock_path, timeout=max(10.0, args.wait + 5.0))
+    elif args.cmd == "roam":
+        wait_ms = max(0, int(args.wait * 1000))
+        res = rpc({"op": "roam", "peer": args.peer, "waitMs": wait_ms}, sock_path, timeout=max(10.0, args.wait + 5.0))
+    elif args.cmd == "pair":
+        if args.untrust:
+            res = rpc({"op": "untrust", "peer": args.peer}, sock_path, timeout=8.0)
+        else:
+            wait_ms = max(1000, int(args.wait * 1000))
+            res = rpc({"op": "pair", "peer": args.peer, "waitMs": wait_ms}, sock_path, timeout=max(15.0, args.wait + 10.0))
     elif args.cmd == "text":
         if args.file:
-            text = Path(args.file).read_text(encoding="utf-8")
+            text = Path(args.file).expanduser().read_text(encoding="utf-8")
         elif args.text is not None:
             text = args.text
         else:
             text = sys.stdin.read()
         res = rpc(
-            {"op": "send_text", "peer": args.peer, "text": text, "quiet": not args.notify},
+            {
+                "op": "send_text",
+                "peer": args.peer,
+                "text": text,
+                "quiet": not args.notify,
+                "queue": bool(args.queue),
+            },
             sock_path,
-            timeout=70.0,
+            timeout=75.0,
         )
+    elif args.cmd == "image":
+        if args.path == "-":
+            raw = sys.stdin.buffer.read()
+            req = {
+                "op": "send_clip_image",
+                "peer": args.peer,
+                "imageBase64": base64.b64encode(raw).decode("ascii"),
+            }
+            timeout = max(80.0, len(raw) / (1024 * 1024) + 80.0)
+        else:
+            abs_img = str(Path(args.path).expanduser().resolve())
+            req = {"op": "send_clip_image", "peer": args.peer, "paths": [abs_img]}
+            timeout = estimate_transfer_timeout([abs_img], floor=80.0)
+        res = rpc(req, sock_path, timeout=timeout)
     elif args.cmd == "photos":
         abs_paths = [str(Path(p).expanduser().resolve()) for p in args.paths]
         res = rpc(
@@ -98,16 +283,36 @@ def main() -> int:
                 "quiet": not args.notify,
             },
             sock_path,
-            timeout=max(45.0, len(abs_paths) * 20.0),
+            timeout=estimate_transfer_timeout(abs_paths, floor=80.0),
         )
     elif args.cmd == "files":
         abs_paths = [str(Path(p).expanduser().resolve()) for p in args.paths]
         res = rpc(
-            {"op": "send_files", "peer": args.peer, "paths": abs_paths, "quiet": not args.notify},
+            {
+                "op": "send_files",
+                "peer": args.peer,
+                "paths": abs_paths,
+                "quiet": not args.notify,
+                "clipboard": bool(args.clipboard),
+                "queue": bool(args.queue),
+            },
             sock_path,
-            timeout=max(60.0, len(abs_paths) * 30.0),
+            timeout=estimate_transfer_timeout(abs_paths, floor=80.0),
         )
-
+    elif args.cmd == "feed":
+        res = rpc(
+            {
+                "op": "feed",
+                "direction": args.direction,
+                "kind": args.kind,
+                "peer": args.peer,
+                "limit": args.limit,
+            },
+            sock_path,
+            timeout=8.0,
+        )
+    elif args.cmd == "outbox":
+        res = rpc({"op": "outbox", "cancelId": args.cancel}, sock_path, timeout=8.0)
     elif args.cmd == "publish":
         abs_media = [str(Path(p).expanduser().resolve()) for p in args.media]
         res = rpc(
@@ -127,13 +332,15 @@ def main() -> int:
                 },
             },
             sock_path,
-            timeout=max(60.0, len(abs_media) * 30.0),
+            timeout=estimate_transfer_timeout(abs_media, floor=85.0),
         )
         pub = res.get("publish") or {}
-        if args.adb and pub.get("adbHint"):
-            import subprocess
-            print(pub["adbHint"])
-            rc = subprocess.call(pub["adbHint"], shell=True)
+        if args.adb and pub.get("status") == "need_adb_user":
+            argv = build_safe_adb_argv(args.target, args.user_id, args.title, args.body, args.url)
+            if argv is None:
+                print(f"Refusing unsafe adb target/user-id: target={args.target!r} user_id={args.user_id!r}", file=sys.stderr)
+                return 2
+            rc = subprocess.call(argv)
             if rc != 0:
                 return rc
 

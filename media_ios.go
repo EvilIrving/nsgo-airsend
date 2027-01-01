@@ -40,17 +40,6 @@ const (
 	avExportStatusCompleted      = int64(3)
 )
 
-type pickedMediaFile struct {
-	Path    string
-	Name    string
-	MIME    string
-	Size    int64
-	ModUnix int64
-	GroupID string
-	SubRole string
-	Cleanup func()
-}
-
 var (
 	iosMediaOnce        sync.Once
 	iosMediaPickerClass objc.Class

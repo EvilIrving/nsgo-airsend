@@ -67,31 +67,7 @@ func extractSingleURL(raw string) string {
 // parseManualEndpoint parses user-entered LAN / overlay targets such as
 // "192.168.1.20", "192.168.1.20:53319", "[fd7a::1]:53319", or "my-mac.local".
 func parseManualEndpoint(raw string) (host string, port int, ok bool) {
-	s := strings.TrimSpace(raw)
-	if s == "" || strings.ContainsAny(s, " \t\r\n/") {
-		return "", 0, false
-	}
-	port = airpipe.DefaultPort
-	if h, p, err := net.SplitHostPort(s); err == nil {
-		pn, perr := strconv.Atoi(p)
-		if perr != nil || pn < 1 || pn > 65535 || strings.TrimSpace(h) == "" {
-			return "", 0, false
-		}
-		host = strings.TrimSpace(h)
-		port = pn
-	} else {
-		host = strings.Trim(s, "[]")
-		if host == "" {
-			return "", 0, false
-		}
-		if ip := net.ParseIP(host); ip == nil {
-			// Accept valid local hostnames (e.g. my-mac.local) without port colons.
-			if strings.Contains(host, ":") || !strings.Contains(host, ".") {
-				return "", 0, false
-			}
-		}
-	}
-	return host, port, true
+	return airpipe.ParseEndpoint(raw)
 }
 
 func (a *airApp) thumbCacheDir() string {

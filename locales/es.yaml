@@ -200,6 +200,16 @@ searchBtn: Buscar
 feedSearchEmpty: No hay transferencias coincidentes
 languageLabel: Idioma
 languageSystem: Idioma del sistema
+settingsSectionSupport: Apoyar el desarrollo
+supportDesc: Todas las funciones son gratuitas y de código abierto. Una propina única activa la insignia Supporter.
+supportThanksDesc: Insignia Supporter activa. Gracias por apoyar el mantenimiento de AirSend.
+supportBadge: Supporter
+supportTierCoffee: Café de apoyo
+supportTierMeal: Almuerzo de apoyo
+supportTierPatron: Mecenas
+supportRestoreBtn: Restaurar compras
+supportRestoredToast: Insignia Supporter restaurada
+supportThanksToast: Gracias por apoyar AirSend
 NSLocalNetworkUsageDescription: Busca dispositivos cercanos en la misma red Wi-Fi o punto de acceso personal para transferir archivos y el portapapeles directamente.
 NSPhotoLibraryUsageDescription: Muestra tus fotos más recientes en AirSend para enviarlas con un toque a dispositivos cercanos.
 NSPhotoLibraryAddUsageDescription: Guarda en tu fototeca las fotos, vídeos y Live Photos recibidos.

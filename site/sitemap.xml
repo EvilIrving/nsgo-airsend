@@ -1,12 +1,226 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://airsend.onecat.work/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/" />
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/zh-tw/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/" />
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/en/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/" />
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/ja/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/" />
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/ko/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/" />
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/de/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/" />
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/fr/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/" />
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/es/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/" />
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
     <loc>https://airsend.onecat.work/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/privacy.html" />
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/zh-tw/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/privacy.html" />
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/en/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/privacy.html" />
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/ja/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/privacy.html" />
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/ko/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/privacy.html" />
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/de/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/privacy.html" />
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/fr/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/privacy.html" />
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://airsend.onecat.work/es/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/privacy.html" />
     <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>

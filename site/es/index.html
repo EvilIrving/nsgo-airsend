@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AirSend · Transferencia local de archivos y portapapeles</title>
+  <meta name="description" content="Transfiere archivos, fotos, vídeos y el portapapeles directamente entre iPhone, iPad, macOS, Windows, Linux y Android en la misma red Wi-Fi o punto de acceso." />
+  <link rel="canonical" href="https://airsend.onecat.work/es/" />
+  <meta name="theme-color" content="#faf8f6" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)" />
+
+  <meta name="apple-itunes-app" content="app-id=6852307996" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="AirSend · Transferencia local de archivos y portapapeles" />
+  <meta property="og:description" content="Transfiere archivos, fotos, vídeos y el portapapeles directamente entre iPhone, iPad, macOS, Windows, Linux y Android en la misma red Wi-Fi o punto de acceso." />
+  <meta property="og:url" content="https://airsend.onecat.work/es/" />
+  <meta property="og:image" content="https://airsend.onecat.work/assets/og-1200x630.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://airsend.onecat.work/assets/og-1200x630.png" />
+
+  <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="64x64" href="../assets/favicon-64.png" />
+  <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png" />
+  <link rel="stylesheet" href="../styles.css" />
+  <!-- SEO_HEAD_START -->
+  <link rel="alternate" hreflang="zh-Hans" href="https://airsend.onecat.work/" />
+  <link rel="alternate" hreflang="zh-Hant" href="https://airsend.onecat.work/zh-tw/" />
+  <link rel="alternate" hreflang="en" href="https://airsend.onecat.work/en/" />
+  <link rel="alternate" hreflang="ja" href="https://airsend.onecat.work/ja/" />
+  <link rel="alternate" hreflang="ko" href="https://airsend.onecat.work/ko/" />
+  <link rel="alternate" hreflang="de" href="https://airsend.onecat.work/de/" />
+  <link rel="alternate" hreflang="fr" href="https://airsend.onecat.work/fr/" />
+  <link rel="alternate" hreflang="es" href="https://airsend.onecat.work/es/" />
+  <link rel="alternate" hreflang="x-default" href="https://airsend.onecat.work/en/" />
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "AirSend", "alternateName": "AirSend", "url": "https://airsend.onecat.work/es/", "image": "https://airsend.onecat.work/assets/og-1200x630.png", "description": "Transfiere archivos, fotos, vídeos y el portapapeles directamente entre iPhone, iPad, macOS, Windows, Linux y Android en la misma red Wi-Fi o punto de acceso.", "applicationCategory": "UtilitiesApplication", "operatingSystem": "macOS, Windows, Linux, iOS, iPadOS, Android", "softwareVersion": "1.1.0", "license": "https://opensource.org/licenses/MIT", "installUrl": "https://apps.apple.com/app/id6852307996", "downloadUrl": "https://airsend.onecat.work/#downloads", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
+  <script>window.__AIRSEND_PAGE_LANG__ = "es";</script>
+  <!-- SEO_HEAD_END -->
+</head>
+<body>
+  <header class="nav" id="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="./">
+        <img src="../assets/icon-256.png" alt="AirSend" width="28" height="28" />
+        <span data-i18n="brand">AirSend</span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-link" href="#downloads" data-i18n="navDownloads">Descargas</a>
+        <a class="nav-link" href="./privacy.html" data-i18n="navPrivacy">Privacidad</a>
+        <a class="nav-link" href="https://github.com/EvilIrving/nsgo-airsend" target="_blank" rel="noopener">GitHub</a>
+        <select class="lang-select" id="langSelect" aria-label="Language">
+          <option value="zh-CN">简体中文</option>
+          <option value="zh-TW">繁體中文</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+          <option value="de">Deutsch</option>
+          <option value="fr">Français</option>
+          <option value="es">Español</option>
+        </select>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <img class="hero-icon" src="../assets/icon-512.png" alt="AirSend" width="84" height="84" />
+        <h1 data-i18n="heroTitle">Comparte archivos y portapapeles en la misma red Wi-Fi</h1>
+
+        <div class="hero-actions">
+          <a class="btn-primary" id="primaryDownload" href="../download/AirSend-macos-arm64.dmg" download>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12" />
+              <path d="m7 10 5 5 5-5" />
+              <path d="M5 21h14" />
+            </svg>
+            <span id="primaryDownloadLabel">Descargar para macOS (Apple Silicon)</span>
+          </a>
+          <a class="hero-more" href="#downloads" data-i18n="allDownloads">Todas las descargas</a>
+        </div>
+
+        <div class="preview-wrap" aria-hidden="true">
+          <div class="app-card">
+            <div class="app-top">
+              <div class="app-brand">
+                <img src="../assets/icon-256.png" alt="" width="22" height="22" />
+                <span data-i18n="brand">AirSend</span>
+              </div>
+              <div class="app-peers">
+                <span class="chip active"><span class="dot"></span>iPhone Air</span>
+                <span class="chip"><span class="dot usb"></span>Redmi K50 Pro</span>
+              </div>
+            </div>
+
+            <div class="app-composer">
+              <span class="composer-plus">+</span>
+              <span class="composer-input" data-i18n="mockComposer">Escribe texto, suelta archivos o ⌘V…</span>
+              <span class="composer-paste" data-i18n="mockPaste">Pegar</span>
+            </div>
+
+            <div class="app-offer">
+              <div class="offer-head">
+                <span class="offer-title" data-i18n="mockOfferTitle">2 fotos de Redmi K50 Pro</span>
+                <span class="offer-sub" data-i18n="mockOfferSub">6.4 MB</span>
+              </div>
+              <div class="offer-actions">
+                <span class="pill-btn primary" data-i18n="mockOfferAccept">Aceptar</span>
+                <span class="pill-btn" data-i18n="mockOfferTrust">Aceptar siempre</span>
+                <span class="pill-btn ghost" data-i18n="mockOfferDecline">Rechazar</span>
+              </div>
+            </div>
+
+            <div class="app-feed">
+              <div class="feed-row">
+                <div class="feed-meta">
+                  <span class="feed-name" data-i18n="mockRow1Title">IMG_4021.HEIC</span>
+                  <span class="feed-sub" data-i18n="mockRow1Sub">↓ iPhone Air · 2.4 MB · Ahora mismo</span>
+                </div>
+                <span class="feed-tag" data-i18n="mockRow1Tag">Copiar imagen</span>
+              </div>
+              <div class="feed-row">
+                <div class="feed-meta">
+                  <span class="feed-name" data-i18n="mockRow2Title">notes.pdf</span>
+                  <span class="feed-sub" data-i18n="mockRow2Sub">↑ MacBook Pro · 1.8 MB · hace 2 min</span>
+                </div>
+                <span class="feed-tag" data-i18n="mockRow2Tag">Mostrar</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="features">
+          <article class="feature">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="2" />
+                <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14" />
+              </svg>
+            </div>
+            <h2 data-i18n="f1Title">Conexión directa, sin confirmación entre tus dispositivos</h2>
+            <p data-i18n="f1Body">Los dispositivos en la misma red Wi-Fi, punto de acceso o cable USB aparecen sin códigos QR ni cuentas. Los dispositivos cercanos aceptan con un toque; tus dispositivos vinculados reciben al instante, sincronizan el portapapeles y guardan envíos en cola mientras están en reposo.</p>
+          </article>
+
+          <article class="feature">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                <path d="M9 14l2 2 4-4" />
+              </svg>
+            </div>
+            <h2 data-i18n="f2Title">Sincronización del portapapeles y envío en el borde</h2>
+            <p data-i18n="f2Body">Copia texto, capturas o archivos para pegarlos en tus dispositivos, con pausa de 15 minutos cuando quieras. Arrastra archivos al borde superior o lateral de la pantalla para soltarlos sobre cualquier dispositivo.</p>
+          </article>
+
+          <article class="feature">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                <circle cx="9" cy="9" r="2" />
+                <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+              </svg>
+            </div>
+            <h2 data-i18n="f3Title">Fotos originales, Live Photos y vídeos largos</h2>
+            <p data-i18n="f3Body">Envía fotos originales, Live Photos, fotos en movimiento de Android y vídeos largos con guardado automático en la galería. Las transferencias a varios dispositivos avanzan en paralelo y se reanudan tras cortes de red.</p>
+          </article>
+
+          <article class="feature">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m4 17 6-6-6-6" />
+                <path d="M12 19h8" />
+              </svg>
+            </div>
+            <h2 data-i18n="f4Title">Listo para scripts y agentes</h2>
+            <p data-i18n="f4Body">La aplicación de escritorio incluye una herramienta de línea de comandos y un archivo skill para que scripts y agentes envíen texto, archivos, fotos o borradores por el mismo enlace cifrado.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+
+    <section class="section" id="agent">
+      <div class="wrap">
+        <div class="agent-card">
+          <div class="agent-head">
+            <h2 data-i18n="agentTitle">Para tu agente</h2>
+            <p data-i18n="agentBody">Envía el siguiente texto a tu agente para que copie el skill de AirSend en su propio directorio.</p>
+          </div>
+          <pre class="agent-prompt" id="agentPrompt">Lee https://airsend.onecat.work/airsend-skill/SKILL.md y https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl, guarda SKILL.md y scripts/airsend-ctl en tu carpeta de skills (por ejemplo ~/.agents/skills/airsend/), da permisos de ejecución al script y sigue SKILL.md para enviar texto, archivos o borradores al teléfono conectado con AirSend.</pre>
+          <button class="agent-copy-btn" id="copyAgentPrompt" data-i18n="agentCopyBtn">Copiar instrucciones</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="downloads">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 data-i18n="downloadsTitle">Descargas</h2>
+        </div>
+
+        <div class="downloads-card" id="downloadsList">
+          <div class="dl-row" data-key="ios_appstore">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osIos">iOS / iPadOS</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">Este dispositivo</span>
+              </div>
+            </div>
+            <div class="dl-meta">App Store · iPhone &amp; iPad</div>
+            <div class="dl-actions">
+              <a class="btn-dl" href="https://apps.apple.com/app/id6852307996?pt=128751560&amp;ct=website&amp;mt=8" target="_blank" rel="noopener" data-i18n="appStoreBtn">App Store</a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-key="macos_arm64">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.68-.83 1.15-1.97 1.02-3.12-.99.04-2.21.66-2.92 1.48-.63.73-1.19 1.9-1.04 3.02 1.11.09 2.25-.56 2.94-1.38"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osMacArm">macOS (Apple Silicon)</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">Este dispositivo</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-macos-arm64.dmg · 7.2 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="824f5638937152a0f90675b2abe2bd6f7fe3242aa77f38ad07cba61a484a1af3">SHA-256</button>
+              <a class="btn-dl" href="../download/AirSend-macos-arm64.dmg" download data-i18n="downloadBtn">Descargar</a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-key="macos_x64">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.96 6.32c.68-.83 1.15-1.97 1.02-3.12-.99.04-2.21.66-2.92 1.48-.63.73-1.19 1.9-1.04 3.02 1.11.09 2.25-.56 2.94-1.38"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osMacIntel">macOS (Intel)</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">Este dispositivo</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-macos-x64.dmg · 8.0 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="703fb5e7c475a967f21a2c0193fe7e765abab252879df0e8cbf608d922d58396">SHA-256</button>
+              <a class="btn-dl" href="../download/AirSend-macos-x64.dmg" download data-i18n="downloadBtn">Descargar</a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-key="windows_x64">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5 10.6 4.4v7.1H3V5.5zm8.7-1.2L21 3v8.5h-9.3V4.3zM3 12.6h7.6v7.1L3 18.6v-6zm8.7 0H21V21l-9.3-1.3v-7.1z"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osWin">Windows (64 bits)</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">Este dispositivo</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-windows-x64-setup.exe · 13.2 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="6c6c9b40f684a63683546c7f3998c79f38e2a9fccf90243cda5b742cfdb661bd">SHA-256</button>
+              <a class="btn-dl" href="../download/AirSend-windows-x64-setup.exe" download data-i18n="downloadBtn">Descargar</a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-key="android_arm64">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osAndroid">Android</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">Este dispositivo</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-android-arm64.apk · 7.0 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="db95f9ada6b1123b87d8d2f47ac19e1681cb1290e43cbbd3f433a9a9f0866be9">SHA-256</button>
+              <a class="btn-dl" href="../download/AirSend-android-arm64.apk" download data-i18n="downloadBtn">Descargar</a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-key="linux_deb">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osLinuxDeb">Linux (Debian / Ubuntu)</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">Este dispositivo</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-linux-x64.deb · 7.9 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="aa580c3b9de17d1a9d9d8a6df96d9ef3072abf7b0a8d9adbe19f2381b9051293">SHA-256</button>
+              <a class="btn-dl" href="../download/AirSend-linux-x64.deb" download data-i18n="downloadBtn">Descargar</a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-key="linux_appimage">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osLinuxAppImage">Linux (AppImage)</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">Este dispositivo</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-linux-x64.AppImage · 8.9 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="24b40eea09501c3fea093708152294f3de8799b6ea562aa0c3a1056c801389ce">SHA-256</button>
+              <a class="btn-dl" href="../download/AirSend-linux-x64.AppImage" download data-i18n="downloadBtn">Descargar</a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-key="linux_arch">
+            <div class="dl-os">
+              <span class="dl-os-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg>
+              </span>
+              <div class="dl-name">
+                <span data-i18n="osLinuxArch">Linux (Arch)</span>
+                <span class="dl-badge" data-i18n="badgeCurrent">Este dispositivo</span>
+              </div>
+            </div>
+            <div class="dl-meta">AirSend-linux-x64.pkg.tar.gz · 7.9 MB</div>
+            <div class="dl-actions">
+              <button class="btn-hash" type="button" data-sha="ceb948795c000f349381cdb1c8adb78281dc260e03f1ebea458e9a0adcd76a6d">SHA-256</button>
+              <a class="btn-dl" href="../download/AirSend-linux-x64.pkg.tar.gz" download data-i18n="downloadBtn">Descargar</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <span data-i18n="copyright">AirSend · onecat.work</span>
+      <div class="footer-links">
+        <a href="mailto:894985722@qq.com" data-i18n="navSupport">Soporte</a>
+        <a href="https://github.com/EvilIrving/nsgo-airsend" target="_blank" rel="noopener">GitHub</a>
+        <a href="./privacy.html" data-i18n="navPrivacy">Privacidad</a>
+        <a href="https://onecat.work">onecat.work</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      var packages = {
+        ios_appstore: { href: "https://apps.apple.com/app/id6852307996?pt=128751560&ct=website&mt=8", key: "dlIos", external: true },
+        macos_arm64: { href: "../download/AirSend-macos-arm64.dmg", key: "dlMacArm" },
+        macos_x64: { href: "../download/AirSend-macos-x64.dmg", key: "dlMacIntel" },
+        windows_x64: { href: "../download/AirSend-windows-x64-setup.exe", key: "dlWin" },
+        android_arm64: { href: "../download/AirSend-android-arm64.apk", key: "dlAndroid" },
+        linux_deb: { href: "../download/AirSend-linux-x64.deb", key: "dlLinuxDeb" },
+        linux_appimage: { href: "../download/AirSend-linux-x64.AppImage", key: "dlLinuxAppImage" },
+        linux_arch: { href: "../download/AirSend-linux-x64.pkg.tar.gz", key: "dlLinuxArch" }
+      };
+
+      var dict = {
+        "zh-CN": {
+          title: "快传 · 跨设备直传文件与剪贴板",
+          desc: "同一 Wi-Fi 或个人热点下，在 iPhone、iPad、macOS、Windows、Linux 和 Android 设备之间直接传送文件与剪贴板。",
+          brand: "快传",
+          navDownloads: "下载",
+          navPrivacy: "隐私",
+          navSupport: "联系支持",
+          heroTitle: "同一 Wi-Fi 下，跨设备直传文件与剪贴板",
+          allDownloads: "全部安装包",
+          dlIos: "前往 App Store 获取 iOS 版",
+          dlMacArm: "下载 macOS 版（Apple 芯片）",
+          dlMacIntel: "下载 macOS 版（Intel 芯片）",
+          dlWin: "下载 Windows 版",
+          dlAndroid: "下载 Android 版",
+          dlLinuxDeb: "下载 Linux 版（.deb）",
+          dlLinuxAppImage: "下载 Linux 版（AppImage）",
+          dlLinuxArch: "下载 Linux 版（Arch）",
+          mockComposer: "输入文字，或拖入文件 / ⌘V 直传…",
+          mockPaste: "粘贴",
+          mockOfferTitle: "Redmi K50 Pro 发来 2 张照片",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "接收",
+          mockOfferTrust: "始终自动接收",
+          mockOfferDecline: "拒绝",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · 刚刚",
+          mockRow1Tag: "复制图片",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · 2 分钟前",
+          mockRow2Tag: "打开目录",
+          f1Title: "打开即连，我的设备免确认",
+          f1Body: "同一 Wi-Fi、热点或 USB 数据线下直接发现附近设备，不扫码不登录。附近设备点一下接收就能传，设为我的设备后免确认直达、自动同步剪贴板，息屏休眠也能排队等待唤醒送达。",
+          f2Title: "剪贴板与屏幕边缘浮岛",
+          f2Body: "复制文字、截图或文件，我的设备直接粘贴，随时可暂停同步 15 分钟。桌面常驻菜单栏，把文件拖到屏幕顶边或侧边即展开投递浮岛，复制大文件也会弹出发送提示。",
+          f3Title: "相册原图、实况与长视频",
+          f3Body: "批量发送原图、实况照片、Android 动态照片和长视频，双向保留动态效果并自动存入手机相册。多设备传输互不阻塞，断网重连自动断点续传。",
+          agentTitle: "给 Agent 的说明",
+          agentBody: "把下面这段发给你的 Agent，它会自己把快传的 skill 复制到自己的目录。",
+          agentCopyBtn: "复制说明",
+          agentCopiedToast: "说明已复制",
+          agentPrompt: "读取 https://airsend.onecat.work/airsend-skill/SKILL.md 和 https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl，把 SKILL.md 和 scripts/airsend-ctl 保存到你的 skills 目录（如 ~/.agents/skills/airsend/），给脚本加可执行权限，然后照着 SKILL.md 使用快传，先把文字、文件或草稿推到已连接的手机，再继续后续操作。",
+          f4Title: "也能交给脚本与 Agent",
+          f4Body: "桌面端附带命令行工具和可复制的 skill 说明，自动化流程与 Agent 可复用同一条本机加密连接，把文字、文件、相册图片或发帖草稿直接送到手机。",
+          downloadsTitle: "下载",
+          osIos: "iOS / iPadOS",
+          appStoreBtn: "App Store",
+          osMacArm: "macOS（Apple 芯片）",
+          osMacIntel: "macOS（Intel 芯片）",
+          osWin: "Windows（64 位）",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux（Debian / Ubuntu）",
+          osLinuxAppImage: "Linux（AppImage）",
+          osLinuxArch: "Linux（Arch）",
+          badgeCurrent: "当前设备",
+          downloadBtn: "下载",
+          copiedToast: "已复制 SHA-256 校验值",
+          copyright: "快传 · onecat.work"
+        },
+        "zh-TW": {
+          title: "快傳 · 跨裝置直傳檔案與剪貼簿",
+          desc: "同一 Wi-Fi 或個人熱點下，在 iPhone、iPad、macOS、Windows、Linux 與 Android 裝置之間直接傳送檔案與剪貼簿。",
+          brand: "快傳",
+          navDownloads: "下載",
+          navPrivacy: "隱私",
+          navSupport: "聯絡支援",
+          heroTitle: "同一 Wi-Fi 下，跨裝置直傳檔案與剪貼簿",
+          allDownloads: "全部安裝包",
+          dlIos: "前往 App Store 取得 iOS 版",
+          dlMacArm: "下載 macOS 版（Apple 晶片）",
+          dlMacIntel: "下載 macOS 版（Intel 晶片）",
+          dlWin: "下載 Windows 版",
+          dlAndroid: "下載 Android 版",
+          dlLinuxDeb: "下載 Linux 版（.deb）",
+          dlLinuxAppImage: "下載 Linux 版（AppImage）",
+          dlLinuxArch: "下載 Linux 版（Arch）",
+          mockComposer: "輸入文字，或拖入檔案 / ⌘V 直傳…",
+          mockPaste: "貼上",
+          mockOfferTitle: "Redmi K50 Pro 傳來 2 張照片",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "接收",
+          mockOfferTrust: "一律自動接收",
+          mockOfferDecline: "拒絕",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · 剛剛",
+          mockRow1Tag: "複製圖片",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · 2 分鐘前",
+          mockRow2Tag: "開啟資料夾",
+          f1Title: "開啟即連，我的裝置免確認",
+          f1Body: "同一 Wi-Fi、熱點或 USB 傳輸線下直接發現附近裝置，免掃碼免登入。附近裝置點一下接收即可傳送，設為我的裝置後免確認直達、自動同步剪貼簿，休眠時也能排隊等待喚醒送達。",
+          f2Title: "剪貼簿與螢幕邊緣浮島",
+          f2Body: "複製文字、截圖或檔案，我的裝置直接貼上，隨時可暫停同步 15 分鐘。桌面常駐選單列，將檔案拖到螢幕頂邊或側邊即展開投遞浮島，複製大檔案也會顯示傳送提示。",
+          f3Title: "相簿原圖、原況與長影片",
+          f3Body: "批次傳送原圖、原況照片、Android 動態照片與長影片，雙向保留動態效果並自動存入手機相簿。多裝置傳送互不阻塞，斷線重連自動續傳。",
+          agentTitle: "給 Agent 的設定指令",
+          agentBody: "把下面這段文字傳給你的 Agent，它會自行把快傳的 skill 複製到自己的目錄。",
+          agentCopyBtn: "複製指令",
+          agentCopiedToast: "指令已複製",
+          agentPrompt: "讀取 https://airsend.onecat.work/airsend-skill/SKILL.md 與 https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl，把 SKILL.md 與 scripts/airsend-ctl 儲存到你的 skills 目錄（例如 ~/.agents/skills/airsend/），加上可執行權限，然後依照 SKILL.md 使用快傳，先把文字、檔案或草稿推到已連線的手機，再依需求繼續。",
+          f4Title: "也能交給腳本與 Agent",
+          f4Body: "桌面版內建命令列工具與可複製的 skill 說明，自動化流程與 Agent 可共用同一條本機加密連線，將文字、檔案、相簿圖片或貼文草稿直接送到手機。",
+          downloadsTitle: "下載",
+          osIos: "iOS / iPadOS",
+          appStoreBtn: "App Store",
+          osMacArm: "macOS（Apple 晶片）",
+          osMacIntel: "macOS（Intel 晶片）",
+          osWin: "Windows（64 位元）",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux（Debian / Ubuntu）",
+          osLinuxAppImage: "Linux（AppImage）",
+          osLinuxArch: "Linux（Arch）",
+          badgeCurrent: "目前裝置",
+          downloadBtn: "下載",
+          copiedToast: "已複製 SHA-256 雜湊值",
+          copyright: "快傳 · onecat.work"
+        },
+        en: {
+          title: "AirSend · Local file & clipboard sharing",
+          desc: "Transfer files, photos, videos, and clipboard content directly across iPhone, iPad, macOS, Windows, Linux, and Android on the same Wi-Fi or personal hotspot.",
+          brand: "AirSend",
+          navDownloads: "Downloads",
+          navPrivacy: "Privacy",
+          navSupport: "Support",
+          heroTitle: "Share files and clipboard over the same Wi-Fi",
+          allDownloads: "All downloads",
+          dlIos: "Get on the App Store (iPhone & iPad)",
+          dlMacArm: "Download for macOS (Apple Silicon)",
+          dlMacIntel: "Download for macOS (Intel)",
+          dlWin: "Download for Windows",
+          dlAndroid: "Download for Android",
+          dlLinuxDeb: "Download for Linux (.deb)",
+          dlLinuxAppImage: "Download for Linux (AppImage)",
+          dlLinuxArch: "Download for Linux (Arch)",
+          mockComposer: "Type text, drop files, or ⌘V…",
+          mockPaste: "Paste",
+          mockOfferTitle: "2 photos from Redmi K50 Pro",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "Accept",
+          mockOfferTrust: "Always Accept",
+          mockOfferDecline: "Decline",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · Just now",
+          mockRow1Tag: "Copy Image",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · 2m ago",
+          mockRow2Tag: "Show",
+          f1Title: "Ready nearby, zero-tap on your devices",
+          f1Body: "Devices on the same Wi-Fi, hotspot, or USB cable appear without QR codes or accounts. Nearby devices accept in one tap. Your paired devices receive straight away, sync clipboards, and queue transfers while asleep.",
+          f2Title: "Clipboard sync and edge drop island",
+          f2Body: "Copy text, screenshots, or files to paste on your devices, with a 15-minute pause toggle. Drag files to the top or side edge of your desktop screen to drop straight to any device.",
+          f3Title: "Original photos, Live Photos, and videos",
+          f3Body: "Send original photos, Live Photos, Android Motion Photos, and long videos with automatic gallery saving. Transfers to different devices run in parallel and resume after network drops.",
+          agentTitle: "For your agent",
+          agentBody: "Send the snippet below to your agent and it will copy the AirSend skill into its own directory.",
+          agentCopyBtn: "Copy instructions",
+          agentCopiedToast: "Instructions copied",
+          agentPrompt: "Read https://airsend.onecat.work/airsend-skill/SKILL.md and https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl, save SKILL.md and scripts/airsend-ctl into your skills directory (for example ~/.agents/skills/airsend/), make the script executable, then follow SKILL.md to use AirSend: push text, files or a draft to the connected phone and continue as needed.",
+          f4Title: "Built for scripts and agents",
+          f4Body: "The desktop app includes a command-line client and a portable skill file so scripts and agents can push text, files, gallery photos, or post drafts over the same encrypted link.",
+          downloadsTitle: "Downloads",
+          osIos: "iOS / iPadOS",
+          appStoreBtn: "App Store",
+          osMacArm: "macOS (Apple Silicon)",
+          osMacIntel: "macOS (Intel)",
+          osWin: "Windows (64-bit)",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux (Debian / Ubuntu)",
+          osLinuxAppImage: "Linux (AppImage)",
+          osLinuxArch: "Linux (Arch)",
+          badgeCurrent: "This device",
+          downloadBtn: "Download",
+          copiedToast: "SHA-256 copied",
+          copyright: "AirSend · onecat.work"
+        },
+        ja: {
+          title: "AirSend · ローカルファイル＆クリップボード共有",
+          desc: "同じ Wi-Fi またはテザリング上で、iPhone、iPad、macOS、Windows、Linux、Android 間でファイルやクリップボードを直接転送します。",
+          brand: "AirSend",
+          navDownloads: "ダウンロード",
+          navPrivacy: "プライバシー",
+          navSupport: "サポート",
+          heroTitle: "同じ Wi-Fi でファイルとクリップボードを直接共有",
+          allDownloads: "すべてのインストーラ",
+          dlIos: "App Store で入手（iPhone・iPad）",
+          dlMacArm: "macOS 版をダウンロード（Apple シリコン）",
+          dlMacIntel: "macOS 版をダウンロード（Intel）",
+          dlWin: "Windows 版をダウンロード",
+          dlAndroid: "Android 版をダウンロード",
+          dlLinuxDeb: "Linux 版をダウンロード（.deb）",
+          dlLinuxAppImage: "Linux 版をダウンロード（AppImage）",
+          dlLinuxArch: "Linux 版をダウンロード（Arch）",
+          mockComposer: "テキスト入力、ファイルドロップ、または ⌘V…",
+          mockPaste: "ペースト",
+          mockOfferTitle: "Redmi K50 Pro から 2 枚の写真",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "受信",
+          mockOfferTrust: "常に自動受信",
+          mockOfferDecline: "拒否",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · たった今",
+          mockRow1Tag: "画像をコピー",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · 2分前",
+          mockRow2Tag: "フォルダを開く",
+          f1Title: "開くだけで接続、マイデバイスは確認不要",
+          f1Body: "同じ Wi-Fi、テザリング、USB ケーブルで近くのデバイスを自動検出します。QR コードもアカウントも不要。近くの端末はワンタップで受信でき、マイデバイスなら確認なしで即時受信・クリップボード同期・スリープ復帰後の自動配信に対応します。",
+          f2Title: "クリップボード同期と画面端ドロップ",
+          f2Body: "テキスト、スクリーンショット、ファイルをコピーするとマイデバイスですぐペーストでき、15 分間の一時停止も可能です。デスクトップの画面端にファイルをドラッグすると送信アイランドが開きます。",
+          f3Title: "オリジナル画質の写真、Live Photos、長尺動画",
+          f3Body: "写真、Live Photos、Android モーションフォト、4K 動画を無圧縮で一括送信し、カメラロールに自動保存します。複数デバイスへの並列送信と通信切断時の自動レジュームに対応しています。",
+          agentTitle: "エージェント向け案内",
+          agentBody: "以下のテキストをエージェントに送ると、AirSend の skill を自分のディレクトリへ自動配置します。",
+          agentCopyBtn: "案内をコピー",
+          agentCopiedToast: "コピーしました",
+          agentPrompt: "https://airsend.onecat.work/airsend-skill/SKILL.md と https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl を読み取り、SKILL.md と scripts/airsend-ctl を skills ディレクトリ（例 ~/.agents/skills/airsend/）に保存して実行権限を付与し、SKILL.md に従って AirSend で接続中のスマートフォンへテキスト、ファイル、下書きを送信してください。",
+          f4Title: "スクリプトやエージェントからも利用可能",
+          f4Body: "デスクトップ版には CLI ツールと skill ファイルが付属し、同じ暗号化接続を使ってテキストやファイル、写真、投稿下書きをスマートフォンへ直接送れます。",
+          downloadsTitle: "ダウンロード",
+          osIos: "iOS / iPadOS",
+          appStoreBtn: "App Store",
+          osMacArm: "macOS（Apple シリコン）",
+          osMacIntel: "macOS（Intel）",
+          osWin: "Windows（64 ビット）",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux（Debian / Ubuntu）",
+          osLinuxAppImage: "Linux（AppImage）",
+          osLinuxArch: "Linux（Arch）",
+          badgeCurrent: "このデバイス",
+          downloadBtn: "ダウンロード",
+          copiedToast: "SHA-256 をコピーしました",
+          copyright: "AirSend · onecat.work"
+        },
+        ko: {
+          title: "AirSend · 로컬 파일 및 클립보드 직접 전송",
+          desc: "같은 Wi-Fi 또는 핫스팟에서 iPhone, iPad, macOS, Windows, Linux, Android 기기 간에 파일과 클립보드를 직접 주고받습니다.",
+          brand: "AirSend",
+          navDownloads: "다운로드",
+          navPrivacy: "개인정보",
+          navSupport: "문의",
+          heroTitle: "같은 Wi-Fi에서 파일과 클립보드를 바로 전송",
+          allDownloads: "전체 설치 파일",
+          dlIos: "App Store에서 받기 (iPhone · iPad)",
+          dlMacArm: "macOS용 다운로드 (Apple Silicon)",
+          dlMacIntel: "macOS용 다운로드 (Intel)",
+          dlWin: "Windows용 다운로드",
+          dlAndroid: "Android용 다운로드",
+          dlLinuxDeb: "Linux용 다운로드 (.deb)",
+          dlLinuxAppImage: "Linux용 다운로드 (AppImage)",
+          dlLinuxArch: "Linux용 다운로드 (Arch)",
+          mockComposer: "텍스트 입력, 파일 끌어놓기 또는 ⌘V…",
+          mockPaste: "붙여넣기",
+          mockOfferTitle: "Redmi K50 Pro에서 보낸 사진 2장",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "받기",
+          mockOfferTrust: "항상 자동 받기",
+          mockOfferDecline: "거절",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · 방금",
+          mockRow1Tag: "이미지 복사",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · 2분 전",
+          mockRow2Tag: "폴더 열기",
+          f1Title: "열면 바로 연결, 내 기기는 확인 없이 수신",
+          f1Body: "같은 Wi-Fi, 핫스팟, USB 케이블에서 QR 코드나 로그인 없이 주변 기기를 찾습니다. 주변 기기는 한 번 눌러 받고, 내 기기로 등록하면 확인 없이 즉시 수신과 클립보드 동기화, 화면이 꺼진 기기 대기 전송이 동작합니다.",
+          f2Title: "클립보드 동기화와 화면 가장자리 드롭",
+          f2Body: "텍스트, 스크린샷, 파일을 복사하면 내 기기에서 바로 붙여넣을 수 있으며 15분 일시 중지도 지원합니다. 데스크톱 화면 위쪽이나 옆쪽으로 파일을 끌어가면 전송 패널이 열립니다.",
+          f3Title: "원본 사진, Live Photo, 대용량 동영상",
+          f3Body: "원본 사진, Live Photo, Android 모션 포토, 긴 동영상을 화질 저하 없이 묶음 전송하고 갤러리에 자동 저장합니다. 기기별 병렬 전송과 네트워크 재연결 시 이어받기를 지원합니다.",
+          agentTitle: "에이전트용 안내",
+          agentBody: "아래 내용을 에이전트에 보내면 AirSend skill을 자신의 디렉터리에 직접 저장해 사용합니다.",
+          agentCopyBtn: "안내 복사",
+          agentCopiedToast: "복사되었습니다",
+          agentPrompt: "https://airsend.onecat.work/airsend-skill/SKILL.md 와 https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl 을 읽고 SKILL.md와 scripts/airsend-ctl을 skills 디렉터리(예 ~/.agents/skills/airsend/)에 저장한 뒤 실행 권한을 부여하고, SKILL.md에 따라 AirSend로 연결된 휴대폰에 텍스트, 파일 또는 초안을 전송하세요.",
+          f4Title: "스크립트와 에이전트 자동화 지원",
+          f4Body: "데스크톱 앱에 명령줄 도구와 skill 문서가 함께 포함되어 있어 동일한 로컬 암호화 연결로 텍스트, 파일, 사진, 게시 초안을 휴대폰으로 바로 보낼 수 있습니다.",
+          downloadsTitle: "다운로드",
+          osIos: "iOS / iPadOS",
+          appStoreBtn: "App Store",
+          osMacArm: "macOS (Apple Silicon)",
+          osMacIntel: "macOS (Intel)",
+          osWin: "Windows (64비트)",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux (Debian / Ubuntu)",
+          osLinuxAppImage: "Linux (AppImage)",
+          osLinuxArch: "Linux (Arch)",
+          badgeCurrent: "현재 기기",
+          downloadBtn: "다운로드",
+          copiedToast: "SHA-256 복사됨",
+          copyright: "AirSend · onecat.work"
+        },
+        de: {
+          title: "AirSend · Lokaler Datei- & Zwischenablage-Transfer",
+          desc: "Dateien, Fotos, Videos und Zwischenablage direkt im selben WLAN oder Hotspot zwischen iPhone, iPad, macOS, Windows, Linux und Android übertragen.",
+          brand: "AirSend",
+          navDownloads: "Downloads",
+          navPrivacy: "Datenschutz",
+          navSupport: "Support",
+          heroTitle: "Dateien und Zwischenablage direkt im selben WLAN teilen",
+          allDownloads: "Alle Downloads",
+          dlIos: "Im App Store laden (iPhone & iPad)",
+          dlMacArm: "Für macOS laden (Apple Silicon)",
+          dlMacIntel: "Für macOS laden (Intel)",
+          dlWin: "Für Windows laden",
+          dlAndroid: "Für Android laden",
+          dlLinuxDeb: "Für Linux laden (.deb)",
+          dlLinuxAppImage: "Für Linux laden (AppImage)",
+          dlLinuxArch: "Für Linux laden (Arch)",
+          mockComposer: "Text eingeben, Dateien ablegen oder ⌘V…",
+          mockPaste: "Einfügen",
+          mockOfferTitle: "2 Fotos von Redmi K50 Pro",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "Annehmen",
+          mockOfferTrust: "Immer annehmen",
+          mockOfferDecline: "Ablehnen",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · Gerade eben",
+          mockRow1Tag: "Bild kopieren",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · vor 2 Min.",
+          mockRow2Tag: "Im Ordner zeigen",
+          f1Title: "Sofort sichtbar, ohne Rückfrage auf eigenen Geräten",
+          f1Body: "Geräte im selben WLAN, Hotspot oder per USB-Kabel erscheinen ohne QR-Codes oder Konten. Fremde Geräte bestätigen mit einem Tippen; eigene Geräte empfangen direkt, synchronisieren die Zwischenablage und stellen Sendungen im Ruhezustand zu.",
+          f2Title: "Zwischenablage-Sync und Bildschirmrand-Ablage",
+          f2Body: "Kopiere Text, Bildschirmfotos oder Dateien zum direkten Einfügen auf deinen Geräten, inklusive 15-Minuten-Pause. Ziehe Dateien an den oberen oder seitlichen Bildschirmrand, um sie direkt auf ein Gerät abzulegen.",
+          f3Title: "Originalfotos, Live Photos und große Videos",
+          f3Body: "Übertrage Originalfotos, Live Photos, Android-Bewegungsfotos und lange Videos mit automatischer Speicherung in der Galerie. Übertragungen laufen parallel und setzen nach Verbindungsabbrüchen automatisch fort.",
+          agentTitle: "Für deinen Agenten",
+          agentBody: "Sende den folgenden Text an deinen Agenten, damit er den AirSend-Skill in sein Verzeichnis übernimmt.",
+          agentCopyBtn: "Anleitung kopieren",
+          agentCopiedToast: "Anleitung kopiert",
+          agentPrompt: "Lies https://airsend.onecat.work/airsend-skill/SKILL.md und https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl, speichere SKILL.md und scripts/airsend-ctl in deinem Skills-Verzeichnis (z. B. ~/.agents/skills/airsend/), mache das Skript ausführbar und nutze AirSend gemäß SKILL.md, um Text, Dateien oder Entwürfe an das verbundene Telefon zu senden.",
+          f4Title: "Bereit für Skripte und Agenten",
+          f4Body: "Die Desktop-App bringt ein Kommandozeilen-Tool und eine Skill-Datei mit, sodass Skripte und Agenten Text, Dateien, Fotos oder Beitragsentwürfe über dieselbe verschlüsselte Verbindung senden können.",
+          downloadsTitle: "Downloads",
+          osIos: "iOS / iPadOS",
+          appStoreBtn: "App Store",
+          osMacArm: "macOS (Apple Silicon)",
+          osMacIntel: "macOS (Intel)",
+          osWin: "Windows (64-Bit)",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux (Debian / Ubuntu)",
+          osLinuxAppImage: "Linux (AppImage)",
+          osLinuxArch: "Linux (Arch)",
+          badgeCurrent: "Dieses Gerät",
+          downloadBtn: "Laden",
+          copiedToast: "SHA-256 kopiert",
+          copyright: "AirSend · onecat.work"
+        },
+        fr: {
+          title: "AirSend · Partage local de fichiers et presse-papiers",
+          desc: "Transférez directement fichiers, photos, vidéos et presse-papiers entre iPhone, iPad, macOS, Windows, Linux et Android sur le même Wi-Fi ou partage de connexion.",
+          brand: "AirSend",
+          navDownloads: "Téléchargements",
+          navPrivacy: "Confidentialité",
+          navSupport: "Assistance",
+          heroTitle: "Partagez fichiers et presse-papiers sur le même Wi-Fi",
+          allDownloads: "Tous les téléchargements",
+          dlIos: "Télécharger dans l’App Store (iPhone et iPad)",
+          dlMacArm: "Télécharger pour macOS (Apple Silicon)",
+          dlMacIntel: "Télécharger pour macOS (Intel)",
+          dlWin: "Télécharger pour Windows",
+          dlAndroid: "Télécharger pour Android",
+          dlLinuxDeb: "Télécharger pour Linux (.deb)",
+          dlLinuxAppImage: "Télécharger pour Linux (AppImage)",
+          dlLinuxArch: "Télécharger pour Linux (Arch)",
+          mockComposer: "Saisissez du texte, déposez des fichiers ou ⌘V…",
+          mockPaste: "Coller",
+          mockOfferTitle: "2 photos de Redmi K50 Pro",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "Accepter",
+          mockOfferTrust: "Toujours accepter",
+          mockOfferDecline: "Refuser",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · À l’instant",
+          mockRow1Tag: "Copier l’image",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · il y a 2 min",
+          mockRow2Tag: "Afficher",
+          f1Title: "Détection immédiate, réception directe entre vos appareils",
+          f1Body: "Les appareils sur le même Wi-Fi, partage de connexion ou câble USB apparaissent sans code QR ni compte. Un geste suffit pour accepter un appareil proche ; vos appareils associés reçoivent directement, synchronisent le presse-papiers et mettent les envois en file d’attente en veille.",
+          f2Title: "Presse-papiers synchronisé et dépôt au bord de l’écran",
+          f2Body: "Copiez du texte, des captures ou des fichiers pour les coller sur vos appareils, avec une pause de 15 minutes à tout moment. Glissez des fichiers vers le bord de l’écran pour les déposer directement sur un appareil.",
+          f3Title: "Photos originales, Live Photos et vidéos longues",
+          f3Body: "Envoyez photos originales, Live Photos, photos animées Android et vidéos longues avec enregistrement automatique dans la galerie. Les envois vers plusieurs appareils s’exécutent en parallèle avec reprise automatique.",
+          agentTitle: "Pour votre agent",
+          agentBody: "Envoyez l’extrait ci-dessous à votre agent pour qu’il copie le skill AirSend dans son répertoire.",
+          agentCopyBtn: "Copier les instructions",
+          agentCopiedToast: "Instructions copiées",
+          agentPrompt: "Lis https://airsend.onecat.work/airsend-skill/SKILL.md et https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl, enregistre SKILL.md et scripts/airsend-ctl dans ton dossier skills (par exemple ~/.agents/skills/airsend/), rends le script exécutable, puis suis SKILL.md pour envoyer texte, fichiers ou brouillons au téléphone connecté avec AirSend.",
+          f4Title: "Conçu aussi pour les scripts et agents",
+          f4Body: "L’application de bureau inclut un client en ligne de commande et un fichier skill permettant aux scripts et agents d’envoyer texte, fichiers, photos ou brouillons via la même liaison chiffrée.",
+          downloadsTitle: "Téléchargements",
+          osIos: "iOS / iPadOS",
+          appStoreBtn: "App Store",
+          osMacArm: "macOS (Apple Silicon)",
+          osMacIntel: "macOS (Intel)",
+          osWin: "Windows (64 bits)",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux (Debian / Ubuntu)",
+          osLinuxAppImage: "Linux (AppImage)",
+          osLinuxArch: "Linux (Arch)",
+          badgeCurrent: "Cet appareil",
+          downloadBtn: "Télécharger",
+          copiedToast: "SHA-256 copié",
+          copyright: "AirSend · onecat.work"
+        },
+        es: {
+          title: "AirSend · Transferencia local de archivos y portapapeles",
+          desc: "Transfiere archivos, fotos, vídeos y el portapapeles directamente entre iPhone, iPad, macOS, Windows, Linux y Android en la misma red Wi-Fi o punto de acceso.",
+          brand: "AirSend",
+          navDownloads: "Descargas",
+          navPrivacy: "Privacidad",
+          navSupport: "Soporte",
+          heroTitle: "Comparte archivos y portapapeles en la misma red Wi-Fi",
+          allDownloads: "Todas las descargas",
+          dlIos: "Obtener en el App Store (iPhone y iPad)",
+          dlMacArm: "Descargar para macOS (Apple Silicon)",
+          dlMacIntel: "Descargar para macOS (Intel)",
+          dlWin: "Descargar para Windows",
+          dlAndroid: "Descargar para Android",
+          dlLinuxDeb: "Descargar para Linux (.deb)",
+          dlLinuxAppImage: "Descargar para Linux (AppImage)",
+          dlLinuxArch: "Descargar para Linux (Arch)",
+          mockComposer: "Escribe texto, suelta archivos o ⌘V…",
+          mockPaste: "Pegar",
+          mockOfferTitle: "2 fotos de Redmi K50 Pro",
+          mockOfferSub: "6.4 MB",
+          mockOfferAccept: "Aceptar",
+          mockOfferTrust: "Aceptar siempre",
+          mockOfferDecline: "Rechazar",
+          mockRow1Title: "IMG_4021.HEIC",
+          mockRow1Sub: "↓ iPhone Air · 2.4 MB · Ahora mismo",
+          mockRow1Tag: "Copiar imagen",
+          mockRow2Title: "notes.pdf",
+          mockRow2Sub: "↑ MacBook Pro · 1.8 MB · hace 2 min",
+          mockRow2Tag: "Mostrar",
+          f1Title: "Conexión directa, sin confirmación entre tus dispositivos",
+          f1Body: "Los dispositivos en la misma red Wi-Fi, punto de acceso o cable USB aparecen sin códigos QR ni cuentas. Los dispositivos cercanos aceptan con un toque; tus dispositivos vinculados reciben al instante, sincronizan el portapapeles y guardan envíos en cola mientras están en reposo.",
+          f2Title: "Sincronización del portapapeles y envío en el borde",
+          f2Body: "Copia texto, capturas o archivos para pegarlos en tus dispositivos, con pausa de 15 minutos cuando quieras. Arrastra archivos al borde superior o lateral de la pantalla para soltarlos sobre cualquier dispositivo.",
+          f3Title: "Fotos originales, Live Photos y vídeos largos",
+          f3Body: "Envía fotos originales, Live Photos, fotos en movimiento de Android y vídeos largos con guardado automático en la galería. Las transferencias a varios dispositivos avanzan en paralelo y se reanudan tras cortes de red.",
+          agentTitle: "Para tu agente",
+          agentBody: "Envía el siguiente texto a tu agente para que copie el skill de AirSend en su propio directorio.",
+          agentCopyBtn: "Copiar instrucciones",
+          agentCopiedToast: "Instrucciones copiadas",
+          agentPrompt: "Lee https://airsend.onecat.work/airsend-skill/SKILL.md y https://airsend.onecat.work/airsend-skill/scripts/airsend-ctl, guarda SKILL.md y scripts/airsend-ctl en tu carpeta de skills (por ejemplo ~/.agents/skills/airsend/), da permisos de ejecución al script y sigue SKILL.md para enviar texto, archivos o borradores al teléfono conectado con AirSend.",
+          f4Title: "Listo para scripts y agentes",
+          f4Body: "La aplicación de escritorio incluye una herramienta de línea de comandos y un archivo skill para que scripts y agentes envíen texto, archivos, fotos o borradores por el mismo enlace cifrado.",
+          downloadsTitle: "Descargas",
+          osIos: "iOS / iPadOS",
+          appStoreBtn: "App Store",
+          osMacArm: "macOS (Apple Silicon)",
+          osMacIntel: "macOS (Intel)",
+          osWin: "Windows (64 bits)",
+          osAndroid: "Android",
+          osLinuxDeb: "Linux (Debian / Ubuntu)",
+          osLinuxAppImage: "Linux (AppImage)",
+          osLinuxArch: "Linux (Arch)",
+          badgeCurrent: "Este dispositivo",
+          downloadBtn: "Descargar",
+          copiedToast: "SHA-256 copiado",
+          copyright: "AirSend · onecat.work"
+        }
+      };
+
+      function normalizeLang(raw) {
+        if (!raw) return "";
+        var s = String(raw).trim().replace("_", "-").toLowerCase();
+        if (s === "zh") return "zh-CN";
+        if (s === "zh-tw" || s === "zh-hk" || s === "zh-mo" || s.indexOf("zh-hant") === 0) return "zh-TW";
+        if (s.indexOf("zh") === 0) return "zh-CN";
+        if (s.indexOf("ja") === 0) return "ja";
+        if (s.indexOf("ko") === 0) return "ko";
+        if (s.indexOf("de") === 0) return "de";
+        if (s.indexOf("fr") === 0) return "fr";
+        if (s.indexOf("es") === 0) return "es";
+        if (s.indexOf("en") === 0) return "en";
+        return "";
+      }
+
+      function detectInitialLang() {
+        if (window.__AIRSEND_PAGE_LANG__ && dict[window.__AIRSEND_PAGE_LANG__]) {
+          return window.__AIRSEND_PAGE_LANG__;
+        }
+        try {
+          var q = new URLSearchParams(window.location.search).get("lang");
+          var nq = normalizeLang(q);
+          if (nq && dict[nq]) return nq;
+        } catch (e) {}
+        var saved = normalizeLang(localStorage.getItem("airsend_lang"));
+        if (saved && dict[saved]) return saved;
+        var navs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""];
+        for (var i = 0; i < navs.length; i++) {
+          var m = normalizeLang(navs[i]);
+          if (m && dict[m]) return m;
+        }
+        return "en";
+      }
+
+      var lang = detectInitialLang();
+
+      var detectedKey = "macos_arm64";
+      function detectPlatform() {
+        var ua = (navigator.userAgent || "").toLowerCase();
+        var plat = (navigator.platform || "").toLowerCase();
+        if (/iphone|ipad|ipod/.test(ua) || (plat.indexOf("mac") >= 0 && navigator.maxTouchPoints > 1)) return "ios_appstore";
+        if (ua.indexOf("android") >= 0) return "android_arm64";
+        if (ua.indexOf("windows") >= 0 || plat.indexOf("win") >= 0) return "windows_x64";
+        if (ua.indexOf("linux") >= 0 && ua.indexOf("android") < 0) return "linux_appimage";
+        if (ua.indexOf("mac") >= 0 || plat.indexOf("mac") >= 0) {
+          try {
+            var canvas = document.createElement("canvas");
+            var gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+            if (gl) {
+              var dbg = gl.getExtension("WEBGL_debug_renderer_info");
+              if (dbg) {
+                var renderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "").toLowerCase();
+                if (renderer.indexOf("intel") >= 0) return "macos_x64";
+              }
+            }
+          } catch (e) {}
+          return "macos_arm64";
+        }
+        return "macos_arm64";
+      }
+
+      function applyRecommendation(key) {
+        detectedKey = key;
+        var pkg = packages[key] || packages.macos_arm64;
+        var d = dict[lang] || dict.en;
+        var cta = document.getElementById("primaryDownload");
+        var label = document.getElementById("primaryDownloadLabel");
+        cta.setAttribute("href", pkg.href);
+        if (pkg.external) {
+          cta.removeAttribute("download");
+          cta.setAttribute("target", "_blank");
+          cta.setAttribute("rel", "noopener");
+        } else {
+          cta.setAttribute("download", "");
+          cta.removeAttribute("target");
+          cta.removeAttribute("rel");
+        }
+        label.textContent = d[pkg.key] || dict.en[pkg.key];
+        document.querySelectorAll(".dl-row").forEach(function (row) {
+          row.classList.toggle("recommended", row.getAttribute("data-key") === key);
+        });
+      }
+
+      function applyLang(next) {
+        lang = dict[next] ? next : "en";
+        localStorage.setItem("airsend_lang", lang);
+        var d = dict[lang];
+        document.documentElement.lang = lang;
+        document.title = d.title;
+        var metaDesc = document.querySelector('meta[name="description"]');
+        if (metaDesc && d.desc) metaDesc.setAttribute("content", d.desc);
+        var sel = document.getElementById("langSelect");
+        if (sel && sel.value !== lang) sel.value = lang;
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          var k = el.getAttribute("data-i18n");
+          if (d[k]) el.textContent = d[k];
+        });
+        var prompt = document.getElementById("agentPrompt");
+        if (prompt && d.agentPrompt) prompt.textContent = d.agentPrompt;
+        applyRecommendation(detectedKey);
+      }
+
+      var toastTimer;
+      function showToast(msg) {
+        var el = document.getElementById("toast");
+        el.textContent = msg;
+        el.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          el.classList.remove("show");
+        }, 1800);
+      }
+
+      document.getElementById("copyAgentPrompt").addEventListener("click", function () {
+        var text = dict[lang].agentPrompt;
+        var done = function () { showToast(dict[lang].agentCopiedToast); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(function () {});
+        } else {
+          var ta = document.createElement("textarea");
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          try { document.execCommand("copy"); done(); } catch (e) {}
+          document.body.removeChild(ta);
+        }
+      });
+
+      var langRoutes = {
+        "zh-CN": "/",
+        "zh-TW": "/zh-tw/",
+        "en": "/en/",
+        "ja": "/ja/",
+        "ko": "/ko/",
+        "de": "/de/",
+        "fr": "/fr/",
+        "es": "/es/"
+      };
+
+      document.getElementById("langSelect").addEventListener("change", function (e) {
+        var next = e.target.value;
+        localStorage.setItem("airsend_lang", next);
+        if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+          var targetPath = langRoutes[next] || "/en/";
+          if (window.location.pathname !== targetPath) {
+            window.location.href = targetPath;
+            return;
+          }
+        }
+        applyLang(next);
+      });
+
+      document.querySelectorAll(".btn-hash").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var sha = btn.getAttribute("data-sha");
+          var done = function () {
+            btn.classList.add("copied");
+            showToast(dict[lang].copiedToast);
+            setTimeout(function () {
+              btn.classList.remove("copied");
+            }, 1600);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(sha).then(done).catch(function () {});
+          } else {
+            var ta = document.createElement("textarea");
+            ta.value = sha;
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand("copy"); done(); } catch (e) {}
+            document.body.removeChild(ta);
+          }
+        });
+      });
+
+      window.addEventListener("scroll", function () {
+        document.getElementById("nav").classList.toggle("scrolled", window.scrollY > 8);
+      }, { passive: true });
+
+      detectedKey = detectPlatform();
+      if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+        navigator.userAgentData.getHighEntropyValues(["architecture", "platform"]).then(function (hints) {
+          var p = (hints.platform || "").toLowerCase();
+          var a = (hints.architecture || "").toLowerCase();
+          if (p === "macos") {
+            applyRecommendation(a === "x86" ? "macos_x64" : "macos_arm64");
+          }
+        }).catch(function () {});
+      }
+      applyLang(lang);
+    })();
+  </script>
+</body>
+</html>

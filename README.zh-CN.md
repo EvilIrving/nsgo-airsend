@@ -15,6 +15,7 @@
 <p align="center">
   <a href="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://github.com/EvilIrving/nsgo-airsend/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/EvilIrving/nsgo-airsend"></a>
+  <a href="https://apps.apple.com/app/id6852307996"><img alt="App Store" src="https://img.shields.io/badge/App_Store-iOS_%26_iPadOS-0D96F6"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <a href="https://airsend.onecat.work/"><img alt="官网" src="https://img.shields.io/badge/website-airsend.onecat.work-ff3b00"></a>
 </p>
@@ -38,7 +39,7 @@ AirSend 支持 macOS、Windows、Linux、Android、iOS 和 Web。它使用 Go �
 - Android 端通过 `data_sync` 前台服务、`PARTIAL_WAKE_LOCK`、`MulticastLock` 保持后台与锁屏接收，并支持系统直接分享目标、划词发送与无打断快捷剪贴板磁贴。
 - iOS 端接入系统分享扩展（`mobile.OnShared`）、`BGTaskScheduler` 后台刷新、`KeepAwake` 以及切后台租约，挂起前主动断开连接，回到前台后迅速重连。
 - 客户端界面、Android 快捷磁贴与划词入口、三端桌面右键菜单、商店页面与官网均提供简体中文、繁体中文、英语、日语、韩语、德语、法语和西班牙语 8 种语言，默认跟随系统语言并可在设置页手动切换。
-- 桌面端在 `<DataDir>/ctl.sock`（权限 `0600`）提供本机控制接口，附带 `airsend-ctl` 命令行工具和 Agent Skill（`SKILL.md`），可用于发送文字、文件、按顺序写入相册的图片和结构化发布草稿。
+- 桌面端提供本机控制接口（macOS/Linux 为 `<DataDir>/ctl.sock` 权限 `0600`，Windows 为带 256 位随机令牌的 `<DataDir>/ctl.endpoint.json` 本机回环端口），附带 `airsend-ctl` 命令行工具和 Agent Skill（`SKILL.md`），支持查询状态与刚收到的跨端记录（`feed`）、双向绑定设备、休眠待发信箱排队（`--queue` / `outbox`），以及直推文字、剪贴板图片、文件、递归文件夹、按顺序入库的实况与动态照片和结构化发布草稿。
 - 结构化发布草稿（`FramePublishDraft`、`FramePublishAck`、`StreamPublishMedia`）。Threads 与 X 通过官方网页 Intent 填入文案。Android 宿主包内的无障碍服务可打开小红书、即刻等编辑页，填入标题和正文并交接本地媒体，最后停在发布按钮前等待本人确认。
 
 ## 安装
@@ -55,13 +56,13 @@ irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.
 
 脚本会在安装前校验 SHA-256。也可以直接从 [GitHub Releases](https://github.com/EvilIrving/nsgo-airsend/releases/latest) 或 [airsend.onecat.work](https://airsend.onecat.work/) 下载安装包和校验文件。
 
-`v1.0.0` 提供以下构建产物：
+`v1.1.0` 提供以下构建产物：
 
-- macOS Apple 芯片（`airsend-1.0.0-macos-arm64.dmg`）和 Intel（`airsend-1.0.0-macos-x64.dmg`）
-- Windows x64（`airsend-1.0.0-windows-x64-setup.exe`）
-- Linux x64（`airsend-1.0.0-linux-x64.deb`、`airsend-1.0.0-linux-x64.AppImage`、`airsend-1.0.0-linux-x64.pkg.tar.gz`）
-- Android arm64（`airsend-1.0.0-android-arm64.apk`）
-- iOS（`airsend-1.0.0-ios.ipa`，未签名，需用个人开发证书和描述文件签名后侧载）
+- iOS 与 iPadOS：[App Store 官方免费下载](https://apps.apple.com/app/id6852307996)（Release 同时附带未签名 `airsend-1.1.0-ios.ipa` 供开发者自签侧载）
+- macOS Apple 芯片（`airsend-1.1.0-macos-arm64.dmg`）和 Intel（`airsend-1.1.0-macos-x64.dmg`）
+- Windows x64（`airsend-1.1.0-windows-x64-setup.exe`）
+- Linux x64（`airsend-1.1.0-linux-x64.deb`、`airsend-1.1.0-linux-x64.AppImage`、`airsend-1.1.0-linux-x64.pkg.tar.gz`）
+- Android arm64（`airsend-1.1.0-android-arm64.apk`）
 
 ## AirPipe v3 协议
 
@@ -82,13 +83,17 @@ irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.
 
 ## 命令行与 Agent Skill
 
-桌面端运行时会在 `<DataDir>/ctl.sock` 监听 Unix domain socket（macOS 默认路径为 `~/Library/Application Support/work.onecat.airsend/ctl.sock`，权限 `0600`）。设置页的“命令行与 Agent”会把 `SKILL.md` 安装到 `~/.agents/skills/airsend/`，并把 `airsend-ctl` 安装到 `~/.local/bin/airsend-ctl`。也可以在仓库内直接运行 `tools/airsend-ctl`。
+桌面端运行时会在 `<DataDir>/ctl.sock` 监听 Unix domain socket（macOS 默认路径为 `~/Library/Application Support/work.onecat.airsend/ctl.sock`，权限 `0600`；Windows 自动回退为带随机令牌的 `<DataDir>/ctl.endpoint.json` 本机回环连接）。设置页的“命令行与 Agent”会把 `SKILL.md` 安装到 `~/.agents/skills/airsend/`，并把 `airsend-ctl` 安装到 `~/.local/bin/airsend-ctl`。也可以在仓库内直接运行 `tools/airsend-ctl`。
 
 ```sh
-airsend-ctl peers
-airsend-ctl text "hello" --peer android
-airsend-ctl files /abs/path/video.mp4 --peer android
-airsend-ctl photos /abs/path/01.jpg /abs/path/02.jpg --peer android
+airsend-ctl status
+airsend-ctl peers --wait 5
+airsend-ctl pair --peer android
+airsend-ctl text "hello" --peer android --queue
+airsend-ctl image /abs/path/shot.png --peer ios
+airsend-ctl files /abs/path/video.mp4 /abs/path/folder --peer android
+airsend-ctl photos /abs/path/01.jpg /abs/path/02.jpg --peer ios
+airsend-ctl feed --direction in --limit 5
 airsend-ctl publish --peer android --target xhs \
   --title "标题" --body "正文" --tag "话题1" \
   --media /abs/path/01.jpg

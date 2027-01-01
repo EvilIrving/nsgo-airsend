@@ -1858,3 +1858,63 @@ func TestSharedElementMotionPhysicsMatchesGestureGuide(t *testing.T) {
 		}
 	}
 }
+
+func TestLightModeDisabledAndPeerContrast(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless light-mode contrast regression test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	var inst *airApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		inst = newAirApp(cx)
+		return inst.renderSurface(cx, false)
+	}, nsgotest.Locale("zh-CN"), nsgotest.Environment(core.Environment{OS: core.OSMacOS}), nsgotest.Size(430, 540))
+
+	// With no target connected (noTarget=true), Paste button must NOT render white-on-white.
+	pasteBtn := app.Find("id:btn-send-clipboard")
+	pasteText := app.Find("text:粘贴")
+	// Composite c over white background to measure actual visible lightness in light mode.
+	luma := func(c core.Color) uint32 {
+		r := (uint32(c) >> 24) & 0xff
+		g := (uint32(c) >> 16) & 0xff
+		b := (uint32(c) >> 8) & 0xff
+		a := uint32(c) & 0xff
+		r = (r*a + 255*(255-a)) / 255
+		g = (g*a + 255*(255-a)) / 255
+		b = (b*a + 255*(255-a)) / 255
+		return (r*299 + g*587 + b*114) / 1000
+	}
+	if pasteText.TextStyle.Color == pasteBtn.Style.Background {
+		t.Fatalf("disabled desktop paste button collapsed to same fg/bg color %#08x", uint32(pasteBtn.Style.Background))
+	}
+	if luma(pasteText.TextStyle.Color) > 128 && luma(pasteBtn.Style.Background) > 128 {
+		t.Fatalf("disabled desktop paste button rendered low-contrast light text (%#08x) on light surface (%#08x)",
+			uint32(pasteText.TextStyle.Color), uint32(pasteBtn.Style.Background))
+	}
+
+	// Peer bar hierarchy: online unselected peer must be darker (higher contrast) than sleeping peer.
+	onlineA := airpipe.NodeID{0x71}
+	onlineB := airpipe.NodeID{0x72}
+	sleepC := airpipe.NodeID{0x73}
+	app.Post(func() {
+		inst.trustPeer(onlineA.Hex(), "PhoneA")
+		inst.trustPeer(onlineB.Hex(), "PhoneB")
+		inst.trustPeer(sleepC.Hex(), "MacMini")
+		inst.onPeersUpdated([]airpipe.PeerInfo{
+			{ID: onlineA, Alias: "PhoneA", Platform: "Android", IP: "192.168.1.10"},
+			{ID: onlineB, Alias: "PhoneB", Platform: "iOS", IP: "192.168.1.11"},
+		})
+		// Select PhoneA explicitly so PhoneB is online+unselected while MacMini is sleeping+unselected.
+		inst.selectPeer(onlineA.Hex())
+	})
+	app.WaitFor("id:peer-"+onlineB.Hex(), 2*time.Second)
+	app.WaitFor("id:peer-sleep-"+sleepC.Hex(), 2*time.Second)
+
+	onlineLabel := app.Find("text:PhoneB")
+	sleepLabel := app.Find("text:MacMini")
+	if luma(onlineLabel.TextStyle.Color) >= luma(sleepLabel.TextStyle.Color) {
+		t.Fatalf("online unselected peer color (%#08x) must be darker than sleeping peer color (%#08x)",
+			uint32(onlineLabel.TextStyle.Color), uint32(sleepLabel.TextStyle.Color))
+	}
+}

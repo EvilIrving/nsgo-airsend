@@ -1,0 +1,16 @@
+pkgname=airsend-bin
+pkgver=1.1.0
+pkgrel=1
+pkgdesc="Local file, Live Photo, and clipboard sharing over mutual TLS 1.3"
+arch=('x86_64')
+url="https://airsend.onecat.work/"
+license=('MIT')
+provides=('airsend')
+conflicts=('airsend')
+source=("https://github.com/EvilIrving/nsgo-airsend/releases/download/v${pkgver}/airsend-${pkgver}-linux-x64.pkg.tar.gz")
+sha256sums=('ceb948795c000f349381cdb1c8adb78281dc260e03f1ebea458e9a0adcd76a6d')
+
+package() {
+  cp -a "${srcdir}/opt" "${pkgdir}/"
+  cp -a "${srcdir}/usr" "${pkgdir}/"
+}
