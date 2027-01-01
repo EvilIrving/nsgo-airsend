@@ -201,6 +201,7 @@ type airApp struct {
 
 	recentReceivedMu    sync.Mutex
 	recentReceivedNames map[string]time.Time
+	recentRefreshBusy   atomic.Bool
 
 	trustMu           sync.RWMutex
 	requireTrustSnap  bool

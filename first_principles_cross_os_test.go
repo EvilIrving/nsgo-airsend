@@ -399,10 +399,19 @@ func TestVisualRenderDesktopAndMobileSurfaces(t *testing.T) {
 	t.Setenv("AIRSEND_OFFLINE", "1")
 	_ = os.MkdirAll(shotDir, 0o755)
 
+	tmp := t.TempDir()
+	thumb1 := filepath.Join(tmp, "t1.png")
+	thumb2 := filepath.Join(tmp, "t2.png")
+	thumb3 := filepath.Join(tmp, "t3.png")
+	_ = os.WriteFile(thumb1, makeTinyTestPNG(t), 0o644)
+	_ = os.WriteFile(thumb2, makeTinyTestPNG(t), 0o644)
+	_ = os.WriteFile(thumb3, makeTinyTestPNG(t), 0o644)
+
 	p1 := airpipe.NodeID{0xa1}
 	p2 := airpipe.NodeID{0xa2}
+	p3 := airpipe.NodeID{0xa3}
 
-	// 1. Desktop macOS Surface (idle deck, settings panel, text composer)
+	// 1. Desktop macOS Surface (idle deck + trust banner, composer, settings panel)
 	var dInst *airApp
 	dApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchOff, Compact: ui.CompactOff, System: ui.SystemOn})
@@ -416,6 +425,7 @@ func TestVisualRenderDesktopAndMobileSurfaces(t *testing.T) {
 			{ID: p1, Alias: "iPhone 17 Pro", Platform: "iOS", IP: "fe80::1%awdl0", RTT: 2 * time.Millisecond},
 			{ID: p2, Alias: "Pixel 9", Platform: "Android", IP: "192.168.1.18", RTT: 4 * time.Millisecond},
 		})
+		dInst.selectPeer(p2.Hex())
 		dInst.prependFeed(feedItem{
 			ID:        "d1",
 			Kind:      "file",
@@ -440,12 +450,19 @@ func TestVisualRenderDesktopAndMobileSurfaces(t *testing.T) {
 	time.Sleep(180 * time.Millisecond)
 	_ = os.WriteFile(filepath.Join(shotDir, "desktop_main.png"), dApp.CapturePNG(), 0o644)
 
+	dApp.Press("id:btn-open-text-composer")
+	dApp.WaitFor("id:quick-text-input", 2*time.Second)
+	time.Sleep(160 * time.Millisecond)
+	_ = os.WriteFile(filepath.Join(shotDir, "desktop_composer.png"), dApp.CapturePNG(), 0o644)
+	dApp.Press("id:btn-close-text-composer")
+	dApp.Settle()
+
 	dApp.Press("id:btn-settings")
 	dApp.WaitFor("id:settings-sheet", 2*time.Second)
 	time.Sleep(180 * time.Millisecond)
 	_ = os.WriteFile(filepath.Join(shotDir, "desktop_settings.png"), dApp.CapturePNG(), 0o644)
 
-	// 2. Mobile Touch Surface (4-button thumb dock, peer-all + nearby badge, hairline feed)
+	// 2. Mobile Touch Surface (3 compact peer pills + trust banner + incoming offer + recent photos + unified dock)
 	var mInst *airApp
 	mApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchOn, Compact: ui.CompactAuto, System: ui.SystemOff})
@@ -454,17 +471,36 @@ func TestVisualRenderDesktopAndMobileSurfaces(t *testing.T) {
 	}, nsgotest.Size(393, 852))
 
 	mApp.Post(func() {
-		mInst.trustPeer(p1.Hex(), "MacBook Pro")
-		mInst.trustPeer(p2.Hex(), "Studio PC")
+		mInst.trustPeer(p1.Hex(), "M5 Pro")
+		mInst.trustPeer(p3.Hex(), "x200")
 		mInst.onPeersUpdated([]airpipe.PeerInfo{
-			{ID: p1, Alias: "MacBook Pro", Platform: "macOS", IP: "fe80::2%awdl0", RTT: 2 * time.Millisecond},
-			{ID: p2, Alias: "Studio PC", Platform: "Windows", IP: "192.168.1.30", RTT: 5 * time.Millisecond},
+			{ID: p1, Alias: "M5 Pro", Platform: "macOS", IP: "127.0.0.1", RTT: 1 * time.Millisecond},
+			{ID: p2, Alias: "iPhone", Platform: "iOS", IP: "192.168.3.12", RTT: 3 * time.Millisecond},
+			{ID: p3, Alias: "x200", Platform: "Android", IP: "192.168.3.18", RTT: 4 * time.Millisecond},
+		})
+		mInst.selectPeer(p2.Hex())
+		mInst.pendingOffers.Set([]pendingTransferOffer{
+			{
+				OfferID:   "of1",
+				PeerHex:   p2.Hex(),
+				PeerAlias: "iPhone",
+				PeerPlat:  "iOS",
+				Kind:      "photos",
+				Count:     3,
+				TotalSize: 8_400_000,
+			},
+		})
+		mInst.recentPhotosPerm.Set("granted")
+		mInst.recentPhotos.Set([]recentPhotoItem{
+			{ID: "p1", ThumbPath: thumb1, Path: thumb1, Name: "IMG_01.JPG"},
+			{ID: "p2", ThumbPath: thumb2, Path: thumb2, Name: "IMG_02.JPG"},
+			{ID: "p3", ThumbPath: thumb3, Path: thumb3, Name: "IMG_03.JPG"},
 		})
 		mInst.prependFeed(feedItem{
 			ID:        "m1",
 			Kind:      "file",
 			Direction: "in",
-			PeerAlias: "MacBook Pro",
+			PeerAlias: "M5 Pro",
 			Title:     "Design-Tokens.zip",
 			Size:      12_400_000,
 			At:        time.Now().Unix(),
@@ -473,7 +509,7 @@ func TestVisualRenderDesktopAndMobileSurfaces(t *testing.T) {
 			ID:        "m2",
 			Kind:      "text",
 			Direction: "in",
-			PeerAlias: "MacBook Pro",
+			PeerAlias: "M5 Pro",
 			Title:     "https://airsend.onecat.work",
 			Text:      "https://airsend.onecat.work",
 			URL:       "https://airsend.onecat.work",
@@ -483,6 +519,26 @@ func TestVisualRenderDesktopAndMobileSurfaces(t *testing.T) {
 	mApp.Settle()
 	time.Sleep(180 * time.Millisecond)
 	_ = os.WriteFile(filepath.Join(shotDir, "mobile_main.png"), mApp.CapturePNG(), 0o644)
+
+	mApp.Press("id:recent-photo-p1")
+	mApp.Press("id:recent-photo-p2")
+	mApp.Settle()
+	time.Sleep(160 * time.Millisecond)
+	_ = os.WriteFile(filepath.Join(shotDir, "mobile_photo_selected.png"), mApp.CapturePNG(), 0o644)
+
+	mApp.Press("id:btn-clear-selected-photos")
+	mApp.Settle()
+	mApp.Post(func() {
+		mInst.pendingOffers.Set(nil)
+	})
+	mApp.Settle()
+	time.Sleep(160 * time.Millisecond)
+	_ = os.WriteFile(filepath.Join(shotDir, "mobile_trust.png"), mApp.CapturePNG(), 0o644)
+
+	mApp.Press("id:btn-open-text-composer")
+	mApp.WaitFor("id:quick-text-input", 2*time.Second)
+	time.Sleep(160 * time.Millisecond)
+	_ = os.WriteFile(filepath.Join(shotDir, "mobile_composer.png"), mApp.CapturePNG(), 0o644)
 }
 
 func TestManualProactiveTrustFlowNeverAutoTrustsOnConnect(t *testing.T) {
@@ -681,4 +737,83 @@ func TestTwoDeclineSpamAutoMuteAndDesktopIncomingFileClipboardPaste(t *testing.T
 		v, _ := gotClipPath.Load().(string)
 		return v != ""
 	})
+}
+
+func TestRecentPhotoStripZeroSquishZeroJumpAndInputCaretCenterline(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless recent photo stability & input centerline geometry test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	tmp := t.TempDir()
+	img1 := filepath.Join(tmp, "p1.png")
+	img2 := filepath.Join(tmp, "p2.png")
+	_ = os.WriteFile(img1, makeTinyTestPNG(t), 0o644)
+	_ = os.WriteFile(img2, makeTinyTestPNG(t), 0o644)
+
+	var inst *airApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		inst = newAirApp(cx)
+		return inst.renderSurface(cx, false)
+	}, nsgotest.Environment(core.Environment{OS: core.OSAndroid}), nsgotest.Size(412, 915))
+
+	peerID := airpipe.NodeID{0x77}
+	app.Post(func() {
+		inst.trustPeer(peerID.Hex(), "M5 Pro")
+		inst.onPeersUpdated([]airpipe.PeerInfo{{ID: peerID, Alias: "M5 Pro", Platform: "macOS", IP: "127.0.0.1"}})
+		inst.recentPhotosPerm.Set("granted")
+		inst.recentPhotos.Set([]recentPhotoItem{
+			{ID: "p1", ThumbPath: img1, Path: img1, Name: "p1.png"},
+			{ID: "p2", ThumbPath: img2, Path: img2, Name: "p2.png"},
+		})
+	})
+	app.WaitFor("id:recent-photos-strip", 2*time.Second)
+	app.WaitFor("id:recent-photo-img-p1", 2*time.Second)
+
+	stripBefore := app.Find("id:recent-photos-strip").Frame
+	imgBefore := app.Find("id:recent-photo-img-p1").Frame
+	dockBefore := app.Find("id:mobile-composer-dock").Frame
+
+	// Selecting a photo must NEVER push the strip upward and must NEVER squish the thumbnail image!
+	app.Press("id:recent-photo-p1")
+	app.WaitFor("id:recent-photo-selected-p1", 2*time.Second)
+	app.WaitFor("id:btn-send-selected-photos", 2*time.Second)
+
+	stripAfter := app.Find("id:recent-photos-strip").Frame
+	imgAfter := app.Find("id:recent-photo-img-p1").Frame
+	dockAfter := app.Find("id:mobile-composer-dock").Frame
+
+	if stripAfter.Origin.Y != stripBefore.Origin.Y || stripAfter.Size.Height != stripBefore.Size.Height {
+		t.Fatalf("recent-photos-strip jumped vertically on selection: before=%+v after=%+v", stripBefore, stripAfter)
+	}
+	if imgAfter != imgBefore {
+		t.Fatalf("recent-photo-img-p1 squished or shifted when selected: before=%+v after=%+v", imgBefore, imgAfter)
+	}
+	if dockAfter.Size.Height != dockBefore.Size.Height {
+		t.Fatalf("mobile-composer-dock changed height during photo selection morph: before=%.1f after=%.1f", dockBefore.Size.Height, dockAfter.Size.Height)
+	}
+
+	// Clearing photo selection restores the default 4-action dock with zero vertical jump.
+	app.Press("id:btn-clear-selected-photos")
+	app.WaitFor("id:btn-open-text-composer", 2*time.Second)
+	stripCleared := app.Find("id:recent-photos-strip").Frame
+	if stripCleared.Origin.Y != stripBefore.Origin.Y {
+		t.Fatalf("recent-photos-strip jumped on clear: before=%.1f cleared=%.1f", stripBefore.Origin.Y, stripCleared.Origin.Y)
+	}
+
+	// Opening text composer must align [✕], multiline input 1st-line box, and [↑] on the exact same centerline!
+	app.Press("id:btn-open-text-composer")
+	app.WaitFor("id:quick-text-input", 2*time.Second)
+	inFrame := app.Find("id:quick-text-input").Frame
+	closeFrame := app.Find("id:btn-close-text-composer").Frame
+	sendFrame := app.Find("id:btn-send-text").Frame
+	inCenterY := inFrame.Origin.Y + inFrame.Size.Height/2
+	closeCenterY := closeFrame.Origin.Y + closeFrame.Size.Height/2
+	sendCenterY := sendFrame.Origin.Y + sendFrame.Size.Height/2
+	if diff := inCenterY - sendCenterY; diff < -1.0 || diff > 1.0 {
+		t.Fatalf("quick-text-input centerline %.1f misaligned with send button %.1f (in=%+v send=%+v)", inCenterY, sendCenterY, inFrame, sendFrame)
+	}
+	if diff := inCenterY - closeCenterY; diff < -1.0 || diff > 1.0 {
+		t.Fatalf("quick-text-input centerline %.1f misaligned with close button %.1f (in=%+v close=%+v)", inCenterY, closeCenterY, inFrame, closeFrame)
+	}
 }

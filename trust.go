@@ -367,6 +367,19 @@ func shortPeerCode(hexID string) string {
 	return strings.ToUpper(hexID)
 }
 
+func (a *airApp) peerDisplayLabel(peer airpipe.PeerInfo) string {
+	dup := 0
+	for _, p := range a.peers.GetUntracked() {
+		if p.Alias == peer.Alias {
+			dup++
+		}
+	}
+	if dup > 1 {
+		return fmt.Sprintf("%s · %s", peer.Alias, shortPeerCode(peer.ID.Hex()))
+	}
+	return peer.Alias
+}
+
 func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
 	bannerKey := core.NewMemo(cx, func() string {
@@ -422,32 +435,31 @@ func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 					Direction:    core.Row,
 					AlignItems:   core.AlignCenter,
 					Gap:          8,
-					Padding:      core.Symmetric(8, 12),
-					CornerRadius: 12,
+					Padding:      core.Symmetric(6, 10),
+					CornerRadius: 10,
 					BorderCurve:  core.BorderCurveContinuous,
 					BorderWidth:  1,
 				},
 				StyleFunc: func() core.Style {
 					return core.Style{
 						Background:  ui.TintsOf(cx).Accent().Over(colors.Surface()),
-						BorderColor: colors.Accent(),
+						BorderColor: colors.Accent().Faded(0.45),
 					}
 				},
 				Children: []core.Node{
-					ui.IconOf(lucide.Wifi, 15, colors.Accent),
+					ui.IconOf(lucide.Wifi, 14, colors.Accent),
 					core.Text{
 						ContentFunc: func() string { return locales.TempOpenActiveLabel(cx, fmt.Sprintf("%d", rem)) },
 						MaxLines:    1,
 						Style:       core.Style{FontSize: m.subSize, FontWeight: core.FontWeightMedium, FontVariant: core.FontTabularNums, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc:   ui.Colored(colors.Text),
 					},
-					ui.Button{
+					modernBtn(cx, m, modernBtnSpec{
 						TestID:   "btn-temp-open-close",
-						Variant:  ui.ButtonSecondary,
-						Size:     ui.SizeSmall,
+						Variant:  modernBtnSecondary,
 						TextFunc: func() string { return locales.TempOpenCloseBtn(cx) },
 						OnPress:  a.disableTempOpenReceive,
-					},
+					}),
 				},
 			}
 		}
@@ -474,7 +486,7 @@ func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 			}
 		}
 		hexID := peer.ID.Hex()
-		label := fmt.Sprintf("%s · %s", peer.Alias, shortPeerCode(hexID))
+		label := a.peerDisplayLabel(peer)
 		bannerTitle := func() string {
 			if peer.TrustsMe {
 				return locales.TrustRequestPeerTitle(cx, label)
@@ -484,20 +496,18 @@ func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 			}
 			return locales.TrustNewPeerTitle(cx, label)
 		}
-		btnSz := ui.SizeSmall
-		var btnStyle core.Style
+		bannerPadV := core.Points(5)
 		if m.touch {
-			btnSz = ui.SizeDefault
-			btnStyle = core.Style{MinHeight: core.Pt(m.btnHeight)}
+			bannerPadV = 0
 		}
 		return core.View{
 			TestID: "banner-trust-" + hexID,
 			Style: core.Style{
 				Direction:    core.Row,
 				AlignItems:   core.AlignCenter,
-				Gap:          8,
-				Padding:      core.Symmetric(8, 12),
-				CornerRadius: 12,
+				Gap:          7,
+				Padding:      core.Edges{Top: bannerPadV, Bottom: bannerPadV, Left: 10, Right: 4},
+				CornerRadius: 10,
 				BorderCurve:  core.BorderCurveContinuous,
 				BorderWidth:  1,
 			},
@@ -508,18 +518,21 @@ func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 				}
 			},
 			Children: []core.Node{
-				ui.IconOf(peerIcon(peer), 16, colors.Accent),
+				ui.IconOf(peerIcon(peer), 14, func() core.Color {
+					if peer.TrustsMe {
+						return colors.Accent()
+					}
+					return colors.Muted()
+				}),
 				core.Text{
 					ContentFunc: bannerTitle,
 					MaxLines:    1,
-					Style:       core.Style{FontSize: m.subSize, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+					Style:       core.Style{FontSize: m.bodySize, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 					StyleFunc:   ui.Colored(colors.Text),
 				},
-				ui.Button{
-					TestID:   "btn-trust-" + hexID,
-					Variant:  ui.ButtonPrimary,
-					Size:     btnSz,
-					Style:    btnStyle,
+				modernBtn(cx, m, modernBtnSpec{
+					TestID:  "btn-trust-" + hexID,
+					Variant: modernBtnPrimary,
 					TextFunc: func() string {
 						if peer.TrustsMe {
 							return locales.PairAcceptBtn(cx)
@@ -533,15 +546,15 @@ func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 							a.requestPairPeer(hexID, peer.Alias)
 						}
 					},
-				},
-				ui.Button{
-					TestID:   "btn-ignore-" + hexID,
-					Variant:  ui.ButtonSecondary,
-					Size:     btnSz,
-					Style:    btnStyle,
-					TextFunc: func() string { return locales.IgnoreBtn(cx) },
-					OnPress:  func() { a.ignorePeerSession(hexID) },
-				},
+				}),
+				tactileIconButton(
+					cx,
+					m,
+					"btn-ignore-"+hexID,
+					lucide.X,
+					func() string { return locales.IgnoreBtn(cx) },
+					func() { a.ignorePeerSession(hexID) },
+				),
 			},
 		}
 	})
@@ -550,11 +563,13 @@ func (a *airApp) renderUntrustedBanner(cx *core.Scope, m uiMetrics) core.Node {
 func (a *airApp) renderConnectedPeersTrustList(cx *core.Scope, m uiMetrics, peers []airpipe.PeerInfo) core.Node {
 	colors := ui.ColorsOf(cx)
 	trusted := a.prefs.Get().TrustedPeers
-	btnSz := ui.SizeSmall
-	var btnStyle core.Style
+	aliasCounts := make(map[string]int, len(peers))
+	for _, p := range peers {
+		aliasCounts[p.Alias]++
+	}
+	rowMinH := core.Points(26)
 	if m.touch {
-		btnSz = ui.SizeDefault
-		btnStyle = core.Style{MinHeight: core.Pt(m.btnHeight)}
+		rowMinH = 38
 	}
 	rows := make([]core.Node, 0, len(peers)+1)
 	rows = append(rows, core.Text{
@@ -566,15 +581,14 @@ func (a *airApp) renderConnectedPeersTrustList(cx *core.Scope, m uiMetrics, peer
 		peer := p
 		hexID := peer.ID.Hex()
 		_, isTrusted := trusted[hexID]
-		var metaParts []string
-		if badge := pairLinkBadgeLabel(cx, airpipe.PeerLinkKind(peer)); badge != "" {
-			metaParts = append(metaParts, badge)
+		display := peer.Alias
+		if aliasCounts[peer.Alias] > 1 {
+			display = peer.Alias + " · " + shortPeerCode(hexID)
 		}
-		if rtt := formatRTT(peer.RTT); rtt != "" {
-			metaParts = append(metaParts, rtt)
+		meta := pairLinkBadgeLabel(cx, airpipe.PeerLinkKind(peer))
+		if meta == "" {
+			meta = formatRTT(peer.RTT)
 		}
-		metaParts = append(metaParts, shortPeerCode(hexID))
-		display := peer.Alias + " · " + strings.Join(metaParts, " · ")
 
 		var trailing []core.Node
 		if isTrusted {
@@ -583,7 +597,7 @@ func (a *airApp) renderConnectedPeersTrustList(cx *core.Scope, m uiMetrics, peer
 					ContentFunc: func() string { return locales.PeerTrustedBadge(cx) },
 					MaxLines:    1,
 					Style:       core.Style{FontSize: m.subSize - 1, FontWeight: core.FontWeightMedium},
-					StyleFunc:   ui.Colored(colors.Accent),
+					StyleFunc:   ui.Colored(colors.Muted),
 				},
 				tactileIconButton(
 					cx,
@@ -595,33 +609,41 @@ func (a *airApp) renderConnectedPeersTrustList(cx *core.Scope, m uiMetrics, peer
 				),
 			)
 		} else {
-			trailing = append(trailing, ui.Button{
-				TestID:   "btn-settings-trust-" + hexID,
-				Variant:  ui.ButtonPrimary,
-				Size:     btnSz,
-				Style:    btnStyle,
-				TextFunc: func() string { return locales.TrustBtn(cx) },
-				OnPress:  func() { a.requestPairPeer(hexID, peer.Alias) },
-			})
+			trailing = append(trailing, modernBtn(cx, m, modernBtnSpec{
+				TestID:    "btn-settings-trust-" + hexID,
+				Variant:   modernBtnPrimary,
+				StackSafe: true,
+				TextFunc:  func() string { return locales.TrustBtn(cx) },
+				OnPress:   func() { a.requestPairPeer(hexID, peer.Alias) },
+			}))
 		}
 
 		rowChildren := []core.Node{
-			renderPeerStatusDot(cx, peer, 7),
+			renderPeerStatusDot(cx, peer, 6),
 			core.Text{
 				Content:   display,
 				MaxLines:  1,
-				Style:     core.Style{FontSize: m.subSize, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				Style:     core.Style{FontSize: m.bodySize, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				StyleFunc: ui.Colored(colors.Text),
 			},
 		}
+		if meta != "" {
+			rowChildren = append(rowChildren, core.Text{
+				Content:   meta,
+				MaxLines:  1,
+				Style:     core.Style{FontSize: m.subSize - 1, FontVariant: core.FontTabularNums, FlexShrink: core.NoShrink},
+				StyleFunc: ui.Colored(colors.Muted),
+			})
+		}
+		rowChildren = append(rowChildren, core.View{Style: core.Style{FlexGrow: 1}})
 		rowChildren = append(rowChildren, trailing...)
 		rows = append(rows, core.View{
 			TestID:   "connected-peer-" + hexID,
-			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinHeight: core.Pt(rowMinH)},
 			Children: rowChildren,
 		})
 	}
-	return core.View{Style: core.Style{Gap: 6}, Children: rows}
+	return core.View{Style: core.Style{Gap: 4}, Children: rows}
 }
 
 func (a *airApp) renderTrustedDevicesList(cx *core.Scope, m uiMetrics) core.Node {
@@ -655,6 +677,14 @@ func (a *airApp) renderTrustedDevicesList(cx *core.Scope, m uiMetrics) core.Node
 			}
 			return items[i].hexID < items[j].hexID
 		})
+		aliasCounts := make(map[string]int, len(items))
+		for _, it := range items {
+			aliasCounts[it.alias]++
+		}
+		rowMinH := core.Points(26)
+		if m.touch {
+			rowMinH = 36
+		}
 		rows := make([]core.Node, 0, len(items)+1)
 		rows = append(rows, core.Text{
 			ContentFunc: func() string { return locales.TrustedDevicesLabel(cx) },
@@ -663,15 +693,18 @@ func (a *airApp) renderTrustedDevicesList(cx *core.Scope, m uiMetrics) core.Node
 		})
 		for _, it := range items {
 			hexID := it.hexID
-			display := fmt.Sprintf("%s · %s", it.alias, shortPeerCode(hexID))
+			display := it.alias
+			if aliasCounts[it.alias] > 1 {
+				display = fmt.Sprintf("%s · %s", it.alias, shortPeerCode(hexID))
+			}
 			rows = append(rows, core.View{
 				TestID: "trusted-row-" + hexID,
-				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinHeight: core.Pt(rowMinH)},
 				Children: []core.Node{
 					core.Text{
 						Content:   display,
 						MaxLines:  1,
-						Style:     core.Style{FontSize: m.subSize, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						Style:     core.Style{FontSize: m.bodySize, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc: ui.Colored(colors.Text),
 					},
 					tactileIconButton(
@@ -685,6 +718,6 @@ func (a *airApp) renderTrustedDevicesList(cx *core.Scope, m uiMetrics) core.Node
 				},
 			})
 		}
-		return core.View{Style: core.Style{Gap: 6}, Children: rows}
+		return core.View{Style: core.Style{Gap: 4}, Children: rows}
 	})
 }

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -90,6 +91,18 @@ func writeIOSImageDataThumbnail(cacheDir string, dataObj objc.ID) string {
 	if cacheDir == "" || dataObj == 0 {
 		return ""
 	}
+	dst := filepath.Join(cacheDir, fmt.Sprintf("thumb-%d-%s.jpg", time.Now().UnixNano(), airpipe.RandomHex(4)))
+	out := writeIOSImageDataThumbnailToPath(dst, dataObj)
+	if out != "" {
+		pruneDirByModTime(cacheDir, maxThumbCacheFiles)
+	}
+	return out
+}
+
+func writeIOSImageDataThumbnailToPath(dst string, dataObj objc.ID) string {
+	if dst == "" || dataObj == 0 {
+		return ""
+	}
 	initIOSThumbnailFunctions()
 	if cgImgSrcCreateWithData == nil || cgImgSrcCreateThumbnailAt == nil || cgImageDestCreateWithURL == nil || cgImgDestAddImage == nil || cgImageDestFinalize == nil || cfRelease == nil {
 		return ""
@@ -119,9 +132,9 @@ func writeIOSImageDataThumbnail(cacheDir string, dataObj objc.ID) string {
 	}
 	defer cfRelease(cgThumb)
 
-	_ = os.MkdirAll(cacheDir, 0o755)
-	dst := filepath.Join(cacheDir, fmt.Sprintf("thumb-%d-%s.jpg", time.Now().UnixNano(), airpipe.RandomHex(4)))
-	dstURL := objc.ID(urlCls).Send(objc.RegisterName("fileURLWithPath:"), nsStr(dst))
+	_ = os.MkdirAll(filepath.Dir(dst), 0o755)
+	tmpDst := dst + ".tmp"
+	dstURL := objc.ID(urlCls).Send(objc.RegisterName("fileURLWithPath:"), nsStr(tmpDst))
 	if dstURL == 0 {
 		return ""
 	}
@@ -133,10 +146,13 @@ func writeIOSImageDataThumbnail(cacheDir string, dataObj objc.ID) string {
 	ok := cgImageDestFinalize(idst)
 	cfRelease(idst)
 	if !ok {
-		_ = os.Remove(dst)
+		_ = os.Remove(tmpDst)
 		return ""
 	}
-	pruneDirByModTime(cacheDir, maxThumbCacheFiles)
+	if err := os.Rename(tmpDst, dst); err != nil {
+		_ = os.Remove(tmpDst)
+		return ""
+	}
 	return dst
 }
 
@@ -248,27 +264,33 @@ func loadRecentPhotosPlatform(cacheDir string, limit int) []recentPhotoItem {
 				if localID == "" {
 					return
 				}
-				realName := primaryAssetFilename(asset, fmt.Sprintf("IMG_%d.HEIC", i+1))
-				var thumb string
-				cb := apple.NewBlock(func(_ objc.Block, dataObj, _ objc.ID, _ int64, _ objc.ID) {
-					if dataObj == 0 {
-						return
-					}
-					n := objc.Send[uint](dataObj, objc.RegisterName("length"))
-					if n == 0 || n > maxThumbSourceSize {
-						return
-					}
-					thumb = writeIOSImageDataThumbnail(cacheDir, dataObj)
-				})
-				mgr.Send(objc.RegisterName("requestImageDataAndOrientationForAsset:options:resultHandler:"), asset, reqOpt, cb)
-				cb.Release()
+				modUnix := assetCreationUnix(asset)
+				sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d", localID, modUnix)))
+				cachedDst := filepath.Join(cacheDir, fmt.Sprintf("recent-%x.jpg", sum[:8]))
+				thumb := ""
+				if hasLocalFile(cachedDst) {
+					thumb = cachedDst
+				} else {
+					cb := apple.NewBlock(func(_ objc.Block, dataObj, _ objc.ID, _ int64, _ objc.ID) {
+						if dataObj == 0 {
+							return
+						}
+						n := objc.Send[uint](dataObj, objc.RegisterName("length"))
+						if n == 0 || n > maxThumbSourceSize {
+							return
+						}
+						thumb = writeIOSImageDataThumbnailToPath(cachedDst, dataObj)
+					})
+					mgr.Send(objc.RegisterName("requestImageDataAndOrientationForAsset:options:resultHandler:"), asset, reqOpt, cb)
+					cb.Release()
+				}
 				if thumb == "" {
 					return
 				}
 				items = append(items, recentPhotoItem{
 					ID:        localID,
 					ThumbPath: thumb,
-					Name:      realName,
+					ModUnix:   modUnix,
 				})
 			})
 		}

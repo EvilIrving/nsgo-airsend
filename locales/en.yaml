@@ -3,7 +3,7 @@ searchingPeers: Looking for nearby devices…
 allPeersChip: All ({count})
 selectPeerChip: Choose device ({count})
 selectTargetSub: Choose one receiving device above first
-sendFiles: Choose Files
+sendFiles: Files
 sendPhotos: Media
 pasteSend: Paste & Send
 mobilePhotosBtn: Media
@@ -115,8 +115,8 @@ trustBtn: Add to My Devices
 pairAcceptBtn: Link
 ignoreBtn: Ignore
 untrustBtn: Remove
-trustNewPeerTitle: "Nearby device {peer}"
-trustManualPeerTitle: "Add {peer} to My Devices for instant sync"
+trustNewPeerTitle: "{peer}"
+trustManualPeerTitle: "{peer}"
 trustedDevicesLabel: My devices
 requireTrustLabel: My devices only
 trustedDirectSendLabel: Direct send & clipboard sync across my devices
@@ -159,8 +159,8 @@ clipResumeBtn: Resume
 peerReconnecting: Reconnecting
 peerSleeping: Asleep
 peerAwaitingTrust: Waiting
-trustRequestPeerTitle: "{peer} wants to link as your device"
-incomingOfferPairTitle: "{peer} wants to link as your device"
+trustRequestPeerTitle: "{peer} wants to pair"
+incomingOfferPairTitle: "{peer} wants to pair"
 outboxWaitingSub: "Waiting for {peer} to wake"
 outboxWaitingSubSize: "Waiting for {peer} · {size}"
 clipSourceTag: Clipboard
@@ -186,7 +186,7 @@ peerTrustedBadge: My Device
 peerNearbyBadge: Nearby
 errPeerDeclined: Receiver declined transfer
 grantRecentPhotosBtn: Show Recent Photos
-sendFolderBtn: Choose Folder
+sendFolderBtn: Folder
 mobileFolderBtn: Folder
 composeTextBtn: Text
 desktopDeckHint: "Drop files or folders · {shortcut}"

@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -90,12 +89,35 @@ func (a *airApp) filterRecentPhotos(items []recentPhotoItem) []recentPhotoItem {
 	return out
 }
 
+func recentPhotosEqual(a, b []recentPhotoItem) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ID != b[i].ID || a[i].ThumbPath != b[i].ThumbPath || a[i].ModUnix != b[i].ModUnix {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *airApp) setRecentPhotosIfChanged(next []recentPhotoItem) {
+	if recentPhotosEqual(a.recentPhotos.GetUntracked(), next) {
+		return
+	}
+	a.recentPhotos.Set(next)
+}
+
 func (a *airApp) refreshRecentPhotos() {
 	if a.offline || !isMobileSurface(a.cx) {
 		return
 	}
+	if !a.recentRefreshBusy.CompareAndSwap(false, true) {
+		return
+	}
 	if a.cx.Env().OS() == core.OSAndroid && a.cx.HasHost() {
 		a.cx.CallHost("media.recent", map[string]any{"limit": 12}, func(resp any, err error) {
+			defer a.recentRefreshBusy.Store(false)
 			if err != nil || a.shuttingDown.Load() {
 				return
 			}
@@ -103,7 +125,7 @@ func (a *airApp) refreshRecentPhotos() {
 			if !ok {
 				return
 			}
-			if perm, _ := m["permission"].(string); perm != "" {
+			if perm, _ := m["permission"].(string); perm != "" && a.recentPhotosPerm.GetUntracked() != perm {
 				a.recentPhotosPerm.Set(perm)
 			}
 			rawItems, ok := m["items"].([]any)
@@ -129,23 +151,25 @@ func (a *airApp) refreshRecentPhotos() {
 				}
 			}
 			items = a.filterRecentPhotos(items)
-			a.recentPhotos.Set(items)
+			a.setRecentPhotosIfChanged(items)
 		})
 		return
 	}
 	status := recentPhotosAuthStatusPlatform()
-	if status != "unknown" {
+	if status != "unknown" && a.recentPhotosPerm.GetUntracked() != status {
 		a.recentPhotosPerm.Set(status)
 	}
 	if status != "granted" {
+		a.recentRefreshBusy.Store(false)
 		return
 	}
 	cacheDir := filepath.Join(a.thumbCacheDir(), "recent")
 	go func() {
 		items := a.filterRecentPhotos(loadRecentPhotosPlatform(cacheDir, 12))
 		a.cx.Post(func() {
+			defer a.recentRefreshBusy.Store(false)
 			if !a.shuttingDown.Load() {
-				a.recentPhotos.Set(items)
+				a.setRecentPhotosIfChanged(items)
 			}
 		})
 	}()
@@ -411,7 +435,8 @@ func (a *airApp) sendRecentPhoto(it recentPhotoItem) {
 }
 
 func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node {
-	colors := ui.ColorsOf(cx)
+	const tileSz = core.Points(54)
+	const tileRad = core.Points(11)
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		items := a.recentPhotos.Get()
 		perm := a.recentPhotosPerm.Get()
@@ -419,152 +444,150 @@ func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node 
 			if isMobileSurface(cx) && perm == "not_determined" {
 				return core.View{
 					TestID: "recent-photos-perm-bar",
-					Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 2)},
+					Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter},
 					Children: []core.Node{
-						base.Button{
-							TestID:  "btn-grant-recent-photos",
-							OnPress: func(core.PressEvent) { a.requestRecentPhotosPermission() },
-							Style: core.Style{
-								Direction:      core.Row,
-								AlignItems:     core.AlignCenter,
-								Gap:            6,
-								MinHeight:      core.Pt(m.btnHeight),
-								Padding:        core.Symmetric(8, 14),
-								CornerRadius:   999,
-								BorderCurve:    core.BorderCurveContinuous,
-								BorderWidth:    1,
-								Transition:     tactileTransition(cx),
-							},
-							StyleFunc: func() core.Style {
-								return core.Style{
-									Background:  colors.Surface(),
-									BorderColor: colors.Border(),
-									Active:      &core.Style{Transform: tactilePressTransform(cx)},
-								}
-							},
-							Children: []core.Node{
-								ui.IconOf(lucide.Image, 15, colors.Accent),
-								core.Text{
-									ContentFunc: func() string { return locales.GrantRecentPhotosBtn(cx) },
-									MaxLines:    1,
-									Style:       core.Style{FontSize: m.subSize, FontWeight: core.FontWeightMedium},
-									StyleFunc:   ui.Colored(colors.Text),
-								},
-							},
-						},
+						modernBtn(cx, m, modernBtnSpec{
+							TestID:   "btn-grant-recent-photos",
+							Variant:  modernBtnSecondary,
+							Icon:     lucide.Image,
+							Capsule:  true,
+							TextFunc: func() string { return locales.GrantRecentPhotosBtn(cx) },
+							OnPress:  a.requestRecentPhotosPermission,
+						}),
 					},
 				}
 			}
 			return nil
 		}
-		sentMap := a.sentRecentIDs.Get()
-		selList := a.selectedRecentIDs.Get()
 		tiles := make([]core.Node, 0, len(items))
 		for _, it := range items {
 			photo := it
 			if photo.ThumbPath == "" {
 				continue
 			}
-			sent := sentMap[photo.ID]
-			selIdx := slices.Index(selList, photo.ID)
-			selected := selIdx >= 0
-			tileChildren := []core.Node{
-				core.Image{
-					Source:     core.Src(photo.ThumbPath),
-					ResizeMode: core.Cover,
-					Style:      core.Style{Width: core.Pt(56), Height: core.Pt(56), CornerRadius: 14, BorderCurve: core.BorderCurveContinuous},
-				},
-			}
-			if selected {
-				tileChildren = append(tileChildren, core.View{
-					TestID: "recent-photo-selected-" + photo.ID,
-					Style: core.Style{
-						Position:       core.Absolute,
-						Top:            core.Pt(4),
-						Right:          core.Pt(4),
-						Width:          core.Pt(20),
-						Height:         core.Pt(20),
-						CornerRadius:   999,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifyCenter,
-						Background:     colors.Accent(),
-						Transition:     tactileTransition(cx),
-					},
-					Children: []core.Node{
-						core.Text{
-							Content: fmt.Sprintf("%d", selIdx+1),
-							Style: core.Style{
-								FontSize:    11,
-								FontWeight:  core.FontWeightBold,
-								FontVariant: core.FontTabularNums,
-								Color:       core.RGB(0xffffff),
-							},
-						},
-					},
-				})
-			} else if sent {
-				tileChildren = append(tileChildren, core.View{
-					TestID: "recent-photo-sent-" + photo.ID,
-					Style: core.Style{
-						Position:       core.Absolute,
-						Top:            core.Pt(0),
-						Left:           core.Pt(0),
-						Width:          core.Pt(56),
-						Height:         core.Pt(56),
-						CornerRadius:   14,
-						BorderCurve:    core.BorderCurveContinuous,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifyCenter,
-						Background:     core.RGBA(0x000000, 0.34),
-						Transition:     expressiveTransition(cx),
-					},
-					Children: []core.Node{
-						core.View{
-							Style: core.Style{
-								Width:          core.Pt(24),
-								Height:         core.Pt(24),
-								CornerRadius:   99,
-								AlignItems:     core.AlignCenter,
-								JustifyContent: core.JustifyCenter,
-								Background:     core.RGB(0x28cd41),
-							},
-							Children: []core.Node{ui.IconOf(lucide.Check, 14, func() core.Color { return core.RGB(0xffffff) })},
-						},
-					},
-				})
-			}
-			borderW := core.Points(0)
-			if selected {
-				borderW = 2
-			}
+			photoID := photo.ID
 			tiles = append(tiles, core.View{
-				TestID:  "recent-photo-" + photo.ID,
+				TestID:  "recent-photo-" + photoID,
 				NoFocus: true,
 				Style: core.Style{
-					Width:        core.Pt(56),
-					Height:       core.Pt(56),
-					CornerRadius: 14,
+					Width:        core.Pt(tileSz),
+					Height:       core.Pt(tileSz),
+					CornerRadius: tileRad,
 					BorderCurve:  core.BorderCurveContinuous,
-					BorderWidth:  borderW,
 					Overflow:     core.Hidden,
 					FlexShrink:   core.NoShrink,
 					Cursor:       core.CursorPointer,
-					Transition:   tactileTransition(cx),
-				},
-				StyleFunc: func() core.Style {
-					st := core.Style{
-						Hover:  &core.Style{Shadows: ui.FinOf(cx).Raised().Shadows},
-						Active: &core.Style{Transform: tactilePressTransform(cx)},
-					}
-					if selected {
-						st.BorderColor = colors.Accent()
-					}
-					return st
 				},
 				OnPress: func(core.PressEvent) {
-					a.toggleRecentPhotoSelection(photo.ID)
+					a.toggleRecentPhotoSelection(photoID)
 				},
-				Children: tileChildren,
+				Children: []core.Node{
+					core.Image{
+						TestID:     "recent-photo-img-" + photoID,
+						Source:     core.Src(photo.ThumbPath),
+						ResizeMode: core.Cover,
+						MaxPixels:  168,
+						Still:      true,
+						Style: core.Style{
+							Width:        core.Pt(tileSz),
+							Height:       core.Pt(tileSz),
+							CornerRadius: tileRad,
+							BorderCurve:  core.BorderCurveContinuous,
+						},
+					},
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						selIdx := slices.Index(a.selectedRecentIDs.Get(), photoID)
+						if selIdx >= 0 {
+							return core.View{
+								TestID: "recent-photo-selected-" + photoID,
+								Style: core.Style{
+									Position:      core.Absolute,
+									Top:           core.Pt(0),
+									Left:          core.Pt(0),
+									Width:         core.Pt(tileSz),
+									Height:        core.Pt(tileSz),
+									CornerRadius:  tileRad,
+									BorderCurve:   core.BorderCurveContinuous,
+									Background:    core.RGBA(0x000000, 0.14),
+									PointerEvents: core.PointerEventsNone,
+								},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{
+											Position:       core.Absolute,
+											Top:            core.Pt(4),
+											Right:          core.Pt(4),
+											Width:          core.Pt(18),
+											Height:         core.Pt(18),
+											CornerRadius:   999,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyCenter,
+											Background:     core.RGB(0x111216),
+											BorderWidth:    1.5,
+											BorderColor:    core.RGB(0xffffff),
+										},
+										Children: []core.Node{
+											core.Text{
+												Content: fmt.Sprintf("%d", selIdx+1),
+												Style: core.Style{
+													FontSize:    10,
+													FontWeight:  core.FontWeightBold,
+													FontVariant: core.FontTabularNums,
+													Color:       core.RGB(0xffffff),
+												},
+											},
+										},
+									},
+								},
+							}
+						}
+						if a.sentRecentIDs.Get()[photoID] {
+							return core.View{
+								TestID: "recent-photo-sent-" + photoID,
+								Style: core.Style{
+									Position:       core.Absolute,
+									Top:            core.Pt(0),
+									Left:           core.Pt(0),
+									Width:          core.Pt(tileSz),
+									Height:         core.Pt(tileSz),
+									CornerRadius:   tileRad,
+									BorderCurve:    core.BorderCurveContinuous,
+									AlignItems:     core.AlignCenter,
+									JustifyContent: core.JustifyCenter,
+									Background:     core.RGBA(0x000000, 0.32),
+									PointerEvents:  core.PointerEventsNone,
+								},
+								Children: []core.Node{
+									core.View{
+										Style: core.Style{
+											Width:          core.Pt(22),
+											Height:         core.Pt(22),
+											CornerRadius:   99,
+											AlignItems:     core.AlignCenter,
+											JustifyContent: core.JustifyCenter,
+											Background:     core.RGB(0x28cd41),
+										},
+										Children: []core.Node{ui.IconOf(lucide.Check, 13, func() core.Color { return core.RGB(0xffffff) })},
+									},
+								},
+							}
+						}
+						return core.View{
+							Style: core.Style{
+								Position:      core.Absolute,
+								Top:           core.Pt(4),
+								Right:         core.Pt(4),
+								Width:         core.Pt(18),
+								Height:        core.Pt(18),
+								CornerRadius:  999,
+								Background:    core.RGBA(0x000000, 0.20),
+								BorderWidth:   1.5,
+								BorderColor:   core.RGBA(0xffffff, 0.86),
+								PointerEvents: core.PointerEventsNone,
+							},
+						}
+					}),
+				},
 			})
 		}
 		if len(tiles) == 0 {
@@ -572,14 +595,13 @@ func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node 
 		}
 		return core.View{
 			TestID: "recent-photos-strip",
-			Style:  core.Style{Padding: core.Symmetric(0, 2)},
 			Children: []core.Node{
 				core.Scroll{
 					Horizontal:    true,
 					HideIndicator: true,
 					Children: []core.Node{
 						core.View{
-							Style:    core.Style{Direction: core.Row, Gap: 8},
+							Style:    core.Style{Direction: core.Row, Gap: 6},
 							Children: tiles,
 						},
 					},

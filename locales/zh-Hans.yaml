@@ -3,7 +3,7 @@ searchingPeers: 正在寻找附近设备…
 allPeersChip: 全部 ({count})
 selectPeerChip: 选择设备 ({count})
 selectTargetSub: 请先在上方选择接收设备
-sendFiles: 选文件
+sendFiles: 文件
 sendPhotos: 选媒体
 pasteSend: 粘贴发送
 mobilePhotosBtn: 相册
@@ -115,8 +115,8 @@ trustBtn: 设为我的设备
 pairAcceptBtn: 连接
 ignoreBtn: 忽略
 untrustBtn: 移除
-trustNewPeerTitle: "发现设备 {peer}"
-trustManualPeerTitle: "设为我的设备后免确认收发 · {peer}"
+trustNewPeerTitle: "{peer}"
+trustManualPeerTitle: "{peer}"
 trustedDevicesLabel: 我的设备
 requireTrustLabel: 仅连接我的设备
 trustedDirectSendLabel: 我的设备直接收发与同步剪贴板
@@ -159,8 +159,8 @@ clipResumeBtn: 恢复
 peerReconnecting: 重连中
 peerSleeping: 待唤醒
 peerAwaitingTrust: 待对方确认
-trustRequestPeerTitle: "{peer} 请求连入我的设备"
-incomingOfferPairTitle: "{peer} 请求连入我的设备"
+trustRequestPeerTitle: "{peer} 请求配对"
+incomingOfferPairTitle: "{peer} 请求配对"
 outboxWaitingSub: "等待 {peer} 唤醒后自动送达"
 outboxWaitingSubSize: "等待 {peer} 唤醒送达 · {size}"
 clipSourceTag: 剪贴板
@@ -186,7 +186,7 @@ peerTrustedBadge: 我的设备
 peerNearbyBadge: 附近
 errPeerDeclined: 对方已拒绝接收
 grantRecentPhotosBtn: 显示最近照片
-sendFolderBtn: 选文件夹
+sendFolderBtn: 文件夹
 mobileFolderBtn: 文件夹
 composeTextBtn: 文字
 desktopDeckHint: "拖入文件或文件夹 · {shortcut}"

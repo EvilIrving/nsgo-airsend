@@ -16,6 +16,7 @@ import android.graphics.Matrix;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Environment;
 import android.os.ext.SdkExtensions;
 import android.provider.MediaStore;
@@ -582,12 +583,30 @@ final class MediaHost {
                 if (Build.VERSION.SDK_INT >= 29) {
                     cols.add(MediaStore.Images.Media.RELATIVE_PATH);
                 }
-                try (Cursor c = resolver.query(
-                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                        cols.toArray(new String[0]),
-                        null,
-                        null,
-                        MediaStore.Images.Media.DATE_ADDED + " DESC")) {
+                Cursor cursor;
+                if (Build.VERSION.SDK_INT >= 26) {
+                    Bundle queryArgs = new Bundle();
+                    queryArgs.putStringArray(
+                            ContentResolver.QUERY_ARG_SORT_COLUMNS,
+                            new String[] {MediaStore.Images.Media.DATE_ADDED});
+                    queryArgs.putInt(
+                            ContentResolver.QUERY_ARG_SORT_DIRECTION,
+                            ContentResolver.QUERY_SORT_DIRECTION_DESCENDING);
+                    queryArgs.putInt(ContentResolver.QUERY_ARG_LIMIT, limit * 3);
+                    cursor = resolver.query(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                            cols.toArray(new String[0]),
+                            queryArgs,
+                            null);
+                } else {
+                    cursor = resolver.query(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                            cols.toArray(new String[0]),
+                            null,
+                            null,
+                            MediaStore.Images.Media.DATE_ADDED + " DESC");
+                }
+                try (Cursor c = cursor) {
                     if (c != null) {
                         int idCol = c.getColumnIndexOrThrow(MediaStore.Images.Media._ID);
                         int nameCol = c.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME);
@@ -606,12 +625,12 @@ final class MediaHost {
                             long modSec = (modCol >= 0 && !c.isNull(modCol)) ? c.getLong(modCol) : 0L;
                             Uri contentUri = ContentUris.withAppendedId(
                                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
-                            File dst = new File(thumbDir, "t_" + id + ".jpg");
+                            File dst = new File(thumbDir, "t_" + id + "_" + modSec + ".jpg");
                             if (!dst.exists() || dst.length() == 0) {
                                 Bitmap bmp = loadRecentThumbBitmap(resolver, contentUri, id);
                                 if (bmp == null) continue;
                                 try (FileOutputStream fos = new FileOutputStream(dst)) {
-                                    bmp.compress(Bitmap.CompressFormat.JPEG, 78, fos);
+                                    bmp.compress(Bitmap.CompressFormat.JPEG, 80, fos);
                                 } finally {
                                     bmp.recycle();
                                 }
@@ -637,7 +656,7 @@ final class MediaHost {
     private static Bitmap loadRecentThumbBitmap(ContentResolver resolver, Uri contentUri, long id) {
         if (Build.VERSION.SDK_INT >= 29) {
             try {
-                return resolver.loadThumbnail(contentUri, new Size(200, 200), null);
+                return resolver.loadThumbnail(contentUri, new Size(168, 168), null);
             } catch (Exception ignored) {
                 return null;
             }

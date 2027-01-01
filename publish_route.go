@@ -290,28 +290,29 @@ func (a *airApp) showPublishOverlay(d airpipe.PublishDraft) {
 
 func (a *airApp) renderPublishCard(cx *core.Scope, d airpipe.PublishDraft) core.Node {
 	colors := ui.ColorsOf(cx)
+	m := metricsFor(cx, false)
 	preview := d.Title
 	if preview == "" {
 		preview = d.Body
 	}
 	copyBtn := func(label, text string) core.Node {
-		return ui.Button{
-			Variant:  ui.ButtonSecondary,
-			Size:     ui.SizeSmall,
+		return modernBtn(cx, m, modernBtnSpec{
+			Variant:  modernBtnSecondary,
 			Text:     label,
 			Disabled: func() bool { return text == "" },
 			OnPress: func() {
 				a.writeLocalClipboardText(text, nil)
 				a.haptic(core.HapticSuccess)
 			},
-		}
+		})
 	}
 	return core.View{
 		Style: core.Style{
 			Direction:    core.Column,
-			Gap:          8,
-			Padding:      core.Symmetric(12, 14),
-			CornerRadius: 16,
+			Gap:          6,
+			Padding:      core.Symmetric(10, 12),
+			CornerRadius: 12,
+			BorderCurve:  core.BorderCurveContinuous,
 		},
 		StyleFunc: ui.Filled(colors.Inset),
 		Children: []core.Node{
@@ -328,18 +329,17 @@ func (a *airApp) renderPublishCard(cx *core.Scope, d airpipe.PublishDraft) core.
 				StyleFunc: ui.Colored(colors.Text),
 			},
 			core.View{
-				Style: core.Style{Direction: core.Row, Gap: 8},
+				Style: core.Style{Direction: core.Row, Gap: 6},
 				Children: []core.Node{
 					copyBtn(locales.PublishCopyTitleBtn(cx), strings.TrimSpace(d.Title)),
 					copyBtn(locales.PublishCopyBodyBtn(cx), airpipe.ComposePublishText(airpipe.PublishDraft{Target: d.Target, Body: d.Body, Tags: d.Tags, URL: d.URL})),
 				},
 			},
 			core.View{
-				Style: core.Style{Direction: core.Row, Gap: 8},
+				Style: core.Style{Direction: core.Row, Gap: 6},
 				Children: []core.Node{
-					ui.Button{
-						Variant: ui.ButtonPrimary,
-						Size:    ui.SizeSmall,
+					modernBtn(cx, m, modernBtnSpec{
+						Variant: modernBtnPrimary,
 						Text:    locales.PublishOpenBtn(cx),
 						OnPress: func() {
 							if a.publishOverlay != nil {
@@ -350,10 +350,9 @@ func (a *airApp) renderPublishCard(cx *core.Scope, d airpipe.PublishDraft) core.
 								a.openDraft(pp)
 							}
 						},
-					},
-					ui.Button{
-						Variant: ui.ButtonSecondary,
-						Size:    ui.SizeSmall,
+					}),
+					modernBtn(cx, m, modernBtnSpec{
+						Variant: modernBtnSecondary,
 						Text:    locales.PublishCloseBtn(cx),
 						OnPress: func() {
 							if a.publishOverlay != nil {
@@ -361,7 +360,7 @@ func (a *airApp) renderPublishCard(cx *core.Scope, d airpipe.PublishDraft) core.
 								a.publishOverlay = nil
 							}
 						},
-					},
+					}),
 				},
 			},
 		},

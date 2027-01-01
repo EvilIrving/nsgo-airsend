@@ -126,10 +126,6 @@ func (a *airApp) renderFailedTransferBanner(cx *core.Scope, m uiMetrics) core.No
 // at the top of the stream with an instant cancel button; items auto-deliver on peer wake.
 func (a *airApp) renderOutboxSection(cx *core.Scope, m uiMetrics) core.Node {
 	colors := ui.ColorsOf(cx)
-	btnSz := ui.SizeSmall
-	if m.touch {
-		btnSz = ui.SizeDefault
-	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		items := a.outbox.Get()
 		if len(items) == 0 {
@@ -149,9 +145,9 @@ func (a *airApp) renderOutboxSection(cx *core.Scope, m uiMetrics) core.Node {
 				Style: core.Style{
 					Direction:    core.Row,
 					AlignItems:   core.AlignCenter,
-					Gap:          10,
-					Padding:      core.Symmetric(10, 12),
-					CornerRadius: 14,
+					Gap:          8,
+					Padding:      core.Symmetric(7, 10),
+					CornerRadius: 10,
 					BorderCurve:  core.BorderCurveContinuous,
 					BorderWidth:  1,
 				},
@@ -162,14 +158,14 @@ func (a *airApp) renderOutboxSection(cx *core.Scope, m uiMetrics) core.Node {
 					}
 				},
 				Children: []core.Node{
-					core.View{Style: core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 99, Background: core.RGB(0xff9f0a), FlexShrink: core.NoShrink}},
+					core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 99, Background: core.RGB(0xff9f0a), FlexShrink: core.NoShrink}},
 					core.View{
 						Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
 						Children: []core.Node{
 							core.Text{
 								Content:   item.Title,
 								MaxLines:  1,
-								Style:     core.Style{FontSize: m.bodySize, FontWeight: core.FontWeightSemibold},
+								Style:     core.Style{FontSize: m.bodySize, FontWeight: core.FontWeightMedium},
 								StyleFunc: ui.Colored(colors.Text),
 							},
 							core.Text{
@@ -180,19 +176,18 @@ func (a *airApp) renderOutboxSection(cx *core.Scope, m uiMetrics) core.Node {
 							},
 						},
 					},
-					ui.Button{
+					modernBtn(cx, m, modernBtnSpec{
 						TestID:   "btn-cancel-outbox-" + item.ID,
-						Variant:  ui.ButtonSecondary,
-						Size:     btnSz,
+						Variant:  modernBtnSecondary,
 						TextFunc: func() string { return locales.CancelBtn(cx) },
 						OnPress:  func() { a.cancelOutboxItem(item.ID) },
-					},
+					}),
 				},
 			})
 		}
 		return core.View{
 			TestID:   "outbox-section",
-			Style:    core.Style{Gap: 6},
+			Style:    core.Style{Gap: 5},
 			Children: rows,
 		}
 	})
@@ -223,13 +218,12 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 				Direction:      core.Row,
 				AlignItems:     core.AlignCenter,
 				JustifyContent: core.JustifyCenter,
-				Gap:            5,
-				Height:         core.Pt(32),
-				Padding:        core.Symmetric(0, 10),
-				CornerRadius:   10,
+				Gap:            4.5,
+				Height:         core.Pt(28),
+				Padding:        core.Symmetric(0, 9.5),
+				CornerRadius:   7,
 				BorderCurve:    core.BorderCurveContinuous,
 				BorderWidth:    1,
-				FlexGrow:       1,
 				FlexShrink:     core.Shrink(1),
 				MinWidth:       core.Pt(0),
 				Transition:     tactileTransition(cx),
@@ -237,37 +231,40 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 			StyleFunc: func() core.Style {
 				if noTarget() {
 					return core.Style{
-						Background:  colors.Inset(),
+						Background:  colors.Surface(),
 						BorderColor: colors.Border(),
 						Opacity:     core.Alpha(0.45),
 					}
 				}
 				if primary {
+					bg := colors.Text()
 					return core.Style{
-						Background:  core.RGB(0x111216),
-						BorderColor: core.RGB(0x111216),
-						Hover:       &core.Style{Background: core.RGB(0x1f2128)},
+						Background:  bg,
+						BorderColor: bg,
+						Hover:       &core.Style{Background: bg.Faded(0.88)},
 						Active:      &core.Style{Transform: tactilePressTransform(cx)},
 					}
 				}
 				return core.Style{
-					Background:  colors.Inset(),
+					Background:  colors.Surface(),
 					BorderColor: colors.Border(),
-					Hover:       &core.Style{Background: colors.Hover().Over(colors.Surface())},
+					Hover:       &core.Style{Background: colors.Text().Faded(0.05).Over(colors.Surface())},
 					Active:      &core.Style{Transform: tactilePressTransform(cx)},
 				}
 			},
 			Children: func() []core.Node {
 				fg := colors.Text
+				weight := core.FontWeightMedium
 				if primary {
-					fg = func() core.Color { return core.RGB(0xffffff) }
+					fg = colors.Background
+					weight = core.FontWeightSemibold
 				}
 				nodes := []core.Node{
-					ui.IconOf(icon, 14, fg),
+					ui.IconOf(icon, 13, fg),
 					core.Text{
 						ContentFunc: labelFn,
 						MaxLines:    1,
-						Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						Style:       core.Style{FontSize: 12, FontWeight: weight, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc:   ui.Colored(fg),
 					},
 				}
@@ -275,17 +272,13 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 					nodes = append(nodes, core.Text{
 						Content:  badge,
 						MaxLines: 1,
-						Style: core.Style{
-							FontSize:   10,
-							FontWeight: core.FontWeightMedium,
-							FlexShrink: core.NoShrink,
-							Color: func() core.Color {
-								if primary {
-									return core.RGBA(0xffffff, 0.72)
-								}
-								return colors.Muted()
-							}(),
-						},
+						Style:    core.Style{FontSize: 10, FontWeight: core.FontWeightMedium, FlexShrink: core.NoShrink},
+						StyleFunc: ui.Colored(func() core.Color {
+							if primary {
+								return colors.Background().Faded(0.72)
+							}
+							return colors.Muted()
+						}),
 					})
 				}
 				return nodes
@@ -298,9 +291,9 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 			return core.View{
 				TestID: "drop-hero",
 				Style: core.Style{
-					Gap:          8,
-					Padding:      core.All(10),
-					CornerRadius: 14,
+					Gap:          6,
+					Padding:      core.Symmetric(6, 10),
+					CornerRadius: 10,
 					BorderCurve:  core.BorderCurveContinuous,
 					BorderWidth:  1,
 					Transition:   tactileTransition(cx),
@@ -314,7 +307,7 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 					}
 					return core.Style{
 						Background:  colors.Surface(),
-						BorderColor: colors.Accent().Faded(0.65),
+						BorderColor: colors.Text().Faded(0.28),
 					}
 				},
 				Children: []core.Node{
@@ -330,10 +323,12 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 						LabelFunc:       func() string { return locales.DesktopTextPlaceholder(cx) },
 						OnSubmit:        func(string) { a.submitDraftText() },
 						Style: core.Style{
-							MinHeight:   core.Pt(56),
+							FontSize:    13,
+							LineHeight:  19,
+							MinHeight:   core.Pt(48),
 							MaxHeight:   core.Pt(120),
 							BorderWidth: 0,
-							Padding:     core.Symmetric(2, 4),
+							Padding:     core.Symmetric(4, 0),
 							Background:  core.Transparent,
 						},
 						StyleFunc: func() core.Style {
@@ -347,54 +342,23 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 6},
 						Children: []core.Node{
-							ui.Button{
+							modernBtn(cx, m, modernBtnSpec{
 								TestID:   "btn-close-text-composer",
-								Variant:  ui.ButtonGhost,
-								Size:     ui.SizeSmall,
+								Variant:  modernBtnGhost,
 								TextFunc: func() string { return locales.CancelBtn(cx) },
 								OnPress: func() {
 									a.setDraftText("")
 									a.composerOpen.Set(false)
 								},
-							},
-							base.Button{
-								TestID:    "btn-send-text",
-								LabelFunc: func() string { return locales.SendBtn(cx) },
-								Disabled:  func() bool { return noTarget() || !hasDraft() },
-								OnPress: func(core.PressEvent) {
-									if noTarget() || !hasDraft() {
-										return
-									}
-									a.submitDraftText()
-								},
-								Style: core.Style{
-									Direction:      core.Row,
-									AlignItems:     core.AlignCenter,
-									JustifyContent: core.JustifyCenter,
-									Gap:            5,
-									Height:         core.Pt(28),
-									Padding:        core.Symmetric(0, 12),
-									CornerRadius:   999,
-									Transition:     tactileTransition(cx),
-								},
-								StyleFunc: func() core.Style {
-									if noTarget() || !hasDraft() {
-										return core.Style{Background: colors.Accent().Faded(0.35)}
-									}
-									return core.Style{
-										Background: colors.Accent(),
-										Active:     &core.Style{Transform: tactilePressTransform(cx)},
-									}
-								},
-								Children: []core.Node{
-									core.Text{
-										ContentFunc: func() string { return locales.SendBtn(cx) },
-										MaxLines:    1,
-										Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightSemibold, Color: core.RGB(0xffffff)},
-									},
-									ui.IconOf(lucide.ArrowUp, 13, func() core.Color { return core.RGB(0xffffff) }),
-								},
-							},
+							}),
+							modernBtn(cx, m, modernBtnSpec{
+								TestID:   "btn-send-text",
+								Variant:  modernBtnPrimary,
+								Icon:     lucide.ArrowUp,
+								TextFunc: func() string { return locales.SendBtn(cx) },
+								Disabled: func() bool { return noTarget() || !hasDraft() },
+								OnPress:  a.submitDraftText,
+							}),
 						},
 					},
 				},
@@ -409,15 +373,14 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifyCenter,
-					Height:         core.Pt(32),
-					Padding:        core.Symmetric(0, 12),
-					CornerRadius:   10,
+					Height:         core.Pt(28),
+					Padding:        core.Symmetric(0, 14),
+					CornerRadius:   7,
 					BorderCurve:    core.BorderCurveContinuous,
-					FlexGrow:       1,
 					Background:     core.RGB(0x28cd41),
 					Transition:     expressiveTransition(cx),
 				},
-				Children: []core.Node{ui.IconOf(lucide.Check, 15, func() core.Color { return core.RGB(0xffffff) })},
+				Children: []core.Node{ui.IconOf(lucide.Check, 14, func() core.Color { return core.RGB(0xffffff) })},
 			}
 		} else {
 			pasteNode = deckActionBtn(
@@ -433,64 +396,17 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 		return core.View{
 			TestID: "drop-hero",
 			Style: core.Style{
-				Direction:    core.Row,
-				AlignItems:   core.AlignCenter,
-				Gap:          6,
-				Padding:      core.All(6),
-				CornerRadius: 14,
-				BorderCurve:  core.BorderCurveContinuous,
-				BorderWidth:  1,
-				Transition:   tactileTransition(cx),
-			},
-			StyleFunc: func() core.Style {
-				if dragOver.Get() {
-					return core.Style{
-						Background:  ui.TintsOf(cx).Accent().Over(colors.Surface()),
-						BorderColor: colors.Accent(),
-					}
-				}
-				return core.Style{
-					Background:  colors.Surface(),
-					BorderColor: colors.Border(),
-				}
+				Direction:  core.Row,
+				AlignItems: core.AlignCenter,
+				Gap:        6,
 			},
 			Children: []core.Node{
 				deckActionBtn("btn-send-files", false, lucide.FileUp, func() string { return locales.SendFiles(cx) }, "", a.pickAndSendFiles),
 				deckActionBtn("btn-send-folder", false, lucide.FolderOpen, func() string { return locales.SendFolderBtn(cx) }, "", a.pickAndSendDirectories),
 				pasteNode,
-				base.Button{
-					TestID:    "btn-open-text-composer",
-					LabelFunc: func() string { return locales.ComposeTextBtn(cx) },
-					Disabled:  noTarget,
-					OnPress: func(core.PressEvent) {
-						if !noTarget() {
-							a.composerOpen.Set(true)
-						}
-					},
-					Style: core.Style{
-						Width:          core.Pt(32),
-						Height:         core.Pt(32),
-						CornerRadius:   10,
-						BorderCurve:    core.BorderCurveContinuous,
-						BorderWidth:    1,
-						AlignItems:     core.AlignCenter,
-						JustifyContent: core.JustifyCenter,
-						FlexShrink:     core.NoShrink,
-						Transition:     tactileTransition(cx),
-					},
-					StyleFunc: func() core.Style {
-						if noTarget() {
-							return core.Style{Background: colors.Inset(), BorderColor: colors.Border(), Opacity: core.Alpha(0.45)}
-						}
-						return core.Style{
-							Background:  colors.Inset(),
-							BorderColor: colors.Border(),
-							Hover:       &core.Style{Background: colors.Hover().Over(colors.Surface())},
-							Active:      &core.Style{Transform: tactilePressTransform(cx)},
-						}
-					},
-					Children: []core.Node{ui.IconOf(lucide.PenLine, 14, colors.Text)},
-				},
+				deckActionBtn("btn-open-text-composer", false, lucide.PenLine, func() string { return locales.ComposeTextBtn(cx) }, "", func() {
+					a.composerOpen.Set(true)
+				}),
 			},
 		}
 	})
@@ -647,30 +563,30 @@ func (a *airApp) renderFullTextSheet(cx *core.Scope, m uiMetrics) core.Node {
 				}
 				item := *it
 				footerBtns := []core.Node{
-					ui.Button{
-						TestID:   "btn-fulltext-copy",
-						Variant:  ui.ButtonPrimary,
-						Icon:     lucide.Copy,
-						Style:    core.Style{FlexGrow: 1},
-						TextFunc: func() string { return locales.CopyFullTextBtn(cx) },
+					modernBtn(cx, m, modernBtnSpec{
+						TestID:    "btn-fulltext-copy",
+						Variant:   modernBtnPrimary,
+						Icon:      lucide.Copy,
+						Prominent: true,
+						TextFunc:  func() string { return locales.CopyFullTextBtn(cx) },
 						OnPress: func() {
 							a.copyFeedItem(item)
 							a.fullTextItem.Set(nil)
 						},
-					},
+					}),
 				}
 				if prof.UsesSystemShareSheet {
-					footerBtns = append(footerBtns, ui.Button{
-						TestID:   "btn-fulltext-share",
-						Variant:  ui.ButtonSecondary,
-						Icon:     lucide.Share,
-						Style:    core.Style{FlexGrow: 1},
-						TextFunc: func() string { return locales.ShareBtn(cx) },
-						OnPress:  func() { a.shareFeedItem(item) },
-					})
+					footerBtns = append(footerBtns, modernBtn(cx, m, modernBtnSpec{
+						TestID:    "btn-fulltext-share",
+						Variant:   modernBtnSecondary,
+						Icon:      lucide.Share,
+						Prominent: true,
+						TextFunc:  func() string { return locales.ShareBtn(cx) },
+						OnPress:   func() { a.shareFeedItem(item) },
+					}))
 				}
 				return core.View{
-					Style: core.Style{Gap: 12, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
+					Style: core.Style{Gap: 10, FlexShrink: core.Shrink(1), MinHeight: core.Pt(0)},
 					Children: []core.Node{
 						core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
@@ -695,7 +611,7 @@ func (a *airApp) renderFullTextSheet(cx *core.Scope, m uiMetrics) core.Node {
 							Style: core.Style{MaxHeight: core.Pt(300), FlexShrink: core.Shrink(1)},
 							Children: []core.Node{
 								core.View{
-									Style:     core.Style{Padding: core.All(14), CornerRadius: 14, BorderCurve: core.BorderCurveContinuous},
+									Style:     core.Style{Padding: core.Symmetric(10, 12), CornerRadius: 10, BorderCurve: core.BorderCurveContinuous},
 									StyleFunc: ui.Filled(colors.Inset),
 									Children: []core.Node{
 										core.Text{
@@ -708,7 +624,7 @@ func (a *airApp) renderFullTextSheet(cx *core.Scope, m uiMetrics) core.Node {
 							},
 						},
 						core.View{
-							Style:    core.Style{Direction: core.Row, Gap: 8},
+							Style:    core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6},
 							Children: footerBtns,
 						},
 					},
@@ -877,14 +793,14 @@ func formatIncomingOfferTitle(cx *core.Scope, item pendingTransferOffer) string 
 		return locales.IncomingOfferImageTitle(cx, item.PeerAlias)
 	case "photos":
 		if item.Count <= 1 && item.Preview != "" {
-			return locales.IncomingOfferOneFileTitle(cx, item.PeerAlias, item.Preview)
+			return locales.IncomingOfferOneFileTitle(cx, item.Preview, item.PeerAlias)
 		}
-		return locales.IncomingOfferPhotosTitle(cx, item.PeerAlias, fmt.Sprintf("%d", max(1, item.Count)))
+		return locales.IncomingOfferPhotosTitle(cx, fmt.Sprintf("%d", max(1, item.Count)), item.PeerAlias)
 	default:
 		if item.Count <= 1 && item.Preview != "" {
-			return locales.IncomingOfferOneFileTitle(cx, item.PeerAlias, item.Preview)
+			return locales.IncomingOfferOneFileTitle(cx, item.Preview, item.PeerAlias)
 		}
-		return locales.IncomingOfferFilesTitle(cx, item.PeerAlias, fmt.Sprintf("%d", max(1, item.Count)))
+		return locales.IncomingOfferFilesTitle(cx, fmt.Sprintf("%d", max(1, item.Count)), item.PeerAlias)
 	}
 }
 
@@ -913,10 +829,6 @@ func (a *airApp) renderIncomingOffersBanner(cx *core.Scope, m uiMetrics) core.No
 		if len(offers) == 0 {
 			return nil
 		}
-		btnSize := ui.SizeSmall
-		if m.touch {
-			btnSize = ui.SizeDefault
-		}
 		cards := make([]core.Node, 0, len(offers))
 		for _, of := range offers {
 			item := of
@@ -932,7 +844,7 @@ func (a *airApp) renderIncomingOffersBanner(cx *core.Scope, m uiMetrics) core.No
 			if sub != "" {
 				infoChildren = append(infoChildren, core.Text{
 					Content:   sub,
-					MaxLines:  2,
+					MaxLines:  1,
 					Style:     core.Style{FontSize: m.subSize},
 					StyleFunc: ui.Colored(colors.Muted),
 				})
@@ -940,9 +852,9 @@ func (a *airApp) renderIncomingOffersBanner(cx *core.Scope, m uiMetrics) core.No
 			cards = append(cards, core.View{
 				TestID: "banner-offer-" + item.OfferID,
 				Style: core.Style{
-					Gap:          10,
-					Padding:      core.Symmetric(10, 12),
-					CornerRadius: 14,
+					Gap:          7,
+					Padding:      core.Symmetric(8, 10),
+					CornerRadius: 10,
 					BorderCurve:  core.BorderCurveContinuous,
 					BorderWidth:  1,
 					Transition:   expressiveTransition(cx),
@@ -950,66 +862,61 @@ func (a *airApp) renderIncomingOffersBanner(cx *core.Scope, m uiMetrics) core.No
 				StyleFunc: func() core.Style {
 					return core.Style{
 						Background:  colors.Surface(),
-						BorderColor: colors.Accent(),
+						BorderColor: colors.Border(),
 						Shadows:     ui.FinOf(cx).Raised().Shadows,
 					}
 				},
 				Children: []core.Node{
 					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7},
 						Children: []core.Node{
-							ui.IconOf(peerIcon(airpipe.PeerInfo{Alias: item.PeerAlias, Platform: item.PeerPlat, Model: item.PeerModel}), 18, colors.Accent),
+							ui.IconOf(peerIcon(airpipe.PeerInfo{Alias: item.PeerAlias, Platform: item.PeerPlat, Model: item.PeerModel}), 15, colors.Accent),
 							core.View{
-								Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
+								Style:    core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 1},
 								Children: infoChildren,
 							},
 						},
 					},
 					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
 						Children: func() []core.Node {
 							if item.Kind == "pair" {
 								return []core.Node{
-									ui.Button{
+									modernBtn(cx, m, modernBtnSpec{
 										TestID:   "btn-trust-offer-" + item.OfferID,
-										Variant:  ui.ButtonPrimary,
-										Size:     btnSize,
+										Variant:  modernBtnPrimary,
 										TextFunc: func() string { return locales.PairAcceptBtn(cx) },
 										OnPress:  func() { a.acceptIncomingOffer(item.OfferID, true) },
-									},
+									}),
 									core.View{Style: core.Style{FlexGrow: 1}},
-									ui.Button{
+									modernBtn(cx, m, modernBtnSpec{
 										TestID:   "btn-decline-offer-" + item.OfferID,
-										Variant:  ui.ButtonGhost,
-										Size:     btnSize,
+										Variant:  modernBtnGhost,
 										TextFunc: func() string { return locales.DeclineOfferBtn(cx) },
 										OnPress:  func() { a.declineIncomingOffer(item.OfferID) },
-									},
+									}),
 								}
 							}
 							return []core.Node{
-								ui.Button{
+								modernBtn(cx, m, modernBtnSpec{
 									TestID:   "btn-accept-offer-" + item.OfferID,
-									Variant:  ui.ButtonPrimary,
-									Size:     btnSize,
+									Variant:  modernBtnPrimary,
 									TextFunc: func() string { return locales.AcceptOfferBtn(cx) },
 									OnPress:  func() { a.acceptIncomingOffer(item.OfferID, false) },
-								},
-								ui.Button{
+								}),
+								modernBtn(cx, m, modernBtnSpec{
 									TestID:   "btn-trust-offer-" + item.OfferID,
-									Variant:  ui.ButtonSecondary,
-									Size:     btnSize,
+									Variant:  modernBtnSecondary,
 									TextFunc: func() string { return locales.AcceptAndTrustBtn(cx) },
 									OnPress:  func() { a.acceptIncomingOffer(item.OfferID, true) },
-								},
+								}),
 								core.View{Style: core.Style{FlexGrow: 1}},
-								ui.Button{
+								modernBtn(cx, m, modernBtnSpec{
 									TestID:   "btn-decline-offer-" + item.OfferID,
-									Variant:  ui.ButtonGhost,
-									Size:     btnSize,
+									Variant:  modernBtnGhost,
 									TextFunc: func() string { return locales.DeclineOfferBtn(cx) },
 									OnPress:  func() { a.declineIncomingOffer(item.OfferID) },
-								},
+								}),
 							}
 						}(),
 					},
@@ -1018,7 +925,7 @@ func (a *airApp) renderIncomingOffersBanner(cx *core.Scope, m uiMetrics) core.No
 		}
 		return core.View{
 			TestID:   "incoming-offers-section",
-			Style:    core.Style{Gap: 8},
+			Style:    core.Style{Gap: 6},
 			Children: cards,
 		}
 	})
