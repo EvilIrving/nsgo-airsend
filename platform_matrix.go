@@ -213,7 +213,17 @@ func tactileTransition(cx *core.Scope) core.Transition {
 		return core.Transition{}
 	}
 	return core.Transition{
-		Duration: 160 * time.Millisecond,
+		Duration: 130 * time.Millisecond,
+		Easing:   core.EaseOut,
+	}
+}
+
+func expressiveTransition(cx *core.Scope) core.Transition {
+	if ui.ReduceMotion(cx) {
+		return core.Transition{}
+	}
+	return core.Transition{
+		Duration: 240 * time.Millisecond,
 		Easing:   core.EaseOut,
 	}
 }
@@ -222,7 +232,7 @@ func tactilePressTransform(cx *core.Scope) core.Transform {
 	if ui.ReduceMotion(cx) {
 		return core.Transform{}
 	}
-	return core.Transform{Scale: 0.985}
+	return core.Transform{Scale: 0.96}
 }
 
 // renderPeerStatusDot renders a transport-tier status dot, adding a subtle 2.2s

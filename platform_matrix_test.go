@@ -120,7 +120,7 @@ func TestPairCapabilitiesTransportTiersAndCrossOSMedia(t *testing.T) {
 
 func TestBrandThemeVermilionSwiftTokens(t *testing.T) {
 	th := brandTheme()
-	if th.Light.Background != core.RGB(0xfaf8f6) || th.Light.Surface != core.RGB(0xffffff) || th.Light.Text != core.RGB(0x181615) || th.Light.Accent != core.RGB(0xf04414) {
+	if th.Light.Background != core.RGB(0xf7f8fa) || th.Light.Surface != core.RGB(0xffffff) || th.Light.Text != core.RGB(0x111216) || th.Light.Accent != core.RGB(0xff3b00) {
 		t.Fatalf("unexpected light brand palette: bg=%v surf=%v text=%v accent=%v", th.Light.Background, th.Light.Surface, th.Light.Text, th.Light.Accent)
 	}
 	if th.Dark.Background != core.RGB(0x11100f) || th.Dark.Surface != core.RGB(0x1b1918) || th.Dark.Text != core.RGB(0xf5f2ef) || th.Dark.Accent != core.RGB(0xff5a26) {

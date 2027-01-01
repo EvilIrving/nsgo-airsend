@@ -22,31 +22,31 @@ func brandTheme() *core.Theme {
 	t.Radius = 12
 	light, dark := &t.Light, &t.Dark
 
-	paper := core.RGB(0xfaf8f6)
+	paper := core.RGB(0xf7f8fa)
 	surfaceLight := core.RGB(0xffffff)
-	ink := core.RGB(0x181615)
+	ink := core.RGB(0x111216)
 
 	light.Background = paper
 	light.Surface = surfaceLight
-	light.SurfaceHover = ink.Faded(0.045)
-	light.SurfacePressed = ink.Faded(0.085)
-	light.Border = ink.Faded(0.11)
+	light.SurfaceHover = ink.Faded(0.04)
+	light.SurfacePressed = ink.Faded(0.08)
+	light.Border = ink.Faded(0.08)
 	light.Text = ink
-	light.TextMuted = ink.Faded(0.60)
-	light.Accent = core.RGB(0xf04414)
-	light.AccentHover = core.RGB(0xdc3b0e)
-	light.AccentPressed = core.RGB(0xc4320a)
+	light.TextMuted = ink.Faded(0.46)
+	light.Accent = core.RGB(0xff3b00)
+	light.AccentHover = core.RGB(0xe83500)
+	light.AccentPressed = core.RGB(0xcf2f00)
 	light.AccentText = core.RGB(0xffffff)
-	light.Selection = core.RGBA(0xf04414, 0.18)
-	light.Focus = core.RGBA(0xf04414, 0.48)
-	light.Scrollbar = ink.Faded(0.26)
-	light.SetColor("line", ink.Faded(0.08))
-	light.SetColor("faint", ink.Faded(0.38))
-	light.SetColor("track", ink.Faded(0.18))
+	light.Selection = core.RGBA(0xff3b00, 0.16)
+	light.Focus = core.RGBA(0xff3b00, 0.44)
+	light.Scrollbar = ink.Faded(0.22)
+	light.SetColor("line", ink.Faded(0.06))
+	light.SetColor("faint", ink.Faded(0.36))
+	light.SetColor("track", ink.Faded(0.14))
 	light.SetColor("inset", ink.Faded(0.045).Over(paper))
 	light.SetColor("raised", surfaceLight)
 	light.SetColor("field", surfaceLight)
-	light.SetColor("fieldBorder", ink.Faded(0.14))
+	light.SetColor("fieldBorder", ink.Faded(0.10))
 	light.SetColor("accentFill", light.Accent)
 	light.SetColor("knob", surfaceLight)
 
