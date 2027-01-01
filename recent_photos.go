@@ -253,14 +253,20 @@ func (a *airApp) toggleRecentPhotoSelection(id string) {
 		next[len(cur)] = id
 	}
 	if (len(cur) > 0) != (len(next) > 0) {
-		triggerComposerHeroTransition(a.cx, len(next) > 0)
+		a.dockHeroSeq.Add(1)
+		kind := heroContextualCollapse
+		if len(next) > 0 {
+			kind = heroContextualExpand
+		}
+		a.animateSurfaces(kind)
 	}
 	a.selectedRecentIDs.Set(next)
 }
 
 func (a *airApp) clearRecentPhotoSelection() {
 	if len(a.selectedRecentIDs.GetUntracked()) > 0 {
-		triggerComposerHeroTransition(a.cx, false)
+		a.dockHeroSeq.Add(1)
+		a.animateSurfaces(heroContextualCollapse)
 		a.selectedRecentIDs.Set(nil)
 	}
 }
@@ -286,11 +292,13 @@ func (a *airApp) sendSelectedRecentPhotos() {
 		}
 	}
 	if len(chosen) == 0 {
-		triggerComposerHeroTransition(a.cx, false)
+		a.dockHeroSeq.Add(1)
+		a.animateSurfaces(heroContextualCollapse)
 		a.selectedRecentIDs.Set(nil)
 		return
 	}
-	triggerComposerHeroTransition(a.cx, false)
+	a.dockHeroSeq.Add(1)
+	a.animateSurfaces(heroContextualCollapse)
 	a.selectedRecentIDs.Set(nil)
 	for _, it := range chosen {
 		a.markRecentPhotoSent(it.ID)
@@ -473,6 +481,15 @@ func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node 
 				continue
 			}
 			photoID := photo.ID
+			tileMode := core.NewMemo(cx, func() uint8 {
+				if slices.Index(a.selectedRecentIDs.Get(), photoID) >= 0 {
+					return 1
+				}
+				if a.sentRecentIDs.Get()[photoID] {
+					return 2
+				}
+				return 0
+			})
 			tiles = append(tiles, core.View{
 				TestID:  "recent-photo-" + photoID,
 				NoFocus: true,
@@ -503,8 +520,8 @@ func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node 
 						},
 					},
 					core.Dynamic(func(cx *core.Scope) core.Node {
-						selIdx := slices.Index(a.selectedRecentIDs.Get(), photoID)
-						if selIdx >= 0 {
+						switch tileMode.Get() {
+						case 1:
 							return core.View{
 								TestID: "recent-photo-selected-" + photoID,
 								Style: core.Style{
@@ -535,7 +552,12 @@ func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node 
 										},
 										Children: []core.Node{
 											core.Text{
-												Content: fmt.Sprintf("%d", selIdx+1),
+												ContentFunc: func() string {
+													if idx := slices.Index(a.selectedRecentIDs.Get(), photoID); idx >= 0 {
+														return fmt.Sprintf("%d", idx+1)
+													}
+													return ""
+												},
 												Style: core.Style{
 													FontSize:    10,
 													FontWeight:  core.FontWeightBold,
@@ -547,8 +569,7 @@ func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node 
 									},
 								},
 							}
-						}
-						if a.sentRecentIDs.Get()[photoID] {
+						case 2:
 							return core.View{
 								TestID: "recent-photo-sent-" + photoID,
 								Style: core.Style{
@@ -578,20 +599,21 @@ func (a *airApp) renderRecentPhotosStrip(cx *core.Scope, m uiMetrics) core.Node 
 									},
 								},
 							}
-						}
-						return core.View{
-							Style: core.Style{
-								Position:      core.Absolute,
-								Top:           core.Pt(4),
-								Right:         core.Pt(4),
-								Width:         core.Pt(18),
-								Height:        core.Pt(18),
-								CornerRadius:  999,
-								Background:    core.RGBA(0x000000, 0.20),
-								BorderWidth:   1.5,
-								BorderColor:   core.RGBA(0xffffff, 0.86),
-								PointerEvents: core.PointerEventsNone,
-							},
+						default:
+							return core.View{
+								Style: core.Style{
+									Position:      core.Absolute,
+									Top:           core.Pt(4),
+									Right:         core.Pt(4),
+									Width:         core.Pt(18),
+									Height:        core.Pt(18),
+									CornerRadius:  999,
+									Background:    core.RGBA(0x000000, 0.20),
+									BorderWidth:   1.5,
+									BorderColor:   core.RGBA(0xffffff, 0.86),
+									PointerEvents: core.PointerEventsNone,
+								},
+							}
 						}
 					}),
 				},

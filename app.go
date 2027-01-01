@@ -172,6 +172,12 @@ type airApp struct {
 	mainWindow           *core.Window
 	tray                 *core.Tray
 	openMainFn           func()
+	surfacesMu           sync.Mutex
+	surfaces             []*core.Scope
+	composerHeroSeq      atomic.Uint64
+	searchHeroSeq        atomic.Uint64
+	dockHeroSeq          atomic.Uint64
+	settingsHeroSeq      atomic.Uint64
 	pickerDialogActive   atomic.Bool
 	liveTickerRunning    atomic.Bool
 	lastPortalTriggerPt  *core.Point
@@ -2473,13 +2479,70 @@ func (a *airApp) prependFeedBatch(items []feedItem) {
 	a.feedTopSeq.Set(a.feedTopSeq.GetUntracked() + 1)
 }
 
+func (a *airApp) registerSurface(cx *core.Scope) {
+	if cx == nil {
+		return
+	}
+	a.surfacesMu.Lock()
+	for _, s := range a.surfaces {
+		if s == cx {
+			a.surfacesMu.Unlock()
+			return
+		}
+	}
+	a.surfaces = append(a.surfaces, cx)
+	a.surfacesMu.Unlock()
+	cx.Cleanup(func() {
+		a.surfacesMu.Lock()
+		a.surfaces = slices.DeleteFunc(a.surfaces, func(s *core.Scope) bool { return s == cx })
+		a.surfacesMu.Unlock()
+	})
+}
+
+func (a *airApp) animateSurfaces(kind heroMotionKind) {
+	a.surfacesMu.Lock()
+	targets := make([]*core.Scope, 0, len(a.surfaces))
+	for _, s := range a.surfaces {
+		if s != nil && !s.Disposed() {
+			targets = append(targets, s)
+		}
+	}
+	a.surfacesMu.Unlock()
+	if len(targets) == 0 && a.cx != nil && !a.cx.Disposed() {
+		targets = append(targets, a.cx)
+	}
+	for _, s := range targets {
+		triggerSurfaceHeroTransition(s, kind)
+	}
+}
+
+func (a *airApp) openSettings() {
+	a.aliasDraft.Set(a.prefs.GetUntracked().Alias)
+	if !a.settingsOpen.GetUntracked() {
+		if !isMobileSurface(a.cx) {
+			a.animateSurfaces(heroSpatialExpand)
+		}
+		a.settingsOpen.Set(true)
+	}
+}
+
+func (a *airApp) closeSettings() {
+	if a.settingsOpen.GetUntracked() {
+		if !isMobileSurface(a.cx) {
+			a.animateSurfaces(heroSpatialCollapse)
+		}
+		a.settingsOpen.Set(false)
+	}
+}
+
 func (a *airApp) isWritingUntracked() bool {
 	return a.composerOpen.GetUntracked() || strings.TrimSpace(a.draftText.GetUntracked()) != ""
 }
 
 func (a *airApp) openTextComposer() {
 	if !a.isWritingUntracked() {
-		triggerComposerHeroTransition(a.cx, true)
+		a.composerHeroSeq.Add(1)
+		a.animateSurfaces(heroSpatialExpand)
 	}
 	if !a.composerOpen.GetUntracked() {
 		a.composerOpen.Set(true)
@@ -2494,7 +2557,8 @@ func (a *airApp) closeTextComposer(clearDraft bool) {
 	}
 	nowWriting := strings.TrimSpace(nextDraft) != ""
 	if wasWriting && !nowWriting {
-		triggerComposerHeroTransition(a.cx, false)
+		a.composerHeroSeq.Add(1)
+		a.animateSurfaces(heroSpatialCollapse)
 	}
 	if clearDraft && a.draftText.GetUntracked() != "" {
 		a.draftText.Set("")
@@ -2513,7 +2577,12 @@ func (a *airApp) setDraftText(v string) {
 	openLatch := a.composerOpen.GetUntracked() || trimmed != ""
 	nowWriting := openLatch || trimmed != ""
 	if wasWriting != nowWriting {
-		triggerComposerHeroTransition(a.cx, nowWriting)
+		a.composerHeroSeq.Add(1)
+		kind := heroSpatialCollapse
+		if nowWriting {
+			kind = heroSpatialExpand
+		}
+		a.animateSurfaces(kind)
 	}
 	if openLatch && !a.composerOpen.GetUntracked() {
 		a.composerOpen.Set(true)
@@ -2525,7 +2594,7 @@ func (a *airApp) clearComposerSent() {
 	a.composerSentGen.Add(1)
 	if a.composerSentOK.GetUntracked() {
 		if a.cx != nil && !a.isWritingUntracked() && len(a.selectedRecentIDs.GetUntracked()) == 0 {
-			triggerComposerHeroTransition(a.cx, false)
+			a.animateSurfaces(heroSpatialCollapse)
 		}
 		a.composerSentOK.Set(false)
 	}
@@ -2537,7 +2606,8 @@ func (a *airApp) isFeedSearchActiveUntracked() bool {
 
 func (a *airApp) openFeedSearch() {
 	if !a.isFeedSearchActiveUntracked() {
-		triggerComposerHeroTransition(a.cx, true)
+		a.searchHeroSeq.Add(1)
+		a.animateSurfaces(heroSpatialExpand)
 	}
 	if !a.feedSearchOpen.GetUntracked() {
 		a.feedSearchOpen.Set(true)
@@ -2546,7 +2616,8 @@ func (a *airApp) openFeedSearch() {
 
 func (a *airApp) closeFeedSearch() {
 	if a.isFeedSearchActiveUntracked() {
-		triggerComposerHeroTransition(a.cx, false)
+		a.searchHeroSeq.Add(1)
+		a.animateSurfaces(heroSpatialCollapse)
 	}
 	if a.feedSearch.GetUntracked() != "" {
 		a.feedSearch.Set("")
@@ -2573,7 +2644,7 @@ func (a *airApp) submitDraftText() {
 		return
 	}
 	a.closeTextComposer(true)
-	a.flashComposerSent()
+	a.flashComposerSentWithHero(false)
 	a.pushTextNow(txt, true, false)
 }
 
@@ -2592,10 +2663,14 @@ func (a *airApp) flashCopiedFeed(id string) {
 }
 
 func (a *airApp) flashComposerSent() {
+	a.flashComposerSentWithHero(true)
+}
+
+func (a *airApp) flashComposerSentWithHero(animateEnter bool) {
 	gen := a.composerSentGen.Add(1)
 	if !a.composerSentOK.GetUntracked() {
-		if a.cx != nil && !a.isWritingUntracked() && len(a.selectedRecentIDs.GetUntracked()) == 0 {
-			triggerComposerHeroTransition(a.cx, false)
+		if animateEnter && a.cx != nil && !a.isWritingUntracked() && len(a.selectedRecentIDs.GetUntracked()) == 0 {
+			a.animateSurfaces(heroConfirmPulse)
 		}
 		a.composerSentOK.Set(true)
 	}
@@ -2605,7 +2680,7 @@ func (a *airApp) flashComposerSent() {
 		}
 		if a.composerSentOK.GetUntracked() {
 			if a.cx != nil && !a.isWritingUntracked() && len(a.selectedRecentIDs.GetUntracked()) == 0 {
-				triggerComposerHeroTransition(a.cx, false)
+				a.animateSurfaces(heroSpatialCollapse)
 			}
 			a.composerSentOK.Set(false)
 		}

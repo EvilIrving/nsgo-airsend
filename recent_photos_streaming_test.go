@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -164,5 +165,109 @@ func TestCallHostRootPreventsHangOnUnmountedDynamicTrigger(t *testing.T) {
 	}
 	if sha256.Sum256(raw) != wantHash {
 		t.Fatalf("fallback payload hash mismatch")
+	}
+}
+
+func TestRollingPhotoSendCountTransition(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless rolling photo send count transition test")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+	thumbPath := filepath.Join(t.TempDir(), "t.png")
+	if err := os.WriteFile(thumbPath, makeTinyTestPNG(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Normal motion: 1 -> 2 -> 3 -> 2 populates outgoing ghost and settles cleanly.
+	var inst *airApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchOn, Compact: ui.CompactAuto, System: ui.SystemOff})
+		inst = newAirApp(cx)
+		return inst.renderSurface(cx, false)
+	}, nsgotest.Locale("zh-CN"), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone}), nsgotest.Size(412, 915), nsgotest.ManualFrames())
+
+	peer := airpipe.NodeID{0x61}
+	app.Post(func() {
+		inst.trustPeer(peer.Hex(), "MacBook")
+		inst.onPeersUpdated([]airpipe.PeerInfo{{ID: peer, Alias: "MacBook", Platform: "macOS", IP: "127.0.0.1"}})
+		inst.recentPhotosPerm.Set("granted")
+		inst.recentPhotos.Set([]recentPhotoItem{
+			{ID: "p1", ThumbPath: thumbPath, Name: "1.jpg"},
+			{ID: "p2", ThumbPath: thumbPath, Name: "2.jpg"},
+			{ID: "p3", ThumbPath: thumbPath, Name: "3.jpg"},
+		})
+	})
+	app.WaitFor("id:recent-photo-p1", 2*time.Second)
+
+	app.Press("id:recent-photo-p1")
+	app.WaitFor("id:send-photos-count-roller", 2*time.Second)
+	if cur := app.Find("id:send-photos-count-cur").Text; cur != "1" {
+		t.Fatalf("initial count cur = %q, want 1", cur)
+	}
+	if old := app.Find("id:send-photos-count-old").Text; old != "" {
+		t.Fatalf("initial count old = %q, want empty", old)
+	}
+
+	app.Press("id:recent-photo-p2")
+	if cur := app.Find("id:send-photos-count-cur").Text; cur != "2" {
+		t.Fatalf("after 2nd photo cur = %q, want 2", cur)
+	}
+	if old := app.Find("id:send-photos-count-old").Text; old != "1" {
+		t.Fatalf("after 2nd photo old = %q, want 1", old)
+	}
+	if !strings.Contains(app.Find("id:btn-send-selected-photos").Props.Label, "2") {
+		t.Fatalf("button label mismatch for 2: %q", app.Find("id:btn-send-selected-photos").Props.Label)
+	}
+
+	app.Press("id:recent-photo-p3")
+	if cur := app.Find("id:send-photos-count-cur").Text; cur != "3" {
+		t.Fatalf("after 3rd photo cur = %q, want 3", cur)
+	}
+	if old := app.Find("id:send-photos-count-old").Text; old != "2" {
+		t.Fatalf("after 3rd photo old = %q, want 2", old)
+	}
+
+	app.Press("id:recent-photo-p3")
+	if cur := app.Find("id:send-photos-count-cur").Text; cur != "2" {
+		t.Fatalf("after unselect cur = %q, want 2", cur)
+	}
+	if old := app.Find("id:send-photos-count-old").Text; old != "3" {
+		t.Fatalf("after unselect old = %q, want 3", old)
+	}
+	if !strings.Contains(app.Find("id:btn-send-selected-photos").Props.Label, "2") {
+		t.Fatalf("button label mismatch after unselect: %q", app.Find("id:btn-send-selected-photos").Props.Label)
+	}
+
+	app.Advance(600 * time.Millisecond)
+	if old := app.Find("id:send-photos-count-old").Text; old != "" {
+		t.Fatalf("expected outgoing ghost cleared after settle, got %q", old)
+	}
+
+	// ReduceMotion: skips outgoing ghost completely.
+	var rmInst *airApp
+	rmApp := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchOn, Compact: ui.CompactAuto, System: ui.SystemOff})
+		rmInst = newAirApp(cx)
+		return rmInst.renderSurface(cx, false)
+	}, nsgotest.Locale("zh-CN"), nsgotest.Environment(core.Environment{OS: core.OSAndroid, Idiom: core.IdiomPhone, ReduceMotion: true}), nsgotest.Size(412, 915), nsgotest.ManualFrames())
+
+	rmApp.Post(func() {
+		rmInst.trustPeer(peer.Hex(), "MacBook")
+		rmInst.onPeersUpdated([]airpipe.PeerInfo{{ID: peer, Alias: "MacBook", Platform: "macOS", IP: "127.0.0.1"}})
+		rmInst.recentPhotosPerm.Set("granted")
+		rmInst.recentPhotos.Set([]recentPhotoItem{
+			{ID: "p1", ThumbPath: thumbPath, Name: "1.jpg"},
+			{ID: "p2", ThumbPath: thumbPath, Name: "2.jpg"},
+		})
+	})
+	rmApp.WaitFor("id:recent-photo-p1", 2*time.Second)
+	rmApp.Press("id:recent-photo-p1")
+	rmApp.WaitFor("id:send-photos-count-roller", 2*time.Second)
+	rmApp.Press("id:recent-photo-p2")
+	if cur := rmApp.Find("id:send-photos-count-cur").Text; cur != "2" {
+		t.Fatalf("ReduceMotion cur = %q, want 2", cur)
+	}
+	if old := rmApp.Find("id:send-photos-count-old").Text; old != "" {
+		t.Fatalf("ReduceMotion must skip outgoing ghost, got %q", old)
 	}
 }

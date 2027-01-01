@@ -275,87 +275,142 @@ const (
 	desktopPortalIslandMatchID    = "desktop-portal-island"
 )
 
+type heroMotionKind uint8
+
+const (
+	heroSpatialExpand heroMotionKind = iota // Large-span container reveal (composer card, feed search, settings editors/panel)
+	heroSpatialCollapse                     // Large-span container collapse & calm confirm-restore
+	heroContextualExpand                    // Same-height 38pt horizontal dock mode switch open (mobile photo selection bar)
+	heroContextualCollapse                  // Same-height 38pt horizontal dock mode switch close
+	heroPortalMorph                         // Independent floating desktop portal island morph
+	heroConfirmPulse                        // Low-frequency success confirmation micro-feedback (paste -> green check)
+)
+
+// peerFollowerSpringForOS returns a state-driven spring for the high-frequency
+// peer selection indicator so rapid repeated taps inherit velocity seamlessly.
+func peerFollowerSpringForOS(osKind core.OS) *core.LayoutTransition {
+	switch osKind {
+	case core.OSIOS:
+		return &core.LayoutTransition{Curve: core.LayoutSpring, Response: 280 * time.Millisecond, DampingRatio: 0.90}
+	case core.OSAndroid:
+		return &core.LayoutTransition{Curve: core.LayoutSpring, Response: 270 * time.Millisecond, DampingRatio: 0.92}
+	case core.OSMacOS:
+		return &core.LayoutTransition{Curve: core.LayoutSpring, Response: 230 * time.Millisecond, DampingRatio: 0.92}
+	case core.OSWindows:
+		return &core.LayoutTransition{Curve: core.LayoutSpring, Response: 220 * time.Millisecond, DampingRatio: 0.98}
+	default: // core.OSLinux
+		return &core.LayoutTransition{Curve: core.LayoutSpring, Response: 220 * time.Millisecond, DampingRatio: 0.96}
+	}
+}
+
 func peerIndicatorFollowTransition(cx *core.Scope) *core.LayoutTransition {
 	if cx == nil || ui.ReduceMotion(cx) {
 		return nil
 	}
-	prof := surfaceProfileOf(cx)
-	return composerHeroAnimationForOS(prof.OS, true).Update
+	return peerFollowerSpringForOS(surfaceProfileOf(cx).OS)
 }
 
-// composerHeroAnimationForOS returns platform-native Shared Element / Hero container
-// transition physics tailored to each OS's motion language:
-//   - iOS: UIKit interactive fluid spring (underdamped UISpringTimingParameters)
-//   - Android: Material 3 Expressive spatial spring on expand, critically damped collapse
-//   - macOS: AppKit crisp desktop popover spring
-//   - Windows: WinUI 3 / Fluent 2 DirectManipulation overdamped point-to-point deceleration
-//   - Linux: Libadwaita / GTK4 ease-out / ease-in-out transition
-func composerHeroAnimationForOS(osKind core.OS, opening bool) core.LayoutAnimation {
+func makeHeroLayoutAnim(resp, createDur time.Duration, damping float64) core.LayoutAnimation {
+	return core.LayoutAnimation{
+		Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: resp, DampingRatio: damping},
+		Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: createDur},
+	}
+}
+
+// heroLayoutAnimationForOS returns purpose-driven Shared Element / Hero container
+// transition physics calibrated from GestureGuide principles and each OS's motion language:
+//   - Response is the undamped natural period (k = (2π/Response)²), NOT visual duration.
+//   - Spatial/Contextual Expand: soft deceleration with zero overshoot so the eye tracks origin.
+//   - Spatial/Contextual Collapse: faster, critically/over damped return to get out of the way.
+//   - Portal Morph: gentlest floating platter transition on desktop.
+//   - Confirm Pulse: subtle underdamped spring reserved for low-frequency success confirmations.
+//   - All 5 OSes (including Linux) use LayoutSpring so mid-flight retargets inherit velocity.
+func heroLayoutAnimationForOS(osKind core.OS, kind heroMotionKind) core.LayoutAnimation {
 	// Delete is intentionally nil across all 5 OSes for in-place container Hero morphs:
 	// the matched Hero shell itself morphs via ItemMatch (Update), while retaining non-matched
 	// departing sibling pills as Delete ghosts draws translucent pill overlays directly on top
 	// of the expanding input card on Windows (p.leaving at >= 1), Linux (dying GTK siblings),
 	// and Android (ViewGroupOverlay), or double-text ghosts on macOS and iOS.
 	// Create.Delay is 0 across all 5 OSes so returning action pills never leave a blank frame.
-	switch osKind {
-	case core.OSIOS:
-		if opening {
-			return core.LayoutAnimation{
-				Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 300 * time.Millisecond, DampingRatio: 0.84},
-				Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 190 * time.Millisecond},
-			}
-		}
-		return core.LayoutAnimation{
-			Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 260 * time.Millisecond, DampingRatio: 0.88},
-			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 160 * time.Millisecond},
-		}
-
-	case core.OSAndroid:
-		if opening {
-			return core.LayoutAnimation{
-				Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 275 * time.Millisecond, DampingRatio: 0.86},
-				Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 185 * time.Millisecond},
-			}
-		}
-		return core.LayoutAnimation{
-			Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 225 * time.Millisecond, DampingRatio: 1.0},
-			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 155 * time.Millisecond},
+	switch kind {
+	case heroConfirmPulse:
+		switch osKind {
+		case core.OSIOS:
+			return makeHeroLayoutAnim(300*time.Millisecond, 130*time.Millisecond, 0.80)
+		case core.OSAndroid:
+			return makeHeroLayoutAnim(285*time.Millisecond, 125*time.Millisecond, 0.82)
+		case core.OSMacOS:
+			return makeHeroLayoutAnim(250*time.Millisecond, 120*time.Millisecond, 0.82)
+		case core.OSWindows:
+			return makeHeroLayoutAnim(240*time.Millisecond, 115*time.Millisecond, 0.88)
+		default: // core.OSLinux
+			return makeHeroLayoutAnim(240*time.Millisecond, 115*time.Millisecond, 0.88)
 		}
 
-	case core.OSMacOS:
-		if opening {
-			return core.LayoutAnimation{
-				Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 235 * time.Millisecond, DampingRatio: 0.88},
-				Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 150 * time.Millisecond},
-			}
-		}
-		return core.LayoutAnimation{
-			Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 205 * time.Millisecond, DampingRatio: 0.92},
-			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 145 * time.Millisecond},
+	case heroPortalMorph:
+		switch osKind {
+		case core.OSMacOS:
+			return makeHeroLayoutAnim(340*time.Millisecond, 165*time.Millisecond, 0.92)
+		case core.OSWindows:
+			return makeHeroLayoutAnim(320*time.Millisecond, 160*time.Millisecond, 0.96)
+		default: // core.OSLinux and fallback
+			return makeHeroLayoutAnim(320*time.Millisecond, 160*time.Millisecond, 0.96)
 		}
 
-	case core.OSWindows:
-		if opening {
-			return core.LayoutAnimation{
-				Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 200 * time.Millisecond, DampingRatio: 1.08},
-				Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 150 * time.Millisecond},
-			}
-		}
-		return core.LayoutAnimation{
-			Update: &core.LayoutTransition{Curve: core.LayoutSpring, Response: 175 * time.Millisecond, DampingRatio: 1.12},
-			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 140 * time.Millisecond},
+	case heroContextualExpand:
+		switch osKind {
+		case core.OSIOS:
+			return makeHeroLayoutAnim(300*time.Millisecond, 135*time.Millisecond, 0.86)
+		case core.OSAndroid:
+			return makeHeroLayoutAnim(285*time.Millisecond, 130*time.Millisecond, 0.86)
+		case core.OSMacOS:
+			return makeHeroLayoutAnim(240*time.Millisecond, 120*time.Millisecond, 0.88)
+		case core.OSWindows:
+			return makeHeroLayoutAnim(230*time.Millisecond, 115*time.Millisecond, 0.96)
+		default: // core.OSLinux
+			return makeHeroLayoutAnim(230*time.Millisecond, 115*time.Millisecond, 0.94)
 		}
 
-	default: // core.OSLinux and other desktop targets
-		if opening {
-			return core.LayoutAnimation{
-				Update: &core.LayoutTransition{Curve: core.LayoutEaseOut, Duration: 210 * time.Millisecond},
-				Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 145 * time.Millisecond},
-			}
+	case heroContextualCollapse:
+		switch osKind {
+		case core.OSIOS:
+			return makeHeroLayoutAnim(260*time.Millisecond, 120*time.Millisecond, 0.94)
+		case core.OSAndroid:
+			return makeHeroLayoutAnim(250*time.Millisecond, 115*time.Millisecond, 0.96)
+		case core.OSMacOS:
+			return makeHeroLayoutAnim(210*time.Millisecond, 110*time.Millisecond, 0.96)
+		case core.OSWindows:
+			return makeHeroLayoutAnim(205*time.Millisecond, 105*time.Millisecond, 1.00)
+		default: // core.OSLinux
+			return makeHeroLayoutAnim(205*time.Millisecond, 105*time.Millisecond, 0.98)
 		}
-		return core.LayoutAnimation{
-			Update: &core.LayoutTransition{Curve: core.LayoutEaseInEaseOut, Duration: 180 * time.Millisecond},
-			Create: &core.LayoutTransition{Curve: core.LayoutEaseOut, Property: core.LayoutOpacity, Duration: 135 * time.Millisecond},
+
+	case heroSpatialCollapse:
+		switch osKind {
+		case core.OSIOS:
+			return makeHeroLayoutAnim(265*time.Millisecond, 130*time.Millisecond, 0.98)
+		case core.OSAndroid:
+			return makeHeroLayoutAnim(255*time.Millisecond, 125*time.Millisecond, 1.00)
+		case core.OSMacOS:
+			return makeHeroLayoutAnim(215*time.Millisecond, 115*time.Millisecond, 0.98)
+		case core.OSWindows:
+			return makeHeroLayoutAnim(210*time.Millisecond, 110*time.Millisecond, 1.02)
+		default: // core.OSLinux
+			return makeHeroLayoutAnim(210*time.Millisecond, 110*time.Millisecond, 1.00)
+		}
+
+	default: // heroSpatialExpand
+		switch osKind {
+		case core.OSIOS:
+			return makeHeroLayoutAnim(310*time.Millisecond, 150*time.Millisecond, 0.90)
+		case core.OSAndroid:
+			return makeHeroLayoutAnim(295*time.Millisecond, 145*time.Millisecond, 0.92)
+		case core.OSMacOS:
+			return makeHeroLayoutAnim(250*time.Millisecond, 130*time.Millisecond, 0.92)
+		case core.OSWindows:
+			return makeHeroLayoutAnim(240*time.Millisecond, 125*time.Millisecond, 0.98)
+		default: // core.OSLinux
+			return makeHeroLayoutAnim(240*time.Millisecond, 125*time.Millisecond, 0.96)
 		}
 	}
 }
@@ -463,13 +518,33 @@ func resolveFeedCellRowType(rootCx *core.Scope, itemID string, kind feedRowKind)
 	return feedCellRowType{kind: kind, epoch: tr.epoch}
 }
 
-func triggerComposerHeroTransition(cx *core.Scope, opening bool) {
-	if cx == nil || ui.ReduceMotion(cx) {
+func triggerSurfaceHeroTransition(cx *core.Scope, kind heroMotionKind) {
+	if cx == nil || cx.Disposed() || ui.ReduceMotion(cx) {
 		return
 	}
 	prepareFeedForLayoutAnimation(cx)
 	prof := surfaceProfileOf(cx)
-	cx.AnimateLayout(composerHeroAnimationForOS(prof.OS, opening))
+	cx.AnimateLayout(heroLayoutAnimationForOS(prof.OS, kind))
+}
+
+// heroContentRevealAnimated cross-fades inner content immediately with zero delay while the
+// matched container shell morphs via ItemMatch (which clears NSGo's built-in Appear on the shell itself).
+func heroContentRevealAnimated(cx *core.Scope, active bool, opening bool) *core.AnimatedStyle {
+	if !active || cx == nil || ui.ReduceMotion(cx) {
+		return nil
+	}
+	start := 0.70
+	dur := 90 * time.Millisecond
+	if opening {
+		start = 0.18
+		dur = 125 * time.Millisecond
+	}
+	op := core.NewAnimatedValue(cx, start)
+	cx.StartAnimation(core.Timing(op, 1, core.TimingConfig{
+		Duration: dur,
+		Easing:   core.BezierEasing(core.EaseOut),
+	}), nil)
+	return &core.AnimatedStyle{Opacity: op}
 }
 
 // renderPeerStatusDot renders a transport-tier status dot, adding a subtle 2.2s

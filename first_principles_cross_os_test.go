@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -836,13 +837,15 @@ func TestComposerSharedElementHeroTransitionAcrossAllPlatforms(t *testing.T) {
 		mobile         bool
 		wantOpenCurve  core.LayoutCurve
 		wantCloseCurve core.LayoutCurve
+		wantOpenResp   time.Duration
 		wantOpenDamp   float64
+		wantCloseDamp  float64
 	}{
-		{name: "ios_uikit_spring", os: core.OSIOS, w: 393, h: 852, mobile: true, wantOpenCurve: core.LayoutSpring, wantCloseCurve: core.LayoutSpring, wantOpenDamp: 0.84},
-		{name: "android_m3_container_transform", os: core.OSAndroid, w: 412, h: 915, mobile: true, wantOpenCurve: core.LayoutSpring, wantCloseCurve: core.LayoutSpring, wantOpenDamp: 0.86},
-		{name: "macos_appkit_spring", os: core.OSMacOS, w: 430, h: 540, mobile: false, wantOpenCurve: core.LayoutSpring, wantCloseCurve: core.LayoutSpring, wantOpenDamp: 0.88},
-		{name: "windows_fluent_decel", os: core.OSWindows, w: 430, h: 540, mobile: false, wantOpenCurve: core.LayoutSpring, wantCloseCurve: core.LayoutSpring, wantOpenDamp: 1.08},
-		{name: "linux_adwaita_ease", os: core.OSLinux, w: 430, h: 540, mobile: false, wantOpenCurve: core.LayoutEaseOut, wantCloseCurve: core.LayoutEaseInEaseOut, wantOpenDamp: 0},
+		{name: "ios_uikit_spring", os: core.OSIOS, w: 393, h: 852, mobile: true, wantOpenCurve: core.LayoutSpring, wantCloseCurve: core.LayoutSpring, wantOpenResp: 310 * time.Millisecond, wantOpenDamp: 0.90, wantCloseDamp: 0.98},
+		{name: "android_m3_container_transform", os: core.OSAndroid, w: 412, h: 915, mobile: true, wantOpenCurve: core.LayoutSpring, wantCloseCurve: core.LayoutSpring, wantOpenResp: 295 * time.Millisecond, wantOpenDamp: 0.92, wantCloseDamp: 1.00},
+		{name: "macos_appkit_spring", os: core.OSMacOS, w: 430, h: 540, mobile: false, wantOpenCurve: core.LayoutSpring, wantCloseCurve: core.LayoutSpring, wantOpenResp: 250 * time.Millisecond, wantOpenDamp: 0.92, wantCloseDamp: 0.98},
+		{name: "windows_fluent_decel", os: core.OSWindows, w: 430, h: 540, mobile: false, wantOpenCurve: core.LayoutSpring, wantCloseCurve: core.LayoutSpring, wantOpenResp: 240 * time.Millisecond, wantOpenDamp: 0.98, wantCloseDamp: 1.02},
+		{name: "linux_adwaita_spring", os: core.OSLinux, w: 430, h: 540, mobile: false, wantOpenCurve: core.LayoutSpring, wantCloseCurve: core.LayoutSpring, wantOpenResp: 240 * time.Millisecond, wantOpenDamp: 0.96, wantCloseDamp: 1.00},
 	}
 
 	for _, tc := range cases {
@@ -860,16 +863,16 @@ func TestComposerSharedElementHeroTransitionAcrossAllPlatforms(t *testing.T) {
 			})
 			app.Settle()
 
-			idleHeroSel := "id:btn-open-text-composer"
+			idleHeroSel := "id:desktop-deck-row"
 			if tc.mobile {
 				idleHeroSel = "id:composer-hero-pill"
 			}
 			pillBefore := app.Find(idleHeroSel).ShownFrame
 			if pillBefore.Size.Width <= 0 || pillBefore.Size.Height <= 0 {
-				t.Fatalf("%s: expected non-empty idle hero pill frame, got %+v", tc.name, pillBefore)
+				t.Fatalf("%s: expected non-empty idle hero frame, got %+v", tc.name, pillBefore)
 			}
 
-			// 1. Open composer: t=0ms ShownFrame must match idle hero pill bounds; t=80ms must interpolate smoothly leftward/wider.
+			// 1. Open composer: desktop performs a pure vertical deck-row expansion (ΔX=0, ΔW=0); mobile expands horizontally from the right pill.
 			app.Press("id:btn-open-text-composer")
 			if app.LayoutAnimation == nil || app.LayoutAnimation.Update == nil {
 				t.Fatalf("%s: opening composer did not trigger LayoutAnimation", tc.name)
@@ -877,28 +880,53 @@ func TestComposerSharedElementHeroTransitionAcrossAllPlatforms(t *testing.T) {
 			if app.LayoutAnimation.Update.Curve != tc.wantOpenCurve {
 				t.Fatalf("%s: open curve = %v, want %v", tc.name, app.LayoutAnimation.Update.Curve, tc.wantOpenCurve)
 			}
+			if app.LayoutAnimation.Update.Response != tc.wantOpenResp {
+				t.Fatalf("%s: open response = %v, want %v", tc.name, app.LayoutAnimation.Update.Response, tc.wantOpenResp)
+			}
 			if tc.wantOpenDamp > 0 && app.LayoutAnimation.Update.DampingRatio != tc.wantOpenDamp {
 				t.Fatalf("%s: open damping ratio = %v, want %v", tc.name, app.LayoutAnimation.Update.DampingRatio, tc.wantOpenDamp)
 			}
 			cardNode := app.Find("id:composer-hero-card")
 			cardAtZero := cardNode.ShownFrame
 			cardTarget := cardNode.Frame
-			if diffW := cardAtZero.Size.Width - pillBefore.Size.Width; diffW < -1.0 || diffW > 1.0 {
-				t.Fatalf("%s: hero card at t=0ms width %.1f did not start from pill width %.1f", tc.name, cardAtZero.Size.Width, pillBefore.Size.Width)
-			}
-			if diffX := cardAtZero.Origin.X - pillBefore.Origin.X; diffX < -1.0 || diffX > 1.0 {
-				t.Fatalf("%s: hero card at t=0ms X %.1f did not start from pill X %.1f", tc.name, cardAtZero.Origin.X, pillBefore.Origin.X)
+			if tc.mobile {
+				if diffW := cardAtZero.Size.Width - pillBefore.Size.Width; diffW < -1.0 || diffW > 1.0 {
+					t.Fatalf("%s: hero card at t=0ms width %.1f did not start from pill width %.1f", tc.name, cardAtZero.Size.Width, pillBefore.Size.Width)
+				}
+				if diffX := cardAtZero.Origin.X - pillBefore.Origin.X; diffX < -1.0 || diffX > 1.0 {
+					t.Fatalf("%s: hero card at t=0ms X %.1f did not start from pill X %.1f", tc.name, cardAtZero.Origin.X, pillBefore.Origin.X)
+				}
+			} else {
+				if diffH := cardAtZero.Size.Height - pillBefore.Size.Height; diffH < -1.0 || diffH > 1.0 {
+					t.Fatalf("%s: desktop hero card at t=0ms height %.1f did not start from deck row height %.1f", tc.name, cardAtZero.Size.Height, pillBefore.Size.Height)
+				}
+				if diffW := cardAtZero.Size.Width - cardTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
+					t.Fatalf("%s: desktop hero card at t=0ms width %.1f should match full width %.1f (zero horizontal drag)", tc.name, cardAtZero.Size.Width, cardTarget.Size.Width)
+				}
+				if diffX := cardAtZero.Origin.X - cardTarget.Origin.X; diffX < -1.0 || diffX > 1.0 {
+					t.Fatalf("%s: desktop hero card at t=0ms X %.1f should stay locked to %.1f", tc.name, cardAtZero.Origin.X, cardTarget.Origin.X)
+				}
 			}
 
 			app.Advance(80 * time.Millisecond)
 			cardMid := app.Find("id:composer-hero-card").ShownFrame
-			if !(cardMid.Size.Width > pillBefore.Size.Width+10 && cardMid.Size.Width < cardTarget.Size.Width-5) {
-				t.Fatalf("%s: expected smooth mid-flight width interpolation at t=80ms: pill=%.1f mid=%.1f target=%.1f",
-					tc.name, pillBefore.Size.Width, cardMid.Size.Width, cardTarget.Size.Width)
-			}
-			if !(cardMid.Origin.X < pillBefore.Origin.X-10 && cardMid.Origin.X > cardTarget.Origin.X+2) {
-				t.Fatalf("%s: expected smooth mid-flight X interpolation at t=80ms: pillX=%.1f midX=%.1f targetX=%.1f",
-					tc.name, pillBefore.Origin.X, cardMid.Origin.X, cardTarget.Origin.X)
+			if tc.mobile {
+				if !(cardMid.Size.Width > pillBefore.Size.Width+10 && cardMid.Size.Width < cardTarget.Size.Width-5) {
+					t.Fatalf("%s: expected smooth mid-flight width interpolation at t=80ms: pill=%.1f mid=%.1f target=%.1f",
+						tc.name, pillBefore.Size.Width, cardMid.Size.Width, cardTarget.Size.Width)
+				}
+				if !(cardMid.Origin.X < pillBefore.Origin.X-10 && cardMid.Origin.X > cardTarget.Origin.X+2) {
+					t.Fatalf("%s: expected smooth mid-flight X interpolation at t=80ms: pillX=%.1f midX=%.1f targetX=%.1f",
+						tc.name, pillBefore.Origin.X, cardMid.Origin.X, cardTarget.Origin.X)
+				}
+			} else {
+				if !(cardMid.Size.Height > pillBefore.Size.Height+10 && cardMid.Size.Height < cardTarget.Size.Height-5) {
+					t.Fatalf("%s: expected smooth mid-flight vertical height interpolation at t=80ms: deck=%.1f mid=%.1f target=%.1f",
+						tc.name, pillBefore.Size.Height, cardMid.Size.Height, cardTarget.Size.Height)
+				}
+				if diffX := cardMid.Origin.X - cardTarget.Origin.X; diffX < -1.0 || diffX > 1.0 {
+					t.Fatalf("%s: desktop hero card X drifted mid-flight: midX=%.1f targetX=%.1f", tc.name, cardMid.Origin.X, cardTarget.Origin.X)
+				}
 			}
 
 			app.Advance(900 * time.Millisecond)
@@ -906,36 +934,70 @@ func TestComposerSharedElementHeroTransitionAcrossAllPlatforms(t *testing.T) {
 			if diffW := cardSettled.Size.Width - cardTarget.Size.Width; diffW < -0.5 || diffW > 0.5 {
 				t.Fatalf("%s: settled card width %.1f != target %.1f", tc.name, cardSettled.Size.Width, cardTarget.Size.Width)
 			}
+			if diffH := cardSettled.Size.Height - cardTarget.Size.Height; diffH < -0.5 || diffH > 0.5 {
+				t.Fatalf("%s: settled card height %.1f != target %.1f", tc.name, cardSettled.Size.Height, cardTarget.Size.Height)
+			}
 
-			// 2. Close via Cancel / ✕: t=0ms ShownFrame of restored pill starts at full card width and contracts smoothly at t=70ms.
+			// 2. Close via Cancel / ✕: reverse morph starts from full card bounds and contracts smoothly at t=70ms.
 			app.Press("id:btn-close-text-composer")
 			if app.LayoutAnimation == nil || app.LayoutAnimation.Update == nil || app.LayoutAnimation.Update.Curve != tc.wantCloseCurve {
 				t.Fatalf("%s: close curve mismatch: %+v", tc.name, app.LayoutAnimation)
 			}
+			if tc.wantCloseDamp > 0 && app.LayoutAnimation.Update.DampingRatio != tc.wantCloseDamp {
+				t.Fatalf("%s: close damping ratio = %v, want %v", tc.name, app.LayoutAnimation.Update.DampingRatio, tc.wantCloseDamp)
+			}
 			pillCloseZero := app.Find(idleHeroSel).ShownFrame
-			if diffW := pillCloseZero.Size.Width - cardTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
-				t.Fatalf("%s: closing hero pill at t=0ms width %.1f did not start from expanded card width %.1f", tc.name, pillCloseZero.Size.Width, cardTarget.Size.Width)
+			if tc.mobile {
+				if diffW := pillCloseZero.Size.Width - cardTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
+					t.Fatalf("%s: closing hero pill at t=0ms width %.1f did not start from expanded card width %.1f", tc.name, pillCloseZero.Size.Width, cardTarget.Size.Width)
+				}
+			} else {
+				if diffH := pillCloseZero.Size.Height - cardTarget.Size.Height; diffH < -1.0 || diffH > 1.0 {
+					t.Fatalf("%s: closing desktop deck row at t=0ms height %.1f did not start from expanded card height %.1f", tc.name, pillCloseZero.Size.Height, cardTarget.Size.Height)
+				}
 			}
 			app.Advance(70 * time.Millisecond)
 			pillCloseMid := app.Find(idleHeroSel).ShownFrame
-			if !(pillCloseMid.Size.Width < cardTarget.Size.Width-10 && pillCloseMid.Size.Width > pillBefore.Size.Width+4) {
-				t.Fatalf("%s: expected smooth reverse contraction at t=70ms: full=%.1f mid=%.1f pill=%.1f",
-					tc.name, cardTarget.Size.Width, pillCloseMid.Size.Width, pillBefore.Size.Width)
+			if tc.mobile {
+				if !(pillCloseMid.Size.Width < cardTarget.Size.Width-10 && pillCloseMid.Size.Width > pillBefore.Size.Width+4) {
+					t.Fatalf("%s: expected smooth reverse contraction at t=70ms: full=%.1f mid=%.1f pill=%.1f",
+						tc.name, cardTarget.Size.Width, pillCloseMid.Size.Width, pillBefore.Size.Width)
+				}
+			} else {
+				if !(pillCloseMid.Size.Height < cardTarget.Size.Height-10 && pillCloseMid.Size.Height > pillBefore.Size.Height+4) {
+					t.Fatalf("%s: expected smooth desktop vertical reverse contraction at t=70ms: full=%.1f mid=%.1f deck=%.1f",
+						tc.name, cardTarget.Size.Height, pillCloseMid.Size.Height, pillBefore.Size.Height)
+				}
 			}
 			app.Advance(900 * time.Millisecond)
 
 			// 3. Re-open via programmatic setDraftText and close via Send (submitDraftText) + Escape/Back.
 			app.Post(func() { inst.setDraftText("shared-element-msg") })
 			app.Settle()
-			if openMidW := app.Find("id:composer-hero-card").ShownFrame.Size.Width; openMidW > pillBefore.Size.Width+2 {
-				t.Fatalf("%s: programmatic setDraftText skipped t=0 hero start: got %.1f want %.1f", tc.name, openMidW, pillBefore.Size.Width)
+			if tc.mobile {
+				if openMidW := app.Find("id:composer-hero-card").ShownFrame.Size.Width; openMidW > pillBefore.Size.Width+2 {
+					t.Fatalf("%s: programmatic setDraftText skipped t=0 hero start: got %.1f want %.1f", tc.name, openMidW, pillBefore.Size.Width)
+				}
+			} else {
+				if openMidH := app.Find("id:composer-hero-card").ShownFrame.Size.Height; openMidH > pillBefore.Size.Height+2 {
+					t.Fatalf("%s: programmatic setDraftText skipped t=0 vertical hero start: got %.1f want %.1f", tc.name, openMidH, pillBefore.Size.Height)
+				}
 			}
 			app.Advance(900 * time.Millisecond)
 
 			app.Press("id:btn-send-text")
+			if app.LayoutAnimation == nil || app.LayoutAnimation.Update == nil || app.LayoutAnimation.Update.DampingRatio != tc.wantCloseDamp {
+				t.Fatalf("%s: submitDraftText must keep heroSpatialCollapse damping=%v, got %+v", tc.name, tc.wantCloseDamp, app.LayoutAnimation)
+			}
 			sendCloseZero := app.Find(idleHeroSel).ShownFrame
-			if diffW := sendCloseZero.Size.Width - cardTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
-				t.Fatalf("%s: submitting draft skipped reverse hero start: got %.1f want %.1f", tc.name, sendCloseZero.Size.Width, cardTarget.Size.Width)
+			if tc.mobile {
+				if diffW := sendCloseZero.Size.Width - cardTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
+					t.Fatalf("%s: submitting draft skipped reverse hero start: got %.1f want %.1f", tc.name, sendCloseZero.Size.Width, cardTarget.Size.Width)
+				}
+			} else {
+				if diffH := sendCloseZero.Size.Height - cardTarget.Size.Height; diffH < -1.0 || diffH > 1.0 {
+					t.Fatalf("%s: submitting draft skipped desktop vertical reverse hero start: got %.1f want %.1f", tc.name, sendCloseZero.Size.Height, cardTarget.Size.Height)
+				}
 			}
 			app.Advance(1200 * time.Millisecond)
 
@@ -948,10 +1010,40 @@ func TestComposerSharedElementHeroTransitionAcrossAllPlatforms(t *testing.T) {
 				app.Key("Escape")
 			}
 			backCloseZero := app.Find(idleHeroSel).ShownFrame
-			if diffW := backCloseZero.Size.Width - cardTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
-				t.Fatalf("%s: Escape/Back dismiss skipped reverse hero start: got %.1f want %.1f", tc.name, backCloseZero.Size.Width, cardTarget.Size.Width)
+			if tc.mobile {
+				if diffW := backCloseZero.Size.Width - cardTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
+					t.Fatalf("%s: Escape/Back dismiss skipped reverse hero start: got %.1f want %.1f", tc.name, backCloseZero.Size.Width, cardTarget.Size.Width)
+				}
+			} else {
+				if diffH := backCloseZero.Size.Height - cardTarget.Size.Height; diffH < -1.0 || diffH > 1.0 {
+					t.Fatalf("%s: Escape/Back dismiss skipped desktop vertical reverse hero start: got %.1f want %.1f", tc.name, backCloseZero.Size.Height, cardTarget.Size.Height)
+				}
 			}
 			app.Advance(900 * time.Millisecond)
+
+			// Verify mid-flight interruptibility: closing while expanding continues from current ShownFrame without snapping.
+			app.Press("id:btn-open-text-composer")
+			app.Advance(80 * time.Millisecond)
+			midCard := app.Find("id:composer-hero-card").ShownFrame
+			app.Press("id:btn-close-text-composer")
+			revStart := app.Find(idleHeroSel).ShownFrame
+			if tc.mobile {
+				if diffW := revStart.Size.Width - midCard.Size.Width; diffW < -1.5 || diffW > 1.5 {
+					t.Fatalf("%s: mid-flight close snapped instead of continuing from ShownFrame width: mid=%.1f revStart=%.1f", tc.name, midCard.Size.Width, revStart.Size.Width)
+				}
+				app.Advance(900 * time.Millisecond)
+				if settledW := app.Find(idleHeroSel).ShownFrame.Size.Width; settledW-pillBefore.Size.Width < -0.5 || settledW-pillBefore.Size.Width > 0.5 {
+					t.Fatalf("%s: mid-flight interrupted close did not settle back to pill width %.1f, got %.1f", tc.name, pillBefore.Size.Width, settledW)
+				}
+			} else {
+				if diffH := revStart.Size.Height - midCard.Size.Height; diffH < -1.5 || diffH > 1.5 {
+					t.Fatalf("%s: desktop mid-flight close snapped instead of continuing from ShownFrame height: mid=%.1f revStart=%.1f", tc.name, midCard.Size.Height, revStart.Size.Height)
+				}
+				app.Advance(900 * time.Millisecond)
+				if settledH := app.Find(idleHeroSel).ShownFrame.Size.Height; settledH-pillBefore.Size.Height < -0.5 || settledH-pillBefore.Size.Height > 0.5 {
+					t.Fatalf("%s: desktop mid-flight interrupted close did not settle back to deck height %.1f, got %.1f", tc.name, pillBefore.Size.Height, settledH)
+				}
+			}
 		})
 	}
 
@@ -1044,30 +1136,71 @@ func TestAdditionalSharedElementAndFollowerTransitionsAcrossPlatforms(t *testing
 			}
 			app.Advance(700 * time.Millisecond)
 
-			// (b) Mobile photo selection dock morph: expands smoothly with 0.0pt photo strip jump, and contracts smoothly on clear.
+			// (b) Mobile photo selection dock morph: outer shell AND inner black paste->send pill morph smoothly with 0.0pt strip jump,
+			// and subsequent multi-select taps (1 -> 2 -> 1) NEVER remount the dock bar or untouched tile overlays.
 			stripYBefore := app.Find("id:recent-photos-strip").ShownFrame.Origin.Y
 			dockActionsBefore := app.Find("id:mobile-dock-actions").ShownFrame
+			pastePillBefore := app.Find("id:mobile-paste-hero").ShownFrame
 			app.Press("id:recent-photo-p1")
 			selBarZero := app.Find("id:mobile-photo-sel-bar").ShownFrame
 			selBarTarget := app.Find("id:mobile-photo-sel-bar").Frame
+			sendHeroZero := app.Find("id:mobile-send-photos-hero").ShownFrame
+			sendHeroTarget := app.Find("id:mobile-send-photos-hero").Frame
 			if diffW := selBarZero.Size.Width - dockActionsBefore.Size.Width; diffW < -1.0 || diffW > 1.0 {
 				t.Fatalf("%v: photo selection bar skipped t=0 hero width: got %.1f want %.1f", osKind, selBarZero.Size.Width, dockActionsBefore.Size.Width)
 			}
-			app.Advance(80 * time.Millisecond)
+			if diffW := sendHeroZero.Size.Width - pastePillBefore.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%v: inner send-photos hero skipped t=0 paste pill width: got %.1f want %.1f", osKind, sendHeroZero.Size.Width, pastePillBefore.Size.Width)
+			}
+			app.Advance(70 * time.Millisecond)
 			selBarMid := app.Find("id:mobile-photo-sel-bar").ShownFrame
 			if !(selBarMid.Size.Width > dockActionsBefore.Size.Width+8 && selBarMid.Size.Width < selBarTarget.Size.Width-2) {
 				t.Fatalf("%v: photo selection bar did not interpolate mid-flight: before=%.1f mid=%.1f target=%.1f",
 					osKind, dockActionsBefore.Size.Width, selBarMid.Size.Width, selBarTarget.Size.Width)
+			}
+			sendHeroMid := app.Find("id:mobile-send-photos-hero").ShownFrame
+			if !(sendHeroMid.Size.Width > pastePillBefore.Size.Width+20 && sendHeroMid.Size.Width < sendHeroTarget.Size.Width-10) {
+				t.Fatalf("%v: inner send-photos hero did not expand smoothly from paste pill: before=%.1f mid=%.1f target=%.1f",
+					osKind, pastePillBefore.Size.Width, sendHeroMid.Size.Width, sendHeroTarget.Size.Width)
 			}
 			if stripYMid := app.Find("id:recent-photos-strip").ShownFrame.Origin.Y; stripYMid != stripYBefore {
 				t.Fatalf("%v: recent-photos-strip jumped mid-flight: before=%.1f mid=%.1f", osKind, stripYBefore, stripYMid)
 			}
 			app.Advance(700 * time.Millisecond)
 
+			selBarBeforeTap2 := app.Find("id:mobile-photo-sel-bar")
+			p1OverlayBefore := app.Find("id:recent-photo-selected-p1")
+			app.Press("id:recent-photo-p2")
+			if got := app.Find("id:mobile-photo-sel-bar").ID; got != selBarBeforeTap2.ID {
+				t.Fatalf("%v: tapping 2nd photo remounted mobile-photo-sel-bar (%d -> %d)", osKind, selBarBeforeTap2.ID, got)
+			}
+			if got := app.Find("id:recent-photo-selected-p1").ID; got != p1OverlayBefore.ID {
+				t.Fatalf("%v: tapping 2nd photo remounted p1 selected overlay (%d -> %d)", osKind, p1OverlayBefore.ID, got)
+			}
+			p2Overlay := app.Find("id:recent-photo-selected-p2")
+			if !strings.Contains(app.Find("id:btn-send-selected-photos").Props.Label, "2") {
+				t.Fatalf("%v: expected send button label to reflect 2 photos, got %q", osKind, app.Find("id:btn-send-selected-photos").Props.Label)
+			}
+
+			app.Press("id:recent-photo-p1")
+			if got := app.Find("id:mobile-photo-sel-bar").ID; got != selBarBeforeTap2.ID {
+				t.Fatalf("%v: unselecting p1 (2->1) remounted mobile-photo-sel-bar (%d -> %d)", osKind, selBarBeforeTap2.ID, got)
+			}
+			if got := app.Find("id:recent-photo-selected-p2").ID; got != p2Overlay.ID {
+				t.Fatalf("%v: unselecting p1 (2->1) remounted p2 selected overlay (%d -> %d)", osKind, p2Overlay.ID, got)
+			}
+			if !app.Exists("text:1") {
+				t.Fatalf("%v: expected p2 badge text updated in place to 1", osKind)
+			}
+
 			app.Press("id:btn-clear-selected-photos")
 			dockCloseZero := app.Find("id:mobile-dock-actions").ShownFrame
 			if diffW := dockCloseZero.Size.Width - selBarTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
 				t.Fatalf("%v: clearing photo selection skipped reverse hero width: got %.1f want %.1f", osKind, dockCloseZero.Size.Width, selBarTarget.Size.Width)
+			}
+			pasteRestoreZero := app.Find("id:mobile-paste-hero").ShownFrame
+			if diffW := pasteRestoreZero.Size.Width - sendHeroTarget.Size.Width; diffW < -1.0 || diffW > 1.0 {
+				t.Fatalf("%v: clearing photo selection skipped inner paste pill reverse hero width: got %.1f want %.1f", osKind, pasteRestoreZero.Size.Width, sendHeroTarget.Size.Width)
 			}
 			app.Advance(700 * time.Millisecond)
 
@@ -1149,12 +1282,24 @@ func TestAdditionalSharedElementAndFollowerTransitionsAcrossPlatforms(t *testing
 			pasteBefore := app.Find("id:btn-send-clipboard").ShownFrame
 			app.Post(func() { inst.flashComposerSent() })
 			app.Settle()
+			wantConfirm := heroLayoutAnimationForOS(osKind, heroConfirmPulse).Update
+			if app.LayoutAnimation == nil || app.LayoutAnimation.Update == nil ||
+				app.LayoutAnimation.Update.Response != wantConfirm.Response ||
+				app.LayoutAnimation.Update.DampingRatio != wantConfirm.DampingRatio {
+				t.Fatalf("%v: direct flashComposerSent did not trigger heroConfirmPulse (%+v), got %+v", osKind, wantConfirm, app.LayoutAnimation)
+			}
 			okZero := app.Find("id:btn-send-ok").ShownFrame
 			okTarget := app.Find("id:btn-send-ok").Frame
 			if diffW := okZero.Size.Width - pasteBefore.Size.Width; diffW < -1.0 || diffW > 1.0 {
 				t.Fatalf("%v: btn-send-ok skipped t=0 hero start from paste width: got %.1f want %.1f", osKind, okZero.Size.Width, pasteBefore.Size.Width)
 			}
 			app.Advance(960 * time.Millisecond) // crosses 950ms reset timer
+			wantRestore := heroLayoutAnimationForOS(osKind, heroSpatialCollapse).Update
+			if app.LayoutAnimation == nil || app.LayoutAnimation.Update == nil ||
+				app.LayoutAnimation.Update.Response != wantRestore.Response ||
+				app.LayoutAnimation.Update.DampingRatio != wantRestore.DampingRatio {
+				t.Fatalf("%v: flashComposerSent 950ms restore did not trigger heroSpatialCollapse (%+v), got %+v", osKind, wantRestore, app.LayoutAnimation)
+			}
 			pasteRestoreZero := app.Find("id:btn-send-clipboard").ShownFrame
 			if !(pasteRestoreZero.Size.Width < pasteBefore.Size.Width-5 && pasteRestoreZero.Size.Width >= okTarget.Size.Width-1) {
 				t.Fatalf("%v: btn-send-clipboard did not morph back from btn-send-ok width: restore=%.1f ok=%.1f full=%.1f",
@@ -1282,13 +1427,20 @@ func TestCrossPlatformZeroRecycledCellGhostingAndIOSKeyboardSync(t *testing.T) {
 
 	for _, tc := range allTargets {
 		t.Run("zero_ghost_"+tc.name, func(t *testing.T) {
-			for _, opening := range []bool{true, false} {
-				anim := composerHeroAnimationForOS(tc.env.OS, opening)
+			for _, kind := range []heroMotionKind{
+				heroSpatialExpand,
+				heroSpatialCollapse,
+				heroContextualExpand,
+				heroContextualCollapse,
+				heroPortalMorph,
+				heroConfirmPulse,
+			} {
+				anim := heroLayoutAnimationForOS(tc.env.OS, kind)
 				if anim.Delete != nil {
-					t.Fatalf("%s (opening=%v): Delete transition must be nil to prevent sibling ghost overlays on top of expanding hero cards", tc.name, opening)
+					t.Fatalf("%s (kind=%v): Delete transition must be nil to prevent sibling ghost overlays on top of expanding hero cards", tc.name, kind)
 				}
 				if anim.Create == nil || anim.Create.Delay != 0 {
-					t.Fatalf("%s (opening=%v): Create.Delay must be 0 so returning controls never leave a blank frame, got %+v", tc.name, opening, anim.Create)
+					t.Fatalf("%s (kind=%v): Create.Delay must be 0 so returning controls never leave a blank frame, got %+v", tc.name, kind, anim.Create)
 				}
 			}
 
@@ -1473,4 +1625,236 @@ func TestCrossPlatformZeroRecycledCellGhostingAndIOSKeyboardSync(t *testing.T) {
 		}
 		app.Advance(400 * time.Millisecond)
 	})
+}
+
+func countBatchItemMatches(batch any) (hasAnim bool, matchCount int) {
+	v := reflect.ValueOf(batch)
+	if !v.IsValid() || v.IsNil() {
+		return false, 0
+	}
+	elem := v.Elem()
+	la := elem.FieldByName("LayoutAnimation")
+	hasAnim = la.IsValid() && !la.IsNil()
+	items := elem.FieldByName("Items")
+	if items.IsValid() {
+		for i := 0; i < items.Len(); i++ {
+			kind := items.Index(i).FieldByName("Kind")
+			if kind.IsValid() && kind.MethodByName("String").IsValid() {
+				if s := kind.MethodByName("String").Call(nil)[0].String(); s == "ItemMatch" {
+					matchCount++
+				}
+			}
+		}
+	}
+	return hasAnim, matchCount
+}
+
+func TestMultiSurfaceDesktopAppEmitsSharedElementMatchOnRealWindowsAndPanels(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("headless multi-surface desktop core.Tree ItemMatch verification")
+	}
+	t.Setenv("AIRSEND_OFFLINE", "1")
+
+	for _, osKind := range []core.OS{core.OSMacOS, core.OSWindows, core.OSLinux} {
+		t.Run(normalizeLocalOSName(osKind), func(t *testing.T) {
+			root := core.NewRoot(core.RootOptions{
+				Post:    func(fn func()) { fn() },
+				Windows: &core.WindowOptions{Width: 430, Height: 540},
+			})
+			defer root.Dispose()
+
+			appTree := core.NewTree(root, core.ApproxTextEngine{})
+			appTree.SetEnvironment(core.Environment{OS: osKind, Idiom: core.IdiomDesktop})
+
+			var inst *airApp
+			appTree.Mount(core.AppRoot(func(cx *core.Scope) {
+				inst = newAirApp(cx)
+				inst.mainWindow = cx.OpenWindow(core.WindowOptions{
+					Title:  "Main",
+					Width:  430,
+					Height: 540,
+					Key:    "main",
+				}, func(cx *core.Scope) core.Node {
+					return inst.renderSurface(cx, false)
+				})
+				inst.trayPanel = cx.OpenPanel(core.PanelOptions{
+					Width:      376,
+					Height:     470,
+					HideOnBlur: true,
+				}, func(cx *core.Scope) core.Node {
+					return inst.renderSurface(cx, true)
+				})
+			}))
+
+			commitAll := func() map[uint32]struct {
+				hasAnim bool
+				matches int
+			} {
+				out := map[uint32]struct {
+					hasAnim bool
+					matches int
+				}{}
+				_ = appTree.Commit()
+				for _, s := range appTree.Surfaces() {
+					b := s.Commit()
+					ha, mc := countBatchItemMatches(b)
+					out[s.ID()] = struct {
+						hasAnim bool
+						matches int
+					}{hasAnim: ha, matches: mc}
+				}
+				return out
+			}
+
+			commitAll()
+
+			p1 := airpipe.NodeID{0xd1}
+			nowUnix := time.Now().Unix()
+			inst.trustPeer(p1.Hex(), "iPhone Air")
+			inst.onPeersUpdated([]airpipe.PeerInfo{{ID: p1, Alias: "iPhone Air", Platform: "iOS", IP: "127.0.0.1"}})
+			for i := 0; i < 4; i++ {
+				inst.prependFeed(feedItem{
+					ID:        fmt.Sprintf("ms-%d", i),
+					Kind:      "text",
+					Direction: "in",
+					PeerAlias: "iPhone Air",
+					Title:     fmt.Sprintf("item-%d", i),
+					Text:      fmt.Sprintf("item-%d", i),
+					At:        nowUnix,
+				})
+			}
+			commitAll()
+
+			surfaces := appTree.Surfaces()
+			if len(surfaces) != 2 {
+				t.Fatalf("expected 2 visible desktop surfaces (main window + tray panel), got %d", len(surfaces))
+			}
+			mainID, panelID := surfaces[0].ID(), surfaces[1].ID()
+			if mainID == 0 || panelID == 0 {
+				t.Fatalf("expected visible surfaces distinct from coordinator surface 0, got main=%d panel=%d", mainID, panelID)
+			}
+
+			assertBothMatch := func(action string, fn func()) {
+				fn()
+				res := commitAll()
+				for _, sid := range []uint32{mainID, panelID} {
+					r := res[sid]
+					if !r.hasAnim || r.matches < 1 {
+						t.Fatalf("%s on %v surface %d: expected LayoutAnimation + >=1 ItemMatch, got hasAnim=%v matches=%d",
+							action, osKind, sid, r.hasAnim, r.matches)
+					}
+				}
+			}
+
+			assertBothMatch("openTextComposer", inst.openTextComposer)
+			assertBothMatch("closeTextComposer", func() { inst.closeTextComposer(true) })
+			assertBothMatch("openFeedSearch", inst.openFeedSearch)
+			assertBothMatch("closeFeedSearch", inst.closeFeedSearch)
+
+			inst.openSettings()
+			commitAll()
+			assertBothMatch("openAliasEditor", inst.openAliasEditor)
+			assertBothMatch("closeAliasEditor", inst.closeAliasEditor)
+			inst.closeSettings()
+			commitAll()
+
+			// Closing main window unregisters its surface cleanly while tray panel continues emitting ItemMatch.
+			inst.mainWindow.Close()
+			inst.openTextComposer()
+			resAfterClose := commitAll()
+			rPanel := resAfterClose[panelID]
+			if !rPanel.hasAnim || rPanel.matches < 1 {
+				t.Fatalf("after closing mainWindow, trayPanel %d lost ItemMatch: hasAnim=%v matches=%d",
+					panelID, rPanel.hasAnim, rPanel.matches)
+			}
+		})
+	}
+}
+
+func TestSharedElementMotionPhysicsMatchesGestureGuide(t *testing.T) {
+	allOS := []core.OS{core.OSIOS, core.OSAndroid, core.OSMacOS, core.OSWindows, core.OSLinux}
+	allKinds := []heroMotionKind{
+		heroSpatialExpand,
+		heroSpatialCollapse,
+		heroContextualExpand,
+		heroContextualCollapse,
+		heroPortalMorph,
+		heroConfirmPulse,
+	}
+
+	maxProgress := func(tr *core.LayoutTransition) float64 {
+		peak := 0.0
+		for ms := 0; ms <= 900; ms += 4 {
+			p, done := tr.At(time.Duration(ms) * time.Millisecond)
+			if p > peak {
+				peak = p
+			}
+			if done {
+				break
+			}
+		}
+		return peak
+	}
+
+	for _, osKind := range allOS {
+		osName := normalizeLocalOSName(osKind)
+
+		// 1. State-driven springs across all 5 OSes (including Linux) + anti-ghosting invariants.
+		follower := peerFollowerSpringForOS(osKind)
+		if follower == nil || follower.Curve != core.LayoutSpring {
+			t.Fatalf("%s: peerFollowerSpringForOS must use LayoutSpring, got %+v", osName, follower)
+		}
+		for _, kind := range allKinds {
+			anim := heroLayoutAnimationForOS(osKind, kind)
+			if anim.Update == nil || anim.Update.Curve != core.LayoutSpring {
+				t.Fatalf("%s kind=%v: Update must use LayoutSpring, got %+v", osName, kind, anim.Update)
+			}
+			if anim.Delete != nil {
+				t.Fatalf("%s kind=%v: Delete must be nil to prevent sibling ghost overlays", osName, kind)
+			}
+			if anim.Create == nil || anim.Create.Delay != 0 {
+				t.Fatalf("%s kind=%v: Create.Delay must be 0, got %+v", osName, kind, anim.Create)
+			}
+		}
+
+		// 2. Zero overshoot on spatial and contextual containers; open reveals softly, close gets out of the way.
+		spExpand := heroLayoutAnimationForOS(osKind, heroSpatialExpand).Update
+		spCollapse := heroLayoutAnimationForOS(osKind, heroSpatialCollapse).Update
+		ctxExpand := heroLayoutAnimationForOS(osKind, heroContextualExpand).Update
+		ctxCollapse := heroLayoutAnimationForOS(osKind, heroContextualCollapse).Update
+		portal := heroLayoutAnimationForOS(osKind, heroPortalMorph).Update
+		confirm := heroLayoutAnimationForOS(osKind, heroConfirmPulse).Update
+
+		if p := maxProgress(spExpand); p > 1.002 {
+			t.Fatalf("%s: heroSpatialExpand overshot to %.4f (> 1.002)", osName, p)
+		}
+		if p := maxProgress(spCollapse); p > 1.0005 {
+			t.Fatalf("%s: heroSpatialCollapse overshot to %.4f (> 1.0005)", osName, p)
+		}
+		if p := maxProgress(ctxExpand); p > 1.008 {
+			t.Fatalf("%s: heroContextualExpand overshot to %.4f (> 1.008)", osName, p)
+		}
+		if p := maxProgress(ctxCollapse); p > 1.002 {
+			t.Fatalf("%s: heroContextualCollapse overshot to %.4f (> 1.002)", osName, p)
+		}
+
+		// 3. Purpose hierarchy per OS.
+		if !(spExpand.Response > spCollapse.Response && spCollapse.DampingRatio >= spExpand.DampingRatio) {
+			t.Fatalf("%s: spatial expand (%+v) must be softer/slower than collapse (%+v)", osName, spExpand, spCollapse)
+		}
+		if !(ctxExpand.Response < spExpand.Response && ctxExpand.Response > ctxCollapse.Response && ctxCollapse.DampingRatio > ctxExpand.DampingRatio) {
+			t.Fatalf("%s: contextual expand (%+v) must be brisker than spatial (%+v) and softer than collapse (%+v)", osName, ctxExpand, spExpand, ctxCollapse)
+		}
+		if !(follower.Response < spExpand.Response) {
+			t.Fatalf("%s: high-frequency follower response (%v) must be snappier than spatial expand (%v)", osName, follower.Response, spExpand.Response)
+		}
+		if !(confirm.DampingRatio < spExpand.DampingRatio) {
+			t.Fatalf("%s: heroConfirmPulse damping (%.2f) must be livelier than spatial expand (%.2f)", osName, confirm.DampingRatio, spExpand.DampingRatio)
+		}
+		if osKind == core.OSMacOS || osKind == core.OSWindows || osKind == core.OSLinux {
+			if !(portal.Response > spExpand.Response) {
+				t.Fatalf("%s: desktop heroPortalMorph response (%v) must be gentler than spatial expand (%v)", osName, portal.Response, spExpand.Response)
+			}
+		}
+	}
 }

@@ -286,10 +286,11 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 		}
 	}
 
+	writingActive := core.NewMemo(cx, isWriting)
 	return core.View{
 		TestID: "drop-hero",
 		StyleFunc: func() core.Style {
-			if isWriting() {
+			if writingActive.Get() {
 				return core.Style{Direction: core.Column}
 			}
 			return core.Style{
@@ -300,7 +301,7 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 		},
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				if isWriting() {
+				if writingActive.Get() {
 					return core.View{
 						TestID:  "composer-hero-card",
 						MatchID: composerHeroShellMatchID,
@@ -323,84 +324,93 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 							}
 							return core.Style{
 								Background:  colors.Surface(),
-								BorderColor: colors.Text().Faded(0.28),
+								BorderColor: colors.Text().Faded(0.24),
 							}
 						},
 						Children: []core.Node{
-							ui.Input{
-								TestID:          "quick-text-input",
-								Multiline:       true,
-								AutoFocus:       true,
-								SubmitBehavior:  core.SubmitBehaviorSubmit,
-								OnPaste:         a.handleComposerPaste,
-								Value:           a.draftText.Get,
-								OnChange:        a.setDraftText,
-								PlaceholderFunc: func() string { return locales.DesktopTextPlaceholder(cx) },
-								LabelFunc:       func() string { return locales.DesktopTextPlaceholder(cx) },
-								OnSubmit:        func(string) { a.submitDraftText() },
-								Style: core.Style{
-									FontSize:    13,
-									LineHeight:  19,
-									MinHeight:   core.Pt(48),
-									MaxHeight:   core.Pt(120),
-									BorderWidth: 0,
-									Padding:     core.Symmetric(4, 0),
-									Background:  core.Transparent,
-								},
-								StyleFunc: func() core.Style {
-									return core.Style{
-										Background:  core.Transparent,
-										BorderColor: core.Transparent,
-										Color:       colors.Text(),
-									}
-								},
-							},
 							core.View{
-								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 6},
+								Style: core.Style{
+									Width:    core.Pct(100),
+									Gap:      6,
+									Animated: heroContentRevealAnimated(cx, a.composerHeroSeq.Load() > 0, true),
+								},
 								Children: []core.Node{
-									modernBtn(cx, m, modernBtnSpec{
-										TestID:   "btn-close-text-composer",
-										Variant:  modernBtnGhost,
-										TextFunc: func() string { return locales.CancelBtn(cx) },
-										OnPress:  func() { a.closeTextComposer(true) },
-									}),
-									modernBtn(cx, m, modernBtnSpec{
-										TestID:   "btn-send-text",
-										Variant:  modernBtnPrimary,
-										Icon:     lucide.ArrowUp,
-										TextFunc: func() string { return locales.SendBtn(cx) },
-										Disabled: func() bool { return noTarget() || !hasDraft() },
-										OnPress:  a.submitDraftText,
-									}),
+									ui.Input{
+										TestID:          "quick-text-input",
+										Multiline:       true,
+										AutoFocus:       true,
+										SubmitBehavior:  core.SubmitBehaviorSubmit,
+										OnPaste:         a.handleComposerPaste,
+										Value:           a.draftText.Get,
+										OnChange:        a.setDraftText,
+										PlaceholderFunc: func() string { return locales.DesktopTextPlaceholder(cx) },
+										LabelFunc:       func() string { return locales.DesktopTextPlaceholder(cx) },
+										OnSubmit:        func(string) { a.submitDraftText() },
+										Style: core.Style{
+											FontSize:    13,
+											LineHeight:  19,
+											MinHeight:   core.Pt(48),
+											MaxHeight:   core.Pt(120),
+											BorderWidth: 0,
+											Padding:     core.Symmetric(4, 0),
+											Background:  core.Transparent,
+										},
+										StyleFunc: func() core.Style {
+											return core.Style{
+												Background:  core.Transparent,
+												BorderColor: core.Transparent,
+												Color:       colors.Text(),
+											}
+										},
+									},
+									core.View{
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 6},
+										Children: []core.Node{
+											modernBtn(cx, m, modernBtnSpec{
+												TestID:   "btn-close-text-composer",
+												Variant:  modernBtnGhost,
+												TextFunc: func() string { return locales.CancelBtn(cx) },
+												OnPress:  func() { a.closeTextComposer(true) },
+											}),
+											modernBtn(cx, m, modernBtnSpec{
+												TestID:   "btn-send-text",
+												Variant:  modernBtnPrimary,
+												Icon:     lucide.ArrowUp,
+												TextFunc: func() string { return locales.SendBtn(cx) },
+												Disabled: func() bool { return noTarget() || !hasDraft() },
+												OnPress:  a.submitDraftText,
+											}),
+										},
+									},
 								},
 							},
 						},
 					}
 				}
 
-				var pasteNode core.Node
-				if a.composerSentOK.Get() {
-					pasteNode = core.View{
-						TestID:  "btn-send-ok",
-						MatchID: pasteSendHeroMatchID,
-						Style: core.Style{
-							Direction:      core.Row,
-							AlignItems:     core.AlignCenter,
-							JustifyContent: core.JustifyCenter,
-							Height:         core.Pt(28),
-							Padding:        core.Symmetric(0, 14),
-							CornerRadius:   7,
-							BorderCurve:    core.BorderCurveContinuous,
-							Background:     core.RGB(0x28cd41),
-							Overflow:       core.Hidden,
-							Transition:     expressiveTransition(cx),
-						},
-						Children: []core.Node{ui.IconOf(lucide.Check, 14, func() core.Color { return core.RGB(0xffffff) })},
+				pasteNode := core.Dynamic(func(cx *core.Scope) core.Node {
+					if a.composerSentOK.Get() {
+						return core.View{
+							TestID:  "btn-send-ok",
+							MatchID: pasteSendHeroMatchID,
+							Style: core.Style{
+								Direction:      core.Row,
+								AlignItems:     core.AlignCenter,
+								JustifyContent: core.JustifyCenter,
+								Height:         core.Pt(28),
+								Padding:        core.Symmetric(0, 14),
+								CornerRadius:   7,
+								BorderCurve:    core.BorderCurveContinuous,
+								Background:     core.RGB(0x28cd41),
+								Overflow:       core.Hidden,
+								Transition:     expressiveTransition(cx),
+							},
+							Children: []core.Node{ui.IconOf(lucide.Check, 14, func() core.Color { return core.RGB(0xffffff) })},
+						}
 					}
-				} else {
 					pasteLabel := func() string { return locales.MobilePasteBtn(cx) }
 					pasteBadge := pasteShortcutLabel(cx)
-					pasteNode = core.View{
+					return core.View{
 						TestID:    "btn-send-clipboard",
 						MatchID:   pasteSendHeroMatchID,
 						Role:      core.RoleButton,
@@ -461,63 +471,85 @@ func (a *airApp) renderDesktopComposerBar(cx *core.Scope, m uiMetrics, dragOver 
 							},
 						},
 					}
-				}
+				})
 
-				return core.Group{
-					deckActionBtn("btn-send-files", false, lucide.FileUp, func() string { return locales.SendFiles(cx) }, "", a.pickAndSendFiles),
-					deckActionBtn("btn-send-folder", false, lucide.FolderOpen, func() string { return locales.SendFolderBtn(cx) }, "", a.pickAndSendDirectories),
-					pasteNode,
-					core.View{
-						TestID:    "btn-open-text-composer",
-						MatchID:   composerHeroShellMatchID,
-						Role:      core.RoleButton,
-						LabelFunc: func() string { return locales.ComposeTextBtn(cx) },
-						Disabled:  noTarget,
-						OnPress: func(core.PressEvent) {
-							if noTarget() {
-								return
-							}
-							a.openTextComposer()
-						},
-						Style: core.Style{
-							Direction:      core.Row,
-							AlignItems:     core.AlignCenter,
-							JustifyContent: core.JustifyCenter,
-							Gap:            4.5,
-							Height:         core.Pt(28),
-							Padding:        core.Symmetric(0, 9.5),
-							CornerRadius:   7,
-							BorderCurve:    core.BorderCurveContinuous,
-							BorderWidth:    1,
-							FlexShrink:     core.Shrink(1),
-							MinWidth:       core.Pt(0),
-							Overflow:       core.Hidden,
-							Cursor:         core.CursorPointer,
-							Transition:     tactileTransition(cx),
-						},
-						StyleFunc: func() core.Style {
-							if noTarget() {
-								return core.Style{
-									Background:  colors.Surface(),
-									BorderColor: colors.Border(),
-									Opacity:     core.Alpha(0.45),
-									Cursor:      core.CursorDefault,
-								}
-							}
-							return core.Style{
-								Background:  colors.Surface(),
-								BorderColor: colors.Border(),
-								Hover:       &core.Style{Background: colors.Text().Faded(0.05).Over(colors.Surface())},
-								Active:      &core.Style{Transform: tactilePressTransform(cx)},
-							}
-						},
-						Children: []core.Node{
-							ui.IconOf(lucide.PenLine, 13, colors.Text),
-							core.Text{
-								ContentFunc: func() string { return locales.ComposeTextBtn(cx) },
-								MaxLines:    1,
-								Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-								StyleFunc:   ui.Colored(colors.Text),
+				return core.View{
+					TestID:  "desktop-deck-row",
+					MatchID: composerHeroShellMatchID,
+					Style: core.Style{
+						Width:      core.Pct(100),
+						Height:     core.Pt(28),
+						Direction:  core.Row,
+						AlignItems: core.AlignCenter,
+						Gap:        6,
+						Overflow:   core.Hidden,
+					},
+					Children: []core.Node{
+						core.View{
+							Style: core.Style{
+								Width:      core.Pct(100),
+								Direction:  core.Row,
+								AlignItems: core.AlignCenter,
+								Gap:        6,
+								Animated:   heroContentRevealAnimated(cx, a.composerHeroSeq.Load() > 0, false),
+							},
+							Children: []core.Node{
+								deckActionBtn("btn-send-files", false, lucide.FileUp, func() string { return locales.SendFiles(cx) }, "", a.pickAndSendFiles),
+								deckActionBtn("btn-send-folder", false, lucide.FolderOpen, func() string { return locales.SendFolderBtn(cx) }, "", a.pickAndSendDirectories),
+								pasteNode,
+								core.View{
+									TestID:    "btn-open-text-composer",
+									Role:      core.RoleButton,
+									LabelFunc: func() string { return locales.ComposeTextBtn(cx) },
+									Disabled:  noTarget,
+									OnPress: func(core.PressEvent) {
+										if noTarget() {
+											return
+										}
+										a.openTextComposer()
+									},
+									Style: core.Style{
+										Direction:      core.Row,
+										AlignItems:     core.AlignCenter,
+										JustifyContent: core.JustifyCenter,
+										Gap:            4.5,
+										Height:         core.Pt(28),
+										Padding:        core.Symmetric(0, 9.5),
+										CornerRadius:   7,
+										BorderCurve:    core.BorderCurveContinuous,
+										BorderWidth:    1,
+										FlexShrink:     core.Shrink(1),
+										MinWidth:       core.Pt(0),
+										Overflow:       core.Hidden,
+										Cursor:         core.CursorPointer,
+										Transition:     tactileTransition(cx),
+									},
+									StyleFunc: func() core.Style {
+										if noTarget() {
+											return core.Style{
+												Background:  colors.Surface(),
+												BorderColor: colors.Border(),
+												Opacity:     core.Alpha(0.45),
+												Cursor:      core.CursorDefault,
+											}
+										}
+										return core.Style{
+											Background:  colors.Surface(),
+											BorderColor: colors.Border(),
+											Hover:       &core.Style{Background: colors.Text().Faded(0.05).Over(colors.Surface())},
+											Active:      &core.Style{Transform: tactilePressTransform(cx)},
+										}
+									},
+									Children: []core.Node{
+										ui.IconOf(lucide.PenLine, 13, colors.Text),
+										core.Text{
+											ContentFunc: func() string { return locales.ComposeTextBtn(cx) },
+											MaxLines:    1,
+											Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+											StyleFunc:   ui.Colored(colors.Text),
+										},
+									},
+								},
 							},
 						},
 					},

@@ -652,28 +652,32 @@ func (a *airApp) toggleBatchExpanded(id string) {
 func (a *airApp) openAliasEditor() {
 	a.aliasDraft.Set(a.prefs.GetUntracked().Alias)
 	if !a.aliasEditOpen.GetUntracked() {
-		triggerComposerHeroTransition(a.cx, true)
+		a.settingsHeroSeq.Add(1)
+		a.animateSurfaces(heroSpatialExpand)
 		a.aliasEditOpen.Set(true)
 	}
 }
 
 func (a *airApp) closeAliasEditor() {
 	if a.aliasEditOpen.GetUntracked() {
-		triggerComposerHeroTransition(a.cx, false)
+		a.settingsHeroSeq.Add(1)
+		a.animateSurfaces(heroSpatialCollapse)
 		a.aliasEditOpen.Set(false)
 	}
 }
 
 func (a *airApp) openManualConnect() {
 	if !a.manualConnectOpen.GetUntracked() {
-		triggerComposerHeroTransition(a.cx, true)
+		a.settingsHeroSeq.Add(1)
+		a.animateSurfaces(heroSpatialExpand)
 		a.manualConnectOpen.Set(true)
 	}
 }
 
 func (a *airApp) closeManualConnect() {
 	if a.manualConnectOpen.GetUntracked() {
-		triggerComposerHeroTransition(a.cx, false)
+		a.settingsHeroSeq.Add(1)
+		a.animateSurfaces(heroSpatialCollapse)
 		a.manualConnectOpen.Set(false)
 	}
 }

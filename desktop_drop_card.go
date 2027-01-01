@@ -525,7 +525,7 @@ func (a *airApp) renderDesktopLargeFilePrompt(cx *core.Scope, prompt *largeClipP
 				TestID:    "btn-large-clip-send",
 				LabelFunc: func() string { return locales.SendToPeerBtn(cx, prompt.TargetLabel) },
 				OnPress: func(core.PressEvent) {
-					triggerComposerHeroTransition(cx, false)
+					triggerSurfaceHeroTransition(cx, heroPortalMorph)
 					a.largeClipPrompt.Set(nil)
 					a.portalDropMode.Set(true)
 					a.sendLocalPaths(pathsCopy, false, false)
