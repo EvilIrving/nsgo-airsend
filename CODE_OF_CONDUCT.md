@@ -55,7 +55,7 @@ an individual is representing the project or its community in public spaces.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported through the repository's [GitHub Issues](https://github.com/EvilIrving/nsgo-airsend/issues)
+reported through the repository's [GitHub Issues](https://github.com/EvilIrving/AirSend/issues)
 or via a private security advisory on GitHub for sensitive matters. All
 complaints will be reviewed and investigated promptly and fairly.
 

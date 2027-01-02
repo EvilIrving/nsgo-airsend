@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/EvilIrving/nsgo-airsend/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/EvilIrving/nsgo-airsend"></a>
+  <a href="https://github.com/EvilIrving/AirSend/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/EvilIrving/AirSend/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/EvilIrving/AirSend/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/EvilIrving/AirSend"></a>
   <a href="https://apps.apple.com/app/id6852307996"><img alt="App Store" src="https://img.shields.io/badge/App_Store-iOS_%26_iPadOS-0D96F6"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <a href="https://airsend.onecat.work/"><img alt="Website" src="https://img.shields.io/badge/website-airsend.onecat.work-ff3b00"></a>
@@ -53,14 +53,14 @@ brew trust evilirving/tap && brew install --cask evilirving/tap/airsend
 Or install from a terminal on macOS, Linux (Debian/Ubuntu or Arch), or Windows:
 
 ```sh
-curl -fsSL https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/EvilIrving/AirSend/releases/latest/download/install.sh | sh
 ```
 
 ```powershell
-irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.ps1 | iex
+irm https://github.com/EvilIrving/AirSend/releases/latest/download/install.ps1 | iex
 ```
 
-Both scripts verify SHA-256 checksums before installing. You can also download installers directly from the [latest release](https://github.com/EvilIrving/nsgo-airsend/releases/latest) or from [airsend.onecat.work](https://airsend.onecat.work/).
+Both scripts verify SHA-256 checksums before installing. You can also download installers directly from the [latest release](https://github.com/EvilIrving/AirSend/releases/latest) or from [airsend.onecat.work](https://airsend.onecat.work/).
 
 Available builds in `v1.1.0`:
 

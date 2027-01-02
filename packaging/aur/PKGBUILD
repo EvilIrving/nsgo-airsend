@@ -7,7 +7,7 @@ url="https://airsend.onecat.work/"
 license=('MIT')
 provides=('airsend')
 conflicts=('airsend')
-source=("https://github.com/EvilIrving/nsgo-airsend/releases/download/v${pkgver}/airsend-${pkgver}-linux-x64.pkg.tar.gz")
+source=("https://github.com/EvilIrving/AirSend/releases/download/v${pkgver}/airsend-${pkgver}-linux-x64.pkg.tar.gz")
 sha256sums=('ceb948795c000f349381cdb1c8adb78281dc260e03f1ebea458e9a0adcd76a6d')
 
 package() {

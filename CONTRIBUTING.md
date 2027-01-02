@@ -40,7 +40,7 @@ User-facing strings live in `locales/en.yaml` and `locales/zh-Hans.yaml`. After 
 
 ## Reporting bugs and security issues
 
-- Use the [issue templates](https://github.com/EvilIrving/nsgo-airsend/issues/new/choose) for bugs and feature requests.
+- Use the [issue templates](https://github.com/EvilIrving/AirSend/issues/new/choose) for bugs and feature requests.
 - Follow [SECURITY.md](SECURITY.md) for security vulnerabilities. Do not post exploit details in public issues.
 
 ## License

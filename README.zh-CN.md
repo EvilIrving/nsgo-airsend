@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/EvilIrving/nsgo-airsend/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/EvilIrving/nsgo-airsend/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/EvilIrving/nsgo-airsend"></a>
+  <a href="https://github.com/EvilIrving/AirSend/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/EvilIrving/AirSend/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/EvilIrving/AirSend/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/EvilIrving/AirSend"></a>
   <a href="https://apps.apple.com/app/id6852307996"><img alt="App Store" src="https://img.shields.io/badge/App_Store-iOS_%26_iPadOS-0D96F6"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <a href="https://airsend.onecat.work/"><img alt="官网" src="https://img.shields.io/badge/website-airsend.onecat.work-ff3b00"></a>
@@ -53,14 +53,14 @@ brew trust evilirving/tap && brew install --cask evilirving/tap/airsend
 macOS、Linux（Debian/Ubuntu 与 Arch）或 Windows 也可以在终端直接运行脚本安装：
 
 ```sh
-curl -fsSL https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/EvilIrving/AirSend/releases/latest/download/install.sh | sh
 ```
 
 ```powershell
-irm https://github.com/EvilIrving/nsgo-airsend/releases/latest/download/install.ps1 | iex
+irm https://github.com/EvilIrving/AirSend/releases/latest/download/install.ps1 | iex
 ```
 
-脚本会在安装前校验 SHA-256。也可以直接从 [GitHub Releases](https://github.com/EvilIrving/nsgo-airsend/releases/latest) 或 [airsend.onecat.work](https://airsend.onecat.work/) 下载安装包和校验文件。
+脚本会在安装前校验 SHA-256。也可以直接从 [GitHub Releases](https://github.com/EvilIrving/AirSend/releases/latest) 或 [airsend.onecat.work](https://airsend.onecat.work/) 下载安装包和校验文件。
 
 `v1.1.0` 提供以下构建产物：
 

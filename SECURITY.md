@@ -6,7 +6,7 @@ Security fixes target the latest released version (`1.0.x`) on `main`.
 
 ## Reporting a vulnerability
 
-Report vulnerabilities privately through [GitHub Security Advisories](https://github.com/EvilIrving/nsgo-airsend/security/advisories/new). Please do not open a public issue with exploit details, proofs of concept, or private data.
+Report vulnerabilities privately through [GitHub Security Advisories](https://github.com/EvilIrving/AirSend/security/advisories/new). Please do not open a public issue with exploit details, proofs of concept, or private data.
 
 Include the AirSend version, affected platform, reproduction steps, and the impact you observed. We will acknowledge the report and coordinate a fix before public disclosure.
 
